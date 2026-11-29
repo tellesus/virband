@@ -177,6 +177,15 @@ export function autoActUnit(g: Game, u: Unit, force = false): GameEvent[] {
       }
     }
 
+    // --- a captain rallies her crew once two or more of them are near enough to hear it
+    if (ai === "captain" && u.bonus > 0 && (u.uses.rally ?? 0) > 0 && !u.status.rallied) {
+      const near = enemies(g).filter((e) => e !== u && !e.isObject && dist(e.pos, u.pos) <= ABILITIES.rally.range).length;
+      if (near >= 2 && dist(u.pos, target.pos) <= 10) run.act({ type: "ability", ability: "rally" });
+    }
+
+    // --- a captain closes with the sabre whenever she can get there; the pistols are for whoever she cannot reach
+    if (ai === "captain" && u.actions > 0 && u.moveLeft > 0 && dist(u.pos, target.pos) > 1 && !u.status.restrained) approach(run, target, 1, false);
+
     // --- support: heal wounded ally
     if (ai === "support" && u.actions > 0) {
       const hurt = enemies(g).filter((e) => e !== u && !e.isObject && e.hp / e.maxHp < 0.55 && inRangeLos(g, u, e, "rotBlessing"));
@@ -245,7 +254,8 @@ export function autoActUnit(g: Game, u: Unit, force = false): GameEvent[] {
 
     // --- move toward
     if (u.moveLeft > 0 && u.actions > 0) {
-      const wantId = attacks.length ? attacks.reduce((a, b) => (ABILITIES[b].range > ABILITIES[a].range ? b : a)) : null;
+      // (a captain closes to use the sabre; the pistols are for whoever she cannot reach this turn)
+      const wantId = ai === "captain" ? attacks[0] : attacks.length ? attacks.reduce((a, b) => (ABILITIES[b].range > ABILITIES[a].range ? b : a)) : null;
       const want = wantId ? ABILITIES[wantId].range : 1;
       const wantRange = ranged ? Math.max(1, want - 1) : want;
       const before = `${u.pos.x},${u.pos.y}`;

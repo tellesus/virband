@@ -10,6 +10,7 @@ export type Terrain =
   | "quicksand" // entering ends movement; sunk next turn
   | "acid" // damages on entry / start of turn
   | "pit" // impassable; shoved units fall
+  | "dune" // the open Dune Sea (surface fights only): its sand holds nothing up. A monster that goes in is gone; a hero is hauled back
   | "mouth"; // Vir tunnel mouth (teleport network + free spawn point)
 
 export interface Tile {
@@ -62,6 +63,9 @@ export interface Room {
   kind: RoomKind;
   name: string;
   seed: number;
+  /** A surface place (see SITES in data.ts): open sky, so the party sees all of it, and none of the hive's rules apply. */
+  open?: boolean;
+  site?: string;
   /** The Heart's last room only: the device that beams stolen time. `last` is the round of the latest surge. */
   device?: { every: number; last?: number; silent?: boolean };
 }
@@ -235,6 +239,7 @@ export interface Campaign {
 
 export interface Delve {
   hex?: number; // set when this delve is an encounter on the overworld map
+  site?: string; // set when this is a fight on the surface (a key of SITES), not a delve into the hive
   bonus?: number; // extra DM budget in every room (deeper hexes, hive generations)
   boss?: string; // a fixed boss for the last room
   rooms: number;

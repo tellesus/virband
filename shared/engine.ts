@@ -1,14 +1,14 @@
 import type {
   Action, Campaign, Delve, GameEvent, Game, GemType, HeroStats, Item, Ledger, MapHex, Phase, Pos, Room, RoomKind,
-  Tile, Unit, TrapKind, Fx, AbilityDef, Instr,
+  Tile, Unit, TrapKind, Fx, AbilityDef, Instr, Terrain,
 } from "./types";
 import { GEM_TYPES } from "./types";
 import {
-  ABILITIES, ADAPTATIONS, BOSSES, GEM_INFO, MAIN_HEROES, PARTY_MAX, ROSTER, SPAWNABLE, TEMPLATES, TERRAIN_COSTS, TRAP_COSTS,
+  ABILITIES, ADAPTATIONS, BOSSES, GEM_INFO, MAIN_HEROES, PARTY_MAX, ROSTER, SITES, SPAWNABLE, SURFACE_UNITS, TEMPLATES, TERRAIN_COSTS, TRAP_COSTS,
   TREASURE, TREASURE_COSTS, ZONES, allAbilities, kitOf, treasureGold,
 } from "./data";
 import { d20, pick, rand, randInt, rollDice } from "./rng";
-import { generateRoom } from "./mapgen";
+import { generateRoom, generateSite } from "./mapgen";
 import { GROWTH_RULES, gearOf, growthOn, hoardRelic, owePicks } from "./growth";
 import { DIR_NAMES, GLITCH_ACT, GLITCH_HIDE, PROGRAM_SLOTS, dirToward, laneTiles, programOrigin, programShape, type Grid } from "./program";
 
@@ -114,6 +114,10 @@ export function visibleSet(g: Game): Set<number> {
   const out = new Set<number>();
   const r = g.room;
   if (!r) return out;
+  if (r.open) { // a place under the open sky: nothing is out of sight
+    for (let i = 0; i < r.w * r.h; i++) out.add(i);
+    return out;
+  }
   const viewers = g.units.filter((u) => u.side === "hero" && alive(u) && u.templ !== "echo");
   const echo = g.units.filter((u) => u.templ === "echo");
   const sources: [Pos, number][] = [...viewers.map((v) => [v.pos, VISION] as [Pos, number]), ...echo.map((v) => [v.pos, 6] as [Pos, number])];
@@ -268,7 +272,7 @@ const moreDice = (dice: string, n = 0) => (n ? dice.replace(/^(\d+)d/, (_m, c) =
 function settle(g: Game, u: Unit) {
   const t = tileAt(g, u.pos);
   if (!t) return;
-  const stuck = (t.t === "pit" && !isFlyer(u)) || (t.t === "climb" && !isClimber(u));
+  const stuck = !overGapOk(u, t.t) || (t.t === "climb" && !isClimber(u));
   if (stuck) {
     const spot = freeAdjacent(g, u.pos, 8).sort((a, b) => dist(a, u.pos) - dist(b, u.pos))[0];
     if (spot) {
@@ -294,6 +298,39 @@ function isFlyer(u: Unit) {
   return hasTag(u, "flying");
 }
 /** Walks tall walls and is not caught by quicksand (the "climber" tag: Zaxon, and Muddle as a spider monkey). */
+let sunk = false; // set while a unit that went into the open sand is being removed
+/** A tile nothing on foot can stand on: a pit, or the open sand of the Dune Sea. */
+const isGap = (t: Terrain | undefined) => t === "pit" || t === "dune";
+/** The open sand holds nothing up. What flies over it or swims in it is safe. */
+const sandSafe = (u: Unit) => isFlyer(u) || hasTag(u, "sandswim");
+/** May this unit be on that kind of tile at all (leaving walls and tall walls aside)? */
+const overGapOk = (u: Unit, t: Terrain | undefined) => (t === "pit" ? isFlyer(u) : t === "dune" ? sandSafe(u) : true);
+
+/**
+ * Something has gone into the open sand. A monster is simply gone, and whatever it carried with it. A hero is on a
+ * line (everyone aboard a sandship is): hauled straight back to the solid tile they left, battered and flat on the
+ * deck. `from` is that tile; `src` is whoever put them in, for the tally.
+ */
+function overboard(g: Game, src: Unit | null, tgt: Unit, from: Pos) {
+  emit({ t: "text", pos: tgt.pos, msg: "Into the sand!", color: "#e8c98a" });
+  emit({ t: "sfx", name: "fall", pos: tgt.pos });
+  if (!isHero(tgt)) {
+    if (tgt.templ !== "echo") log(g, `${tgt.name} goes into the open sand and is gone.`);
+    tgt.purse = false; // what it carried went down with it
+    tgt.hp = 0;
+    sunk = true; // (so the death is not told twice)
+    kill(g, src, tgt);
+    sunk = false;
+    return;
+  }
+  const back = !unitAt(g, from, true) && !echoAt(g, from) ? from : freeAdjacent(g, from, 3).sort((a, b) => dist(a, from) - dist(b, from))[0] ?? from;
+  emit({ t: "move", id: tgt.id, path: [{ ...tgt.pos }, { ...back }], slide: true });
+  tgt.pos = { ...back };
+  log(g, `${tgt.name} goes into the open sand and is hauled back on the line.`);
+  damage(g, src, tgt, rollDice(g, "6d6"), "bludgeoning", { label: "The sand" });
+  if (tgt.hp > 0 && !tgt.down) { tgt.status.prone = 1; tgt.moveLeft = 0; }
+}
+
 function isClimber(u: Unit) {
   return hasTag(u, "climber");
 }
@@ -323,6 +360,7 @@ export function stepCost(g: Game, u: Unit, x: number, y: number): number {
     case "wall": return Infinity;
     case "climb": if (!isClimber(u)) return Infinity; break;
     case "pit": if (!fly) return Infinity; break;
+    case "dune": if (!sandSafe(u)) return Infinity; break;
     case "rubble": base = fly ? 1 : 2; break;
     case "quicksand": base = fly || isClimber(u) ? 1 : 2; break;
   }
@@ -661,7 +699,7 @@ function kill(g: Game, src: Unit | null, u: Unit) {
     emit({ t: "loot", pos: u.pos, kind: "gold", amount: purse, quiet: true });
   }
   const label = `${u.name} dies.${purse ? ` It was carrying ${purse.toLocaleString("en-US")} gold.` : ""}`;
-  if (!hasTag(u, "device") && !hasTag(u, "phylactery")) log(g, label); // a conduit or a phylactery gets its own line below
+  if (!hasTag(u, "device") && !hasTag(u, "phylactery") && !sunk) log(g, label); // a conduit or a phylactery gets its own line below
   if (src && isHero(src)) {
     const hs = g.ledger.heroStats[src.templ] ?? (g.ledger.heroStats[src.templ] = emptyStats());
     hs.kills++;
@@ -861,7 +899,7 @@ export function freeAdjacent(g: Game, p: Pos, radius = 1, forEnemy = true): Pos[
         if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
         const q = { x: p.x + dx, y: p.y + dy };
         const t = tileAt(g, q);
-        if (!t || t.t === "wall" || t.t === "climb" || t.t === "pit") continue;
+        if (!t || t.t === "wall" || t.t === "climb" || isGap(t.t)) continue;
         if (unitAt(g, q, true) || bodyAt(g, q) || echoAt(g, q)) continue;
         out.push(q);
       }
@@ -882,7 +920,8 @@ export function echoAt(g: Game, p: Pos) {
 export function spawnUnit(g: Game, templ: string, pos: Pos, fresh = true): Unit | null {
   if (unitAt(g, pos, true) || (templ !== "echo" && echoAt(g, pos))) return null;
   const t = tileAt(g, pos);
-  if (!t || t.t === "wall" || t.t === "climb" || (t.t === "pit" && !hasTag(TEMPLATES[templ] as any, "flying"))) return null;
+  const tags = TEMPLATES[templ]?.tags ?? [];
+  if (!t || t.t === "wall" || t.t === "climb" || (t.t === "pit" && !tags.includes("flying")) || (t.t === "dune" && !tags.includes("flying") && !tags.includes("sandswim"))) return null;
   const u = createUnit(g, templ, pos);
   u.moveLeft = 0; u.actions = 0; u.bonus = 0; u.free = 0;
   g.units.push(u);
@@ -895,6 +934,7 @@ export function hitBonus(g: Game, u: Unit, target: Unit): number {
   let b = 0;
   if (onHighGround(g, u)) b += HIGH_GROUND.atk;
   if (u.status.blessed) b += 3;
+  if (u.status.rallied) b += 2;
   if (u.status.frightened) b -= 4;
   if (u.taunt && u.status.challenged && target.id !== u.taunt) b -= 4;
   return b;
@@ -911,16 +951,19 @@ function shoveAway(g: Game, from: Unit, tgt: Unit, tiles: number, hurt = true) {
   if (!sx && !sy) return;
   let moved = 0;
   let cur = { ...tgt.pos };
-  let blockedBy: "wall" | "unit" | "pit" | null = null;
+  let blockedBy: "wall" | "unit" | "pit" | "sand" | null = null;
   let hitUnit: Unit | undefined;
-  const maxTiles = hasTag(tgt, "brute") || hasTag(tgt, "boss") ? Math.min(2, tiles) : tiles;
+  let solidAt = { ...tgt.pos }; // the last tile it stood on before any open sand
+  const maxTiles = hasTag(tgt, "brute") || hasTag(tgt, "boss") || hasTag(tgt, "heavy") ? Math.min(2, tiles) : tiles;
   for (let i = 0; i < maxTiles; i++) {
     const nx = { x: cur.x + sx, y: cur.y + sy };
     const t = tileAt(g, nx);
     if (!t || t.t === "wall" || t.t === "climb") { blockedBy = "wall"; break; }
     const o = unitAt(g, nx, true);
     if (o && o !== tgt) { blockedBy = "unit"; hitUnit = o; break; }
+    if (t.t === "dune" && !sandSafe(tgt)) { cur = nx; moved++; blockedBy = "sand"; break; }
     cur = nx;
+    solidAt = { ...nx };
     moved++;
     if (t.t === "pit" && !isFlyer(tgt)) { blockedBy = "pit"; break; }
   }
@@ -929,6 +972,7 @@ function shoveAway(g: Game, from: Unit, tgt: Unit, tiles: number, hurt = true) {
     tgt.pos = cur;
     emit({ t: "move", id: tgt.id, path: [from0, { ...cur }], slide: true });
   }
+  if (blockedBy === "sand") { overboard(g, from, tgt, solidAt); return; }
   if (blockedBy === "pit") {
     emit({ t: "text", pos: tgt.pos, msg: "Falls!", color: "#cfc" });
     emit({ t: "sfx", name: "fall", pos: tgt.pos });
@@ -1046,13 +1090,20 @@ function packBite(g: Game, pk: Fx, among: Unit[]) {
 /** Drag a unit toward another, a tile at a time, through whatever lies on the way (Thorn Whip). Bosses do not budge. */
 function pullToward(g: Game, to: Unit, tgt: Unit, tiles: number) {
   if (tgt.isObject || hasTag(tgt, "boss")) return;
-  const max = hasTag(tgt, "brute") ? Math.min(1, tiles) : tiles;
+  const max = hasTag(tgt, "brute") || hasTag(tgt, "heavy") ? Math.min(1, tiles) : tiles;
   for (let i = 0; i < max; i++) {
     if (!alive(tgt) || !g.units.includes(tgt) || dist(tgt.pos, to.pos) <= 1) break;
     const nx = { x: tgt.pos.x + Math.sign(to.pos.x - tgt.pos.x), y: tgt.pos.y + Math.sign(to.pos.y - tgt.pos.y) };
     const t = tileAt(g, nx);
     if (!t || t.t === "wall" || t.t === "climb" || (t.t === "pit" && !isFlyer(tgt))) break;
     if (unitAt(g, nx, true) || echoAt(g, nx)) break;
+    if (t.t === "dune" && !sandSafe(tgt)) { // dragged off the edge
+      const was = { ...tgt.pos };
+      emit({ t: "move", id: tgt.id, path: [was, { ...nx }], slide: true });
+      tgt.pos = nx;
+      overboard(g, to, tgt, was);
+      break;
+    }
     emit({ t: "move", id: tgt.id, path: [{ ...tgt.pos }, { ...nx }], slide: true });
     tgt.pos = nx;
     if (enterTile(g, tgt)) break; // quicksand holds it
@@ -1835,6 +1886,17 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
       log(g, `${u.name} reads the hive: ${n} foe${n === 1 ? "" : "s"} laid bare.`);
       break;
     }
+    case "rally": {
+      // A captain's shout: everyone on her side within reach fights better for a couple of rounds.
+      const p = def.param;
+      emit({ t: "cast", id: u.id, ability: def.id, from: { ...u.pos }, to: { ...u.pos }, books: 0 });
+      for (const e of g.units) {
+        if (e.side !== u.side || !alive(e) || e.isObject || dist(e.pos, u.pos) > def.range) continue;
+        e.status.rallied = p.turns;
+        emit({ t: "text", pos: e.pos, msg: "Rallied", color: "#ffcf7a" });
+      }
+      break;
+    }
     case "hide": {
       for (const e of enemies(g)) if (dist(e.pos, u.pos) <= 1 && !e.burrowed) return "An enemy is too close to hide.";
       u.hidden = true;
@@ -1860,7 +1922,7 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
         for (let x = a.target.x - radius; x <= a.target.x + radius; x++) {
           const q = { x, y };
           const tl = tileAt(g, q);
-          if (!tl || tl.t === "wall" || tl.t === "climb" || tl.t === "pit" || !inCircle(a.target, q, radius)) continue;
+          if (!tl || tl.t === "wall" || tl.t === "climb" || isGap(tl.t) || !inCircle(a.target, q, radius)) continue;
           made.push({ id: newId(g, "fx"), kind: p.fx, pos: q, turns: p.turns, by: u.id });
         }
       if (!made.length) return "Nothing can grow there.";
@@ -1912,7 +1974,7 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
       if (dist(u.pos, a.target) > def.range) return "Out of range.";
       if (def.needsLos && !los(g, u.pos, a.target)) return "No line of sight.";
       const tl = tileAt(g, a.target);
-      if (!tl || tl.t === "wall" || tl.t === "climb" || tl.t === "pit") return "The earth spirit needs solid floor to rise from.";
+      if (!tl || tl.t === "wall" || tl.t === "climb" || isGap(tl.t)) return "The earth spirit needs solid floor to rise from.";
       const r = g.room!;
       // one spirit at a time: a new one sends the old one back (a boon lets a second stand, and then the oldest goes)
       const mine = r.fx.filter((f) => f.kind === "elemental" && f.by === u.id);
@@ -2032,6 +2094,7 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
       if (!a.target) return "Pick a tile.";
       const t = tileAt(g, a.target);
       if (!t || t.t === "wall" || t.t === "climb") return "Invalid tile.";
+      if (t.t === "dune") return "Not on the open sand: even an echo needs something under it.";
       if (dist(u.pos, a.target) > def.range) return "Too far.";
       if (unitAt(g, a.target, true)) return "Tile is occupied.";
       if (!los(g, u.pos, a.target)) return "No line of sight.";
@@ -2168,7 +2231,7 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
     case "burrow": {
       if (u.burrowed) return "Already underground.";
       const t = tileAt(g, u.pos);
-      if (t && t.t === "pit") return "Can't burrow here.";
+      if (t && isGap(t.t) && !(t.t === "dune" && hasTag(u, "sandswim"))) return "Can't burrow here.";
       u.burrowed = true;
       emit({ t: "text", pos: u.pos, msg: "Burrows", color: "#c9a060" });
       emit({ t: "sfx", name: "burrow", pos: u.pos });
@@ -2206,7 +2269,7 @@ export function checkEnd(g: Game) {
   if (liveHeroes(g).length === 0) {
     g.phase = "delveEnd";
     g.delve!.result = "defeat";
-    log(g, "The party has fallen. The hive swallows the light.");
+    log(g, g.delve!.site ? "The party has fallen. The deck is lost." : "The party has fallen. The hive swallows the light.");
     finalizeDelve(g);
     return;
   }
@@ -2247,12 +2310,12 @@ function roomCleared(g: Game) {
   }
   g.ledger.roomsCleared++;
   g.phase = "cleared";
-  log(g, `Room ${g.delve!.index + 1}/${g.delve!.rooms} cleared!`);
+  if (!g.delve!.site) log(g, `Room ${g.delve!.index + 1}/${g.delve!.rooms} cleared!`);
   emit({ t: "cleared" });
   if (g.delve!.index + 1 >= g.delve!.rooms) {
     g.delve!.result = "victory";
     g.phase = "delveEnd";
-    log(g, "The last guardian is dead. The delve is won!");
+    log(g, g.delve!.site ? "The deck is yours. What is left of them cuts the grapnels and runs." : "The last guardian is dead. The delve is won!");
     finalizeDelve(g);
   }
 }
@@ -2281,7 +2344,7 @@ function finalizeDelve(g: Game) {
     g.ledger.reagents -= lostReag;
     g.ledger.lines.push(`Retreating cost ${lostGold} gold and ${lostReag} reagents.`);
   }
-  if (d.result === "victory") c.delvesCompleted++;
+  if (d.result === "victory" && !d.site) c.delvesCompleted++; // (a fight on the surface is not a delve into the hive)
   for (const [h, s] of Object.entries(g.ledger.heroStats)) {
     const l = c.lifetime[h] ?? (c.lifetime[h] = emptyStats());
     for (const k of Object.keys(s) as (keyof HeroStats)[]) l[k] += s[k];
@@ -2289,7 +2352,7 @@ function finalizeDelve(g: Game) {
   // Hive memory suggestions. On the overworld the hive only learns from a full delve, not from every small fight.
   const hex = mapHex(g);
   const sum = ledgerSummary(g);
-  d.pending = hex && hex.kind !== "delve" ? [] : ADAPTATIONS.filter((a) => !c.adaptations.includes(a.id) && a.test(sum)).map((a) => a.id);
+  d.pending = d.site || (hex && hex.kind !== "delve") ? [] : ADAPTATIONS.filter((a) => !c.adaptations.includes(a.id) && a.test(sum)).map((a) => a.id);
   if (hex) finishMapEncounter(g, hex);
   c.history.push({
     date: new Date().toISOString(),
@@ -2473,6 +2536,25 @@ export function startDelve(g: Game, rooms: number, heroIds: string[], seed?: num
   return { ok: true, events: EV };
 }
 
+/**
+ * A fight on the surface (a key of SITES): one room under the open sky, with its own creatures and none of the hive's
+ * rules. It is not a delve: the hive learns nothing from it and it is not counted as one. Started from the lobby for
+ * now; the campaign chart will start these on a sailing leg.
+ */
+export function startSurface(g: Game, site: string, heroIds: string[], seed?: number): Result {
+  EV = [];
+  const s = SITES[site];
+  if (!s) return { ok: false, error: "No such place.", events: [] };
+  g.ledger = emptyLedger();
+  g.delve = { rooms: 1, index: 0, kinds: ["elite"], seed: seed ?? Math.floor(rand(g) * 1e9), resurrectUsed: false, pending: [], site };
+  g.heroOrder = ROSTER.filter((h) => heroIds.includes(h)).slice(0, PARTY_MAX);
+  g.units = [];
+  g.round = 0;
+  log(g, s.intro);
+  buildRoom(g, true);
+  return { ok: true, events: EV };
+}
+
 function bossRoomBoss(g: Game) {
   return g.delve!.boss ?? BOSSES[(g.delve!.seed + g.campaign.delvesAttempted) % BOSSES.length];
 }
@@ -2511,7 +2593,7 @@ function seedTreasure(g: Game) {
 function buildRoom(g: Game, fresh: boolean) {
   const d = g.delve!;
   const kind = d.kinds[d.index];
-  const room = generateRoom(d.seed + d.index * 1013, kind, d.index);
+  const room = d.site ? generateSite(d.site, d.seed, kind) : generateRoom(d.seed + d.index * 1013, kind, d.index);
   g.room = room;
   ensureHeroes(g);
   g.units = g.units.filter((u) => u.side !== "enemy");
@@ -2537,9 +2619,9 @@ function buildRoom(g: Game, fresh: boolean) {
   const ad = adaptationBonus(g);
   // More to work with in the first rooms, a gentler climb after that, and a flat trickle per round. (It was
   // 10 + 3 per room with +6 in a boss room and +3 a round late on, which starved room one and flooded the last.)
-  g.budget = 14 + 2 * d.index + (kind === "ambush" ? 3 : kind === "elite" ? 4 : kind === "boss" ? 2 : 0) + ad.budget + (d.bonus ?? 0);
+  g.budget = 14 + 2 * d.index + (kind === "ambush" ? 3 : kind === "elite" ? 4 : kind === "boss" ? 2 : 0) + (d.site ? SITES[d.site]?.budget ?? 0 : ad.budget) + (d.bonus ?? 0);
   g.income = 2;
-  seedTreasure(g);
+  if (!d.site) seedTreasure(g); // (nothing is lying about on the party's own deck)
   if (kind === "boss") {
     const bossT = bossRoomBoss(g);
     const spot = room.mouths.length ? room.mouths[room.mouths.length - 1] : { x: room.w - 4, y: 9 };
@@ -2553,7 +2635,7 @@ function buildRoom(g: Game, fresh: boolean) {
     if (mapHex(g)?.kind === "heart") placeDevice(g);
   }
   markExplored(g);
-  log(g, `Room ${d.index + 1}/${d.rooms}: ${room.name}.`);
+  log(g, d.site ? `${room.name}.` : `Room ${d.index + 1}/${d.rooms}: ${room.name}.`);
 }
 
 /** Heal and refresh heroes between rooms, then build the next room. */
@@ -2730,7 +2812,7 @@ function dmCanPlaceHere(g: Game, pos: Pos, kind: string): string | null {
     const vis = visibleSet(g);
     const seen = vis.has(pos.y * g.room!.w + pos.x);
     const mouth = g.room!.mouths.some((m) => samePos(m, pos));
-    if (seen && !mouth) return "Players can see that tile. Spawn in darkness or at a tunnel mouth.";
+    if (seen && !mouth) return g.room!.site ? `Players can see that tile. More can only arrive at ${SITES[g.room!.site]?.boarding ?? "a way in"}.` : "Players can see that tile. Spawn in darkness or at a tunnel mouth.";
   }
   return null;
 }
@@ -2745,6 +2827,10 @@ export function dmAction(g: Game, a: DmAction): Result {
       case "spawn": {
         const tpl = TEMPLATES[a.templ];
         if (!tpl || tpl.side !== "enemy") return fail("Unknown creature.");
+        // the surface and the hive keep to themselves
+        const site = g.delve?.site;
+        if (site && !SITES[site]?.roster.includes(a.templ)) return fail("Nothing of the hive is out here.");
+        if (!site && SURFACE_UNITS.includes(a.templ)) return fail("That belongs to the surface, not the hive.");
         const boss = BOSSES.includes(a.templ);
         const cost = boss ? 0 : tpl.cost + (a.ambush ? 1 : 0);
         if (g.phase !== "setup" && g.phase !== "dm" && g.phase !== "players") return fail("Not now.");
@@ -2766,6 +2852,7 @@ export function dmAction(g: Game, a: DmAction): Result {
       case "trap": {
         const c = TRAP_COSTS[a.kind];
         if (!c) return fail("Unknown trap.");
+        if (g.delve?.site) return fail("The hive's traps are the hive's. Not out here.");
         if (g.budget < c.cost) return fail(`Need ${c.cost} budget.`);
         const e = dmCanPlaceHere(g, a.pos, "trap");
         if (e) return fail(e);
@@ -2779,6 +2866,7 @@ export function dmAction(g: Game, a: DmAction): Result {
       case "terrain": {
         const c = TERRAIN_COSTS[a.kind];
         if (!c) return fail("Unknown terrain.");
+        if (g.delve?.site) return fail("The hive's ground is the hive's. Not out here.");
         if (g.budget < c.cost) return fail(`Need ${c.cost} budget.`);
         const e = dmCanPlaceHere(g, a.pos, "terrain");
         if (e) return fail(e);

@@ -92,7 +92,8 @@ export interface View {
   };
   units: ViewUnit[];
   log: string[];
-  delve: null | { rooms: number; index: number; result?: string; kinds?: string[]; pending?: string[] };
+  /** `site`: set for a fight on the surface (a key of SITES in data.ts), missing for a delve into the hive. */
+  delve: null | { rooms: number; index: number; result?: string; kinds?: string[]; pending?: string[]; site?: string };
   inventory: Campaign["inventory"];
   lifetime: Record<string, HeroStats>;
   ledger: { gems: any; reagents: number; gold: number; heroStats: Record<string, HeroStats>; dmgByType: Record<string, number>; roomsCleared: number; lines: string[] };
@@ -215,7 +216,7 @@ function growthView(m: Overworld, isDm: boolean): NonNullable<ViewMap["growth"]>
 }
 
 const CODE: Record<string, string> = {
-  sand: "s", wall: "w", climb: "c", rubble: "r", quicksand: "q", acid: "a", pit: "p", mouth: "m",
+  sand: "s", wall: "w", climb: "c", rubble: "r", quicksand: "q", acid: "a", pit: "p", mouth: "m", dune: "d",
 };
 
 export function makeView(g: Game, role: "dm" | "player" | "spectator", heroId?: string): View {
@@ -300,7 +301,7 @@ export function makeView(g: Game, role: "dm" | "player" | "spectator", heroId?: 
     role, heroId, phase: g.phase, round: g.round,
     room, units,
     log: g.log.slice(-60),
-    delve: d ? { rooms: d.rooms, index: d.index, result: d.result, kinds: isDm ? d.kinds : undefined, pending: isDm ? d.pending : undefined } : null,
+    delve: d ? { rooms: d.rooms, index: d.index, result: d.result, kinds: isDm ? d.kinds : undefined, pending: isDm ? d.pending : undefined, ...(d.site ? { site: d.site } : {}) } : null,
     inventory: g.campaign.inventory,
     lifetime: g.campaign.lifetime,
     ledger: {

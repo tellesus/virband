@@ -460,6 +460,40 @@ const A: AbilityDef[] = [
     id: "droneSaw", name: "Saw Arm", icon: "", cost: "action", target: "enemy", range: 1, kind: "attack",
     desc: "", param: { hits: 1, dmg: "2d8+6", type: "slashing", atk: 0, melee: true },
   },
+  // ---- the Dune Sea: sand pirates (2026-11-29). They are not Vir and are never met in the hive.
+  {
+    id: "cutlass", name: "Cutlass", icon: "🗡", cost: "action", target: "enemy", range: 1, kind: "attack",
+    desc: "", param: { hits: 2, dmg: "1d10+5", type: "slashing", atk: 0, melee: true },
+  },
+  {
+    id: "musket", name: "Musket", icon: "🔫", cost: "action", target: "enemy", range: 12, kind: "attack", needsLos: true,
+    desc: "", param: { hits: 1, dmg: "3d8+6", type: "piercing", atk: 0, ranged: true },
+  },
+  {
+    id: "harpoon", name: "Harpoon", icon: "⚓", cost: "action", target: "enemy", range: 6, kind: "attack", needsLos: true,
+    desc: "", param: { hits: 1, dmg: "2d8+5", type: "piercing", atk: 0, ranged: true, pull: 2 },
+  },
+  {
+    id: "powderBomb", name: "Powder Bomb", icon: "💣", cost: "action", target: "tile", range: 8, radius: 1, uses: 2, kind: "aoe", needsLos: true,
+    desc: "", param: { dmg: "4d6", type: "fire", dc: 15, boom: true },
+  },
+  {
+    id: "thrownKnife", name: "Thrown Knife", icon: "🔪", cost: "action", target: "enemy", range: 6, kind: "attack", needsLos: true,
+    desc: "", param: { hits: 1, dmg: "1d8+4", type: "piercing", atk: 0, ranged: true },
+  },
+  {
+    id: "sabre", name: "Captain's Sabre", icon: "⚔", cost: "action", target: "enemy", range: 1, kind: "attack",
+    desc: "", param: { hits: 2, dmg: "2d8+7", type: "slashing", atk: 0, melee: true },
+  },
+  {
+    id: "captainPistol", name: "Brace of Pistols", icon: "🔫", cost: "action", target: "enemy", range: 8, kind: "attack", needsLos: true,
+    desc: "", param: { hits: 1, dmg: "3d8+6", type: "piercing", atk: 0, ranged: true },
+  },
+  {
+    id: "rally", name: "Rally", icon: "🏴", cost: "bonus", target: "none", range: 5, uses: 2, kind: "rally",
+    desc: "A bonus action, twice a fight: the captain and every pirate within 5 tiles get +2 to hit for 2 rounds.",
+    param: { atk: 2, turns: 2 },
+  },
   // ---- what relics add to a hero's bar (growth.ts)
   {
     id: "relicHide", name: "Dusk Cloak", icon: "🌘", cost: "bonus", target: "none", range: 0, uses: 1, kind: "hide",
@@ -606,6 +640,31 @@ const T: UnitTemplate[] = [
     abilities: [], tags: ["device"], ai: "sac", isObject: true,
     desc: "Part of the device at the Heart. On every time surge wounds run backwards: the Matriarch heals 40 and every other Vir 10. Smash it and that stops.",
   },
+  // The Dune Sea: sand pirates. Not Vir: the hive's adaptations do nothing for them, they leave no reagents, and they
+  // are only ever met on the surface (SITES below), never in a hive room.
+  {
+    templ: "pirate", cr: 3, name: "Sand Pirate", side: "enemy", hp: 60, def: 15, speed: 6, save: 4, atk: 9, cost: 3,
+    abilities: ["cutlass"], tags: ["pirate"], ai: "melee", desc: "A deckhand off a sailing sandship, first across the plank with a cutlass in each fist.",
+  },
+  {
+    templ: "musketeer", cr: 3, name: "Pirate Musketeer", side: "enemy", hp: 45, def: 14, speed: 5, save: 3, atk: 9, cost: 3,
+    abilities: ["musket"], tags: ["pirate"], ai: "ranged", desc: "Stays on his own deck and shoots across the gap.",
+  },
+  {
+    templ: "harpooner", cr: 4, name: "Pirate Harpooner", side: "enemy", hp: 55, def: 15, speed: 5, save: 4, atk: 9, cost: 4,
+    abilities: ["harpoon"], tags: ["pirate"], ai: "ranged",
+    desc: "A barbed harpoon on a line. A hit drags its target 2 tiles toward him, and if the open sand lies between, into it.",
+  },
+  {
+    templ: "grenadier", cr: 4, name: "Pirate Grenadier", side: "enemy", hp: 40, def: 14, speed: 5, save: 4, atk: 9, cost: 4,
+    abilities: ["thrownKnife", "powderBomb"], tags: ["pirate", "caster"], ai: "caster",
+    desc: "Two powder bombs in the sash and a taste for crowds. Knives when the bombs are gone.",
+  },
+  {
+    templ: "captain", cr: 8, name: "Pirate Captain", side: "enemy", hp: 140, def: 18, speed: 6, save: 8, atk: 11, cost: 8,
+    abilities: ["sabre", "captainPistol", "rally"], tags: ["pirate", "elite", "heavy"], ai: "captain",
+    desc: "Two sabre cuts a turn, a brace of pistols for whoever keeps away, and a voice that carries: her crew fights better near her. Too heavy on her feet to be thrown far.",
+  },
   // Bosses
   {
     templ: "pitfiend", cr: 15, name: "Maw of Sanspire", side: "enemy", hp: 430, def: 21, speed: 7, save: 12, atk: 15, cost: 0,
@@ -688,6 +747,26 @@ export const SPAWNABLE = [
 ];
 
 export const BOSSES = ["pitfiend", "matriarch", "lich", "warden"];
+
+/**
+ * Places on the surface where a fight can happen. Each has its own room (built by generateSite in mapgen.ts) and its
+ * own list of what the DM can bring: none of it is in SPAWNABLE or BOSSES, so none of it ever turns up in the hive,
+ * and nothing of the hive turns up here. A new kind of surface creature is one more name in a roster.
+ */
+export const SITES: Record<string, { name: string; room: string; rosterName: string; roster: string[]; intro: string; boarding: string; budget: number }> = {
+  deck: {
+    name: "A fight on the Dune Sea",
+    room: "The Deck of the Felis Margarita",
+    rosterName: "Sand pirates",
+    roster: ["pirate", "musketeer", "harpooner", "grenadier", "captain"],
+    intro: "Grapnels bite the rail. A sailing sandship has the Felis Margarita fast, and her crew are coming across.",
+    boarding: "a hatch on the pirates' deck",
+    budget: 8, // on top of an elite room's 18: this is one fight on its own, with the party fresh
+  },
+};
+/** Everything that lives on the surface only. */
+export const SURFACE_UNITS: string[] = [...new Set(Object.values(SITES).flatMap((s) => s.roster))];
+export const SITE_ROOM_NAMES: string[] = Object.values(SITES).map((s) => s.room);
 
 // ---------------------------------------------------------------- plant zones (a hero's spells on the ground)
 /**
