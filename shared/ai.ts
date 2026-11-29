@@ -160,7 +160,8 @@ export function autoActUnit(g: Game, u: Unit, force = false): GameEvent[] {
     u.actions = 0; u.moveLeft = 0;
     return run.events;
   }
-  while (guard++ < 6) {
+  const turns = ai === "hydra" ? 14 : 6; // (a hydra has a bite for every head, and moves between them)
+  while (guard++ < turns) {
     if (!alive(u)) break;
     if (u.actions <= 0 && u.bonus <= 0 && u.moveLeft <= 0) break;
     const pool = targetable(g, u);
@@ -175,6 +176,12 @@ export function autoActUnit(g: Game, u: Unit, force = false): GameEvent[] {
       if (u.bonus > 0 && (u.uses["burstOpen"] ?? 0) > 0 && enemies(g).filter((e) => !hasTag(e, "device")).length < 8 && dist(u.pos, target.pos) <= 9 && TEMPLATES[u.templ].abilities.includes("burstOpen")) {
         run.act({ type: "ability", ability: "burstOpen" });
       }
+    }
+
+    // --- the hydra breathes on a knot of heroes (once a turn, on top of its bites)
+    if (ai === "hydra" && u.bonus > 0 && (u.uses.fireBreath ?? 0) > 0 && !u.burrowed) {
+      const c = bestAoeCenter(g, u, "fireBreath");
+      if (c && c.n >= 2 && run.act({ type: "ability", ability: "fireBreath", target: c.pos })) continue;
     }
 
     // --- a captain rallies her crew once two or more of them are near enough to hear it
@@ -259,7 +266,7 @@ export function autoActUnit(g: Game, u: Unit, force = false): GameEvent[] {
       const want = wantId ? ABILITIES[wantId].range : 1;
       const wantRange = ranged ? Math.max(1, want - 1) : want;
       const before = `${u.pos.x},${u.pos.y}`;
-      approach(run, target, wantRange, ranged, ranged ? 1 : 0);
+      approach(run, target, wantRange, ranged || ai === "hydra", ranged ? 1 : 0); // (a hydra's necks need a clear line, like a shot)
       const moved = before !== `${u.pos.x},${u.pos.y}`;
       const id2 = attacks.find((a) => inRangeLos(g, u, target, a));
       if (id2 && u.actions > 0) {

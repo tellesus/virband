@@ -1,7 +1,7 @@
 import type { Pos, AbilityDef, GemType } from "../shared/types";
 import type { View, ViewUnit } from "../shared/view";
 import {
-  ABILITIES, TEMPLATES, DAMAGE_COLORS, SPAWNABLE, BOSSES, SITES, TRAP_COSTS, TRAP_TIPS, TRAP_RULES, TERRAIN_COSTS, TREASURE_COSTS, GEM_INFO, MAIN_HEROES, MERCENARIES, ROSTER, PARTY_MAX, ZONES, kitOf, TREASURE, treasureDice, crText,
+  ABILITIES, TEMPLATES, DAMAGE_COLORS, SPAWNABLE, BOSSES, SITES, HYDRA, TRAP_COSTS, TRAP_TIPS, TRAP_RULES, TERRAIN_COSTS, TREASURE_COSTS, GEM_INFO, MAIN_HEROES, MERCENARIES, ROSTER, PARTY_MAX, ZONES, kitOf, TREASURE, treasureDice, crText,
 } from "../shared/data";
 import { GEM_TYPES } from "../shared/types";
 import { DIRS, DIR_NAMES, GLITCH_ACT, PROGRAM_SLOTS, dirToward, laneTiles, programOrigin, programShape, type Grid } from "../shared/program";
@@ -257,7 +257,7 @@ let splashTimer: number | undefined;
 function showSplash(v: View) {
   const el = $("splash");
   const biome = biomeOf(v.room!.name);
-  const pic = artUrl("splash_" + biome);
+  const pic = (v.delve?.site ? artUrl("splash_" + v.delve.site) : undefined) ?? artUrl("splash_" + biome); // (a surface place's own picture, else its look's)
   el.style.backgroundImage = pic ? `url('${pic}')` : "radial-gradient(ellipse at center, #2a1210, #050303)";
   const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]!));
   el.innerHTML = `<div class="txt"><div class="where">${v.delve?.site ? "" : `Room ${(v.delve?.index ?? 0) + 1} of ${v.delve?.rooms ?? "?"} &middot; `}${BIOME_INFO[biome].label}</div><div class="name">${esc(v.room!.name)}</div><div class="skip">click to continue</div></div>`;
@@ -789,7 +789,7 @@ function abilityTip(def: AbilityDef): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 /** A status as people read it: "restrained 2", or for a Vir in the earth spirit's grip (no count of rounds) "held". */
-const statusText = (k: string, n: number, sep = " ") => (k === "restrained" && n > 50 ? "held by the earth spirit" : `${k}${sep}${sep === "(" ? n + ")" : n}`);
+const statusText = (k: string, n: number, sep = " ") => (k === "restrained" && n > 50 ? "held by the earth spirit" : k === "frostbitten" ? "stumps frozen" : `${k}${sep}${sep === "(" ? n + ")" : n}`);
 /** The hover card of an ability button: what it costs, how far it reaches, what it does, and why it is greyed out. */
 function abilityCard(def: AbilityDef, u: ViewUnit | null, err: string | null, hotkey = ""): string {
   const ul = u ? usesLeft(u, def) : null;
@@ -821,7 +821,7 @@ function renderTop() {
   const v = view;
   const room = v?.room;
   const phaseName: Record<string, string> = { lobby: "Lobby", setup: "Setup", players: "Heroes' Turn", dm: "The Hive Moves", cleared: "Cleared", delveEnd: "Delve Over" };
-  if (v?.delve?.site) phaseName.dm = "The Pirates' Turn";
+  if (v?.delve?.site) phaseName.dm = SITES[v.delve.site]?.turn ?? "Their Turn";
   let html = `<span class="title">VIRBAND</span>`;
   if (v?.delve && room) html += `<span class="pill">${v.delve.site ? "" : `Room ${v.delve.index + 1}/${v.delve.rooms}: `}${room.name}</span>`;
   if (v && v.phase !== "lobby") html += `<span class="pill">${phaseName[v.phase] ?? v.phase}${v.round ? " · Round " + v.round : ""}</span>`;
@@ -1029,7 +1029,7 @@ function renderRightInner() {
   else {
     html += `<h3>Hive Status</h3><div class="card">`;
     if (view.phase === "players") html += `<b>Your move.</b> Heroes may act in any order. Click your hero, then tiles to move or abilities to act. The round passes when everyone ends their turn.`;
-    else if (view.phase === "dm") html += view.delve?.site ? `<b>The pirates come on…</b>` : `<b>The hive moves…</b>`;
+    else if (view.phase === "dm") html += view.delve?.site ? `<b>${SITES[view.delve.site]?.moving ?? "They come on…"}</b>` : `<b>The hive moves…</b>`;
     else if (view.phase === "setup") html += `The DM is arranging the room. Brace yourselves.`;
     else html += `Waiting…`;
     html += `</div>`;
@@ -1075,7 +1075,7 @@ function dmPanel(): string {
   if (["setup", "players", "dm"].includes(ph)) {
     const site = v.delve?.site ? SITES[v.delve.site] : undefined; // a fight on the surface: its own creatures, none of the hive's traps
     h += `<h3 title="Only you see the budget. These buttons change it without telling the players.">Budget: <span style="color:#ffd25a">${v.budget}</span> <button class="btn small" data-bud="5">+5</button> <button class="btn small" data-bud="1">+1</button> <button class="btn small" data-bud="-1">−1</button></h3>`;
-    h += `<div class="sub" style="margin-bottom:4px">${ph === "setup" ? (site ? "Place on any deck." : "Place anywhere.") : site ? `More can only arrive at ${site.boarding}.` : "Spawn in darkness or at a tunnel mouth."} <label${tipAttr("<b>Hidden ambush</b><div class=\"tmeta\">+1 budget on each Vir placed while ticked</div><div>The Vir lies in wait: the players do not see it until it acts or Scholar's Insight flushes it out. You see it marked “ambush”.</div>")}><input type="checkbox" id="ambush" ${ambushToggle ? "checked" : ""}/> hidden ambush (+1)</label></div>`;
+    h += `<div class="sub" style="margin-bottom:4px">${ph === "setup" ? (site ? site.place : "Place anywhere.") : site ? `More can only arrive at ${site.boarding}.` : "Spawn in darkness or at a tunnel mouth."} <label${tipAttr("<b>Hidden ambush</b><div class=\"tmeta\">+1 budget on each Vir placed while ticked</div><div>The Vir lies in wait: the players do not see it until it acts or Scholar's Insight flushes it out. You see it marked “ambush”.</div>")}><input type="checkbox" id="ambush" ${ambushToggle ? "checked" : ""}/> hidden ambush (+1)</label></div>`;
     h += `<div class="card"><div class="sub">${site ? site.rosterName : "Vir"}</div><div class="grid2">` + (site ? site.roster : SPAWNABLE).map((s) => {
       const t = TEMPLATES[s];
       return `<button class="pal ${placing?.kind === "spawn" && placing.key === s ? "on" : ""}" data-spawn="${s}"${tipAttr(spawnCard(s))}>${palThumb(s)}<span class="n">${t.name}</span><span class="c">${t.cost}</span></button>`;
@@ -1214,7 +1214,8 @@ function renderOverlay() {
       if (!mp) h += `<div><button class="btn go" id="mapNew">Chart the hive</button> <span class="sub">A map of hexes joined by tunnels, two or three nights long. The party starts at the rim and works in to the Primordium Heart.</span></div>`;
       else h += `<div><button class="btn go" id="mapOpen">${mp.won ? "Look at the dead hive" : mp.started ? "Return to the map" : "Go on charting the map"}</button> <span class="sub">${mp.won ? "The Heart is claimed." : mp.started ? `${mp.nodes} of ${mp.nodesNeeded} nodes claimed, ${mp.hexes.filter((x) => x.cleared).length - 1} of ${mp.hexes.length - 1} hexes dealt with, hive generation ${mp.clock}.` : "Not begun yet."}</span>${mp.won ? ` <button class="btn small" id="mapNew">Chart a new hive</button>` : ""}</div>`;
       h += `<h2>Or a single delve</h2><div>Rooms: <select id="rooms">${[4, 5, 6, 7].map((n) => `<option ${n === 5 ? "selected" : ""}>${n}</option>`).join("")}</select> <button class="btn go" id="startDelve">Descend into the hive</button> <span class="sub">${Object.keys(taken).length} hero(es) seated</span></div>`;
-      h += `<h2>Or a fight on the Dune Sea</h2><div><button class="btn go" id="startDeck">Pirates alongside!</button> <span class="sub">One fight on the deck of the Felis Margarita against sand pirates, with open sand all round: whatever goes over the rail is gone. It is not part of any hive map and the hive learns nothing from it. Gold and tonics are the party's real ones.</span></div>`;
+      h += `<h2>Or a fight on the Dune Sea</h2>` + Object.entries(SITES).map(([k, s]) => `<div style="margin-bottom:6px"><button class="btn go" data-site="${k}"${k === "deck" ? ` id="startDeck"` : ""}>${s.button}</button> <span class="sub">${s.blurb}</span></div>`).join("")
+        + `<div class="sub">Each is one fight on its own: not part of any hive map, and the hive learns nothing from it. Gold and tonics are the party's real ones.</div>`;
       if (v.delvesCompleted || v.adaptations.length) h += `<h2>The Hive Remembers</h2>` + (v.adaptations.length ? v.adaptations.map((a) => `<div class="adapt"><b>${a.name}</b>: ${a.desc}</div>`).join("") : `<div class="sub">No adaptations yet.</div>`);
       h += `<div style="margin-top:14px"><button class="btn small danger" id="resetCamp">Reset campaign</button></div>`;
     } else {
@@ -1248,8 +1249,7 @@ function renderOverlay() {
     if (cs) cs.onclick = () => resetSeats(taken, away);
     const nm = document.getElementById("nm") as HTMLInputElement;
     nm.onchange = () => { myName = nm.value.trim() || myName; try { localStorage.setItem("virband-name", myName); } catch {} send({ type: "rename", name: myName }); };
-    const sdk = document.getElementById("startDeck");
-    if (sdk) sdk.onclick = () => send({ type: "startSurface", site: "deck" });
+    document.querySelectorAll<HTMLElement>("[data-site]").forEach((b) => (b.onclick = () => send({ type: "startSurface", site: b.dataset.site })));
     const sd = document.getElementById("startDelve");
     if (sd) sd.onclick = () => send({ type: "startDelve", rooms: parseInt((document.getElementById("rooms") as HTMLSelectElement).value, 10) });
     const mn = document.getElementById("mapNew"); if (mn) mn.onclick = () => send({ type: "mapNew" });
@@ -1291,10 +1291,10 @@ function renderOverlay() {
     const onMap = v.mapHex;
     const heart = onMap === "heart" && win;
     const site = v.delve?.site;
-    const siteNote = win ? "The last of them is over the side or under it. The grapnels are cut, the paddlewheels bite, and the sailing ship falls astern."
-      : retreat ? "She is a blockade runner: she runs. The party keeps what it took."
-      : "The party is beaten on its own deck. Half the coin from this fight is lost with it.";
-    const title = site ? (win ? "THE DECK IS YOURS" : retreat ? "THE FELIS MARGARITA BREAKS AWAY" : "THE DECK IS LOST")
+    const sdef = site ? SITES[site] : undefined;
+    const how = win ? "won" : retreat ? "fled" : "lost";
+    const siteNote = sdef?.notes[how] ?? "";
+    const title = site ? sdef?.titles[how] ?? "THE FIGHT IS OVER"
       : heart ? "THE HEART IS CLAIMED"
       : onMap ? (win ? (onMap === "delve" ? "A NODE IS CLAIMED" : "THE NEST IS CLEARED") : retreat ? "THE PARTY FALLS BACK" : "DRIVEN BACK")
       : win ? "THE DELVE IS WON" : retreat ? "THE PARTY WITHDRAWS" : "THE PARTY FALLS";
@@ -1350,7 +1350,8 @@ function updateTip() {
       const rs = Object.entries(u.resist).map(([k, m]) => (m === 0 ? `<span class="res">immune ${k}</span>` : m < 1 ? `<span class="res">resists ${k}</span>` : `<span class="vul">weak ${k}</span>`));
       if (rs.length) h += rs.join(", ") + "<br/>";
     }
-    const st = Object.entries(u.status).map(([k, n]) => statusText(k, n, "(")).join(", ");
+    if (u.heads) h += `<span style="color:#ffb070"><b>${u.heads} of ${HYDRA.heads} heads</b>: ${u.heads} bite${u.heads === 1 ? "" : "s"} a turn. ${u.status.frostbitten ? `<span style="color:#9bdcff">Its stumps are frozen: nothing grows back when its turn begins.</span>` : `When its turn begins it grows back ${HYDRA.regrow} health, and a head with every ${TEMPLATES[u.templ].hp / HYDRA.heads}, unless it took <span style="color:#9bdcff">cold</span> damage since its last turn.`}</span><br/>`;
+    const st = Object.entries(u.status).filter(([k]) => k !== "frostbitten").map(([k, n]) => statusText(k, n, "(")).join(", ");
     if (st) h += `Status: ${st}<br/>`;
     if (u.hots?.length) h += `<span style="color:#9bf07a">${u.hots.map((o) => `${o.name}: +${o.amt} at the end of each round, ${o.turns} more round${o.turns === 1 ? "" : "s"}`).join("; ")}.</span><br/>`;
     if (u.status.rooted) h += `<span style="color:#8fe060">Held by Entangling Roots: cannot move, 2 easier to hit, and crushed for ${ABILITIES.entanglingRoots.param.dmg} each time the hive's turn begins.</span><br/>`;

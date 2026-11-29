@@ -65,6 +65,8 @@ export interface Room {
   seed: number;
   /** A surface place (see SITES in data.ts): open sky, so the party sees all of it, and none of the hive's rules apply. */
   open?: boolean;
+  /** Where a surface place's own boss stands when the room is built (see SITES in data.ts). */
+  lair?: Pos;
   site?: string;
   /** The Heart's last room only: the device that beams stolen time. `last` is the round of the latest surge. */
   device?: { every: number; last?: number; silent?: boolean };

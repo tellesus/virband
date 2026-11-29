@@ -1430,3 +1430,98 @@ export async function runSurface() {
   rec("no script errors on the Dune Sea", errs.length === 0, errs.slice(0, 3).join(" | "));
   return out;
 }
+
+// The fire hydra (the Dune Sea), end to end: lobby button, the hydra already in its lair, heads counted on the board,
+// its young coming up out of the sand, growing back, the dive, winning. Needs a fresh lobby and leaves one.
+export async function runHydra() {
+  const V = window.__virband;
+  const w = (ms) => new Promise((r) => setTimeout(r, ms));
+  const out = [];
+  const errs = [];
+  window.addEventListener("error", (e) => errs.push(e.message));
+  const rec = (name, ok, note = "") => out.push({ name, ok: !!ok, note: String(note ?? "") });
+  const view = () => V.view;
+  const dm = async (a) => { V.send({ type: "dm", action: a }); await w(220); };
+  const byText = (txt) => [...document.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(txt));
+  const enemies = () => view().units.filter((u) => u.side === "enemy");
+  const hydra = () => enemies().find((u) => u.templ === "hydra");
+  const code = (x, y) => view().room.tiles[y * view().room.w + x];
+  const click = async (el, ms = 450) => { if (el) el.click(); await w(ms); };
+  const esc = () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); };
+  const pal = () => [...document.querySelectorAll("#right .pal")].map((b) => b.textContent.trim());
+  const abil = (name) => [...document.querySelectorAll("#bottom .abtn")].find((b) => (b.dataset.tip || "").includes("<b>" + name) || (b.dataset.tip || "").includes(name));
+
+  if (view().phase !== "lobby") return [{ name: "start", ok: false, note: "Needs a fresh lobby (phase is " + view().phase + ")." }];
+  for (const el of document.querySelectorAll(".hcard")) { if (!el.classList.contains("mine")) { el.click(); await w(200); } }
+  const done0 = view().delvesCompleted;
+  const btn = document.querySelector('[data-site="hydra"]');
+  rec("the lobby offers the hydra beside the pirates", !!btn && btn.textContent === "Something in the sand!" && !!document.querySelector('[data-site="deck"]'), btn && btn.textContent);
+  await click(btn, 1100);
+  rec("it starts a fight in setup, with the ship alone in the sand", view().phase === "setup" && view().delve && view().delve.site === "hydra" && view().room.name === "The Felis Margarita, Dead in the Sand" && !view().room.mouths.length, view().room && view().room.name);
+  await click(document.getElementById("splash"), 300);
+  const h0 = hydra();
+  rec("the fire hydra is already there, in the open sand, with five heads", !!h0 && code(h0.pos.x, h0.pos.y) === "d" && h0.heads === 5, h0 && JSON.stringify([h0.pos, h0.heads]));
+  const p = pal();
+  rec("the DM's palette is its young and nothing else alive", p.some((t) => t.startsWith("Hydra Hatchling")) && !p.some((t) => /Pirate|Maggotling|Soldier|Matriarch|Lich|Warden|Fire Hydra|Snare|Quicksand|Reagent/.test(t)), p.join(" / "));
+  rec("the placing hint says what may go in the sand", document.getElementById("right").textContent.includes("in the open sand for what swims in it"));
+  await click(byText("Hydra Hatchling"), 150);
+  V.clickTile(12, 2); await w(350);
+  rec("a hatchling placed from the palette, in the open sand", enemies().some((u) => u.templ === "hatchling" && u.pos.x === 12 && u.pos.y === 2), V.toast());
+  esc();
+  await click(byText("Begin combat"), 800);
+  rec("Begin combat", view().phase === "players", V.toast());
+
+  // it mends when its turn begins, and its heads are its bites
+  await dm({ type: "setHp", id: h0.id, hp: 200 });
+  rec("hurt to 200 it has three heads, and everyone can count them", hydra().heads === 3, hydra().heads);
+  await click(byText("Force end of hero phase"), 900);
+  const top = document.getElementById("top").textContent;
+  rec("the DM's turn is the hydra's, by name", top.includes("The Hydra's Turn"), top.slice(0, 120));
+  rec("when its turn begins it has grown back 25 and the journal says what would have stopped it", hydra().hp === 225 && view().log.some((l) => /wounds close \(\+25\)\. Cold damage would have stopped it/.test(l)), hydra().hp);
+  rec("three heads, three bites", hydra().actions === 3, hydra().actions);
+  // more of its young come up anywhere in the sand, in plain sight; not on the deck
+  V.send({ type: "dm", action: { type: "addBudget", amount: 10 } }); await w(250);
+  const n1 = enemies().length;
+  await dm({ type: "spawn", templ: "hatchling", pos: { x: 14, y: 9 } });
+  rec("mid-fight a hatchling cannot appear on the deck, and the DM is told where it can", enemies().length === n1 && /open sand/.test(V.toast() || ""), V.toast());
+  await dm({ type: "spawn", templ: "hatchling", pos: { x: 20, y: 16 } });
+  rec("...but comes up out of the open sand in plain sight", enemies().length === n1 + 1, V.toast());
+  // a bite, by the DM's hand: the hydra hauled onto the deck beside a hero
+  const prey = view().units.filter((u) => u.side === "hero").sort((a, b) => a.pos.y - b.pos.y)[0];
+  const side = prey.pos.y < 9 ? -1 : 1; // which rail is nearer
+  const spot = { x: prey.pos.x + 1, y: prey.pos.y + side };
+  await dm({ type: "moveUnit", id: h0.id, pos: spot });
+  V.clickTile(spot.x, spot.y); await w(300);
+  const bite = abil("Bite"), dive = abil("Dive"), breath = abil("Fire Breath");
+  rec("selected, its bar has Bite, Fire Breath and Dive", !!bite && !!dive && !!breath);
+  const logN = view().log.join("|");
+  await click(bite, 200);
+  V.clickTile(prey.pos.x, prey.pos.y); await w(900);
+  rec("a bite at the hero beside it costs one of its three", hydra().actions === 2 && view().log.join("|") !== logN, hydra().actions + " " + (V.toast() || ""));
+  V.clickTile(spot.x, spot.y); await w(250);
+  await click(abil("Dive"), 500);
+  rec("it cannot dive from a deck", !hydra().burrowed && /open sand/.test(V.toast() || ""), V.toast());
+  // next turn, from the sand, with every bite unspent
+  await click(byText("End hive phase"), 900);
+  await click(byText("Force end of hero phase"), 900);
+  let sand = null;
+  for (let y = 0; y < view().room.h && !sand; y++) if (code(prey.pos.x + 1, y) === "d" && !view().units.some((u) => u.pos.x === prey.pos.x + 1 && u.pos.y === y)) sand = { x: prey.pos.x + 1, y };
+  await dm({ type: "moveUnit", id: h0.id, pos: sand });
+  V.clickTile(sand.x, sand.y); await w(300);
+  await click(abil("Dive"), 600);
+  rec("from open sand, with every bite in hand, it goes under: its bites are spent", !!hydra().burrowed && hydra().actions === 0, V.toast());
+  esc();
+  // win it
+  for (let g = 0; g < 12 && enemies().length && (view().phase === "players" || view().phase === "dm"); g++)
+    for (const e of enemies()) await dm({ type: "setHp", id: e.id, hp: 0 });
+  await w(900);
+  const h1 = document.querySelector("#overlay h1");
+  rec("winning shows THE HYDRA IS DEAD", view().phase === "delveEnd" && view().delve.result === "victory" && !!h1 && h1.textContent === "THE HYDRA IS DEAD", h1 ? h1.textContent : "");
+  const ov = document.getElementById("overlay").textContent;
+  rec("the end screen is about the sand, with no hive adaptations", ov.includes("The sand lies still") && !ov.includes("The hive adapts") && !document.querySelector("#overlay input[data-ad]"));
+  const fin = document.getElementById("finish");
+  await click(fin, 900);
+  rec("back at the lobby, and it was not counted as a delve", view().phase === "lobby" && view().delvesCompleted === done0);
+  rec("no script errors against the hydra", errs.length === 0, errs.slice(0, 3).join(" | "));
+  return out;
+}

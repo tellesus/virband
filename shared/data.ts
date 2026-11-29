@@ -494,6 +494,26 @@ const A: AbilityDef[] = [
     desc: "A bonus action, twice a fight: the captain and every pirate within 5 tiles get +2 to hit for 2 rounds.",
     param: { atk: 2, turns: 2 },
   },
+  // ---- the Dune Sea: the fire hydra (2026-11-29). It bites once a turn for each head it still has (HYDRA below).
+  {
+    id: "hydraBite", name: "Bite", icon: "🐍", cost: "action", target: "enemy", range: 1, kind: "attack", needsLos: true,
+    desc: "One head strikes whoever is beside it: 2d6+5 piercing and 1d6 fire. It has one bite a turn for each head it still has, each at whoever it likes. Whoever it can bite can strike it back, even from the rail while it lies in the sand.",
+    param: { hits: 1, dmg: "2d6+5", type: "piercing", atk: 0, melee: true, bonusDmg: "1d6", bonusType: "fire" },
+  },
+  {
+    id: "fireBreath", name: "Fire Breath", icon: "🔥", cost: "bonus", target: "tile", range: 6, radius: 2, uses: 3, kind: "aoe", needsLos: true,
+    desc: "Once a turn on top of its bites, three times a fight: every head breathes at one spot within 6. 7d6 fire to every hero within 2 tiles of it (DC 17 for half).",
+    param: { dmg: "7d6", type: "fire", dc: 17 },
+  },
+  {
+    id: "sandDive", name: "Dive", icon: "⤵", cost: "action", target: "none", range: 0, uses: 2, kind: "submerge",
+    desc: "Twice a fight, from open sand, instead of biting (it needs every bite of the turn unspent and spends them all; it can still move): it goes under. Under the sand nothing can reach it, it swims only through open sand, and it grows nothing back. It comes up where it is the moment it bites or breathes.",
+    param: { allActions: true },
+  },
+  {
+    id: "hatchlingBite", name: "Snap", icon: "", cost: "action", target: "enemy", range: 1, kind: "attack",
+    desc: "", param: { hits: 1, dmg: "1d10+4", type: "piercing", atk: 0, melee: true, bonusDmg: "1d4", bonusType: "fire" },
+  },
   // ---- what relics add to a hero's bar (growth.ts)
   {
     id: "relicHide", name: "Dusk Cloak", icon: "🌘", cost: "bonus", target: "none", range: 0, uses: 1, kind: "hide",
@@ -665,6 +685,19 @@ const T: UnitTemplate[] = [
     abilities: ["sabre", "captainPistol", "rally"], tags: ["pirate", "elite", "heavy"], ai: "captain",
     desc: "Two sabre cuts a turn, a brace of pistols for whoever keeps away, and a voice that carries: her crew fights better near her. Too heavy on her feet to be thrown far.",
   },
+  // The Dune Sea: the fire hydra. It is the boss of its own place (SITES.hydra) and of nowhere else: it is not in
+  // BOSSES, so the hive never deals it into a boss room. Its heads are its health: see HYDRA below.
+  {
+    templ: "hydra", cr: 14, name: "Fire Hydra", side: "enemy", hp: 450, def: 18, speed: 7, save: 11, atk: 12, cost: 0,
+    abilities: ["hydraBite", "fireBreath", "sandDive"], tags: ["boss", "beast", "sandswim", "heads"], resist: { fire: 0.5 },
+    ai: "hydra", actions: 5, manual: true,
+    desc: "Five heads on one body, and it swims in the open sand as if it were water. Every 90 health is a head, and it bites once a turn for each head it still has. When its turn begins it grows back 25 health, a head with it whenever that crosses a line: unless it took cold damage since its last turn, which freezes the stumps. Fire only half hurts it. It can haul itself onto a deck, and going over the rail does it no harm.",
+  },
+  {
+    templ: "hatchling", cr: 2, name: "Hydra Hatchling", side: "enemy", hp: 38, def: 14, speed: 7, save: 3, atk: 8, cost: 2,
+    abilities: ["hatchlingBite"], tags: ["beast", "sandswim"], resist: { fire: 0.5 }, ai: "melee",
+    desc: "One head, the length of a horse, and already at home in the sand. It comes up beside the hull and over the rail.",
+  },
   // Bosses
   {
     templ: "pitfiend", cr: 15, name: "Maw of Sanspire", side: "enemy", hp: 430, def: 21, speed: 7, save: 12, atk: 15, cost: 0,
@@ -753,20 +786,88 @@ export const BOSSES = ["pitfiend", "matriarch", "lich", "warden"];
  * own list of what the DM can bring: none of it is in SPAWNABLE or BOSSES, so none of it ever turns up in the hive,
  * and nothing of the hive turns up here. A new kind of surface creature is one more name in a roster.
  */
-export const SITES: Record<string, { name: string; room: string; rosterName: string; roster: string[]; intro: string; boarding: string; budget: number }> = {
+export interface SiteDef {
+  room: string; // the room's name; no two places share one (the client picks the look from it)
+  look: "deck"; // which ground the client paints
+  rosterName: string;
+  roster: string[]; // what the DM can buy here
+  /** Stands in the room when it is built: free, never bought, one only. Not in the roster. */
+  boss?: string;
+  intro: string; // the first line of the journal
+  budget: number; // on top of an elite room's 18
+  place: string; // the DM's hint in setup: where things may be put
+  boarding: string; // where more can arrive once the fight is on (completes "More can only arrive at ...")
+  /** What swims in the sand may come up on any tile of open sand, in plain sight. */
+  surfacing?: boolean;
+  banner: string; // across the screen when the DM's turn begins
+  turn: string; // the name of the DM's turn
+  moving: string; // what the players read while the DM moves
+  won: string; lost: string; // the journal's last line
+  titles: { won: string; fled: string; lost: string }; // the end screen
+  notes: { won: string; fled: string; lost: string };
+  button: string; blurb: string; // the lobby
+}
+export const SITES: Record<string, SiteDef> = {
   deck: {
-    name: "A fight on the Dune Sea",
     room: "The Deck of the Felis Margarita",
+    look: "deck",
     rosterName: "Sand pirates",
     roster: ["pirate", "musketeer", "harpooner", "grenadier", "captain"],
     intro: "Grapnels bite the rail. A sailing sandship has the Felis Margarita fast, and her crew are coming across.",
+    budget: 8, // this is one fight on its own, with the party fresh
+    place: "Place on any deck.",
     boarding: "a hatch on the pirates' deck",
-    budget: 8, // on top of an elite room's 18: this is one fight on its own, with the party fresh
+    banner: "THE PIRATES COME ON", turn: "The Pirates' Turn", moving: "The pirates come on…",
+    won: "The deck is yours. What is left of them cuts the grapnels and runs.",
+    lost: "The party has fallen. The deck is lost.",
+    titles: { won: "THE DECK IS YOURS", fled: "THE FELIS MARGARITA BREAKS AWAY", lost: "THE DECK IS LOST" },
+    notes: {
+      won: "The last of them is over the side or under it. The grapnels are cut, the paddlewheels bite, and the sailing ship falls astern.",
+      fled: "She is a blockade runner: she runs. The party keeps what it took.",
+      lost: "The party is beaten on its own deck. Half the coin from this fight is lost with it.",
+    },
+    button: "Pirates alongside!",
+    blurb: "One fight on the deck of the Felis Margarita against sand pirates, with open sand all round: whatever goes over the rail is gone.",
+  },
+  hydra: {
+    room: "The Felis Margarita, Dead in the Sand",
+    look: "deck",
+    rosterName: "Out of the sand",
+    roster: ["hatchling"],
+    boss: "hydra",
+    intro: "Something strikes the hull from below and the paddlewheels race on nothing. Off the bow the sand opens, and five heads come up out of it.",
+    budget: -6, // the hydra is free and is most of the fight; the rest buys its young
+    place: "Place on the deck, or in the open sand for what swims in it.",
+    boarding: "a tile of open sand, where what swims in it comes up",
+    surfacing: true,
+    banner: "THE SAND MOVES", turn: "The Hydra's Turn", moving: "The sand moves…",
+    won: "The last head goes down and does not come up. The sand closes over it.",
+    lost: "The party has fallen. The hydra has the ship.",
+    titles: { won: "THE HYDRA IS DEAD", fled: "THE FELIS MARGARITA OUTRUNS IT", lost: "THE SHIP IS LOST" },
+    notes: {
+      won: "The sand lies still. The paddlewheels catch, and the Felis Margarita gets under way again with scorch marks down both rails.",
+      fled: "The wheels bite and she runs. Astern, the dunes heave once and settle. The party keeps what it took.",
+      lost: "The party is beaten on its own deck. Half the coin from this fight is lost with it.",
+    },
+    button: "Something in the sand!",
+    blurb: "One fight against a fire hydra, with the Felis Margarita lying alone in open sand. It swims in the sand and comes over the rail; it grows its heads back unless it is hit with cold.",
   },
 };
-/** Everything that lives on the surface only. */
-export const SURFACE_UNITS: string[] = [...new Set(Object.values(SITES).flatMap((s) => s.roster))];
+/** Everything that lives on the surface only: what the rosters hold, and the places' own bosses. */
+export const SURFACE_UNITS: string[] = [...new Set(Object.values(SITES).flatMap((s) => [...s.roster, ...(s.boss ? [s.boss] : [])]))];
 export const SITE_ROOM_NAMES: string[] = Object.values(SITES).map((s) => s.room);
+/** The look of a place on the surface, from its room's name. */
+export const siteOfRoom = (roomName: string): string | undefined => Object.keys(SITES).find((k) => SITES[k].room === roomName);
+
+/**
+ * The fire hydra's heads. Its health is cut into `heads` equal parts and it has one head (one bite a turn) for each
+ * part it still has any of. When its turn begins it mends `regrow`, unless it took cold damage since its last turn.
+ */
+export const HYDRA = { heads: 5, regrow: 25 };
+export function headsOf(u: { hp: number; maxHp: number; tags: string[] }): number {
+  if (!u.tags.includes("heads") || u.hp <= 0) return 0;
+  return Math.max(1, Math.min(HYDRA.heads, Math.ceil(u.hp / (u.maxHp / HYDRA.heads))));
+}
 
 // ---------------------------------------------------------------- plant zones (a hero's spells on the ground)
 /**

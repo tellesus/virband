@@ -1,6 +1,6 @@
 import type { Pos } from "../shared/types";
 import type { View, ViewUnit } from "../shared/view";
-import { GEM_INFO, DAMAGE_COLORS, TEMPLATES, BOSS_ROOM_NAMES, SITE_ROOM_NAMES, ROSTER, heroColor } from "../shared/data";
+import { GEM_INFO, DAMAGE_COLORS, TEMPLATES, BOSS_ROOM_NAMES, SITE_ROOM_NAMES, ROSTER, HYDRA, heroColor } from "../shared/data";
 import { sfx } from "./sfx";
 
 // ------------------------------------------------------------------ small helpers
@@ -99,6 +99,20 @@ const PARTICLE_COLORS: Record<string, string[]> = {
   lightning: ["#fff9b0", "#ffffff", "#b0d8ff"], psychic: ["#ff9ae0", "#d070ff"],
 };
 const ICHOR = ["#b8e04a", "#8fc030", "#dff08a", "#5f8a1e"];
+/**
+ * What a creature is, for how it sounds and what flies off it when it is hit. The hive's own bleed ichor and make wet
+ * insect noises; people (the sand pirates) walk in boots and bleed red; a beast of the Dune Sea (the fire hydra and
+ * its young) bleeds dark red with embers in it and makes no insect noise at all.
+ */
+type Kin = "hive" | "folk" | "beast";
+export function kinOf(templ: string | undefined): Kin {
+  const tg = TEMPLATES[templ ?? ""]?.tags ?? [];
+  return tg.includes("vir") ? "hive" : tg.includes("pirate") ? "folk" : tg.includes("sandswim") ? "beast" : "hive";
+}
+const EMBER_BLOOD = ["#8a1c10", "#c8401a", "#ff9a3a", "#3a0c06"];
+/** The light under a drawn token and the colour of its last burst, for what is not of the hive. */
+const KIN_HUE: Record<Kin, string> = { hive: "140,255,80", folk: "20,10,4", beast: "255,130,40" };
+const KIN_BURST: Record<Kin, string> = { hive: "#9be04a", folk: "#e8c98a", beast: "#ff9a3a" };
 const BLOOD = ["#c8302a", "#8a1814", "#e05a4a"];
 
 export function playEvents(events: any[], units: ViewUnit[]) {
@@ -107,7 +121,8 @@ export function playEvents(events: any[], units: ViewUnit[]) {
   const byId = new Map(units.map((u) => [u.id, u]));
   const sideOf = (id: string) => (byId.get(id) ?? R.prevUnits.get(id))?.side;
   /** People, not Vir (the sand pirates): they walk in boots and their blades ring like steel. */
-  const folk = (id: string) => !!TEMPLATES[(byId.get(id) ?? R.prevUnits.get(id))?.templ ?? ""]?.tags?.includes("pirate");
+  const kin = (id: string) => kinOf((byId.get(id) ?? R.prevUnits.get(id))?.templ);
+  const folk = (id: string) => kin(id) === "folk";
   let dir = 0, hasDir = false; // direction of the most recent attack, so hits spray away from the attacker
   let lastActor = ""; // the Vir whose move or attack was played last
   for (const e of events) {
@@ -129,7 +144,8 @@ export function playEvents(events: any[], units: ViewUnit[]) {
         const dur = Math.max(1, e.path.length - 1) * per;
         for (let i = 1; i < e.path.length; i++) R.fx.push({ kind: "dust", x: e.path[i].x, y: e.path[i].y, start: at + i * per, dur: 400 });
         // movement is heard only with recordings: boot steps for heroes, one wet scuttle for the Vir
-        if (!e.slide && sideOf(e.id) === "enemy" && !folk(e.id)) sfxAt("skitter", at + per);
+        if (!e.slide && sideOf(e.id) === "enemy" && kin(e.id) === "hive") sfxAt("skitter", at + per);
+        else if (!e.slide && sideOf(e.id) === "enemy" && kin(e.id) === "beast") { /* it slides through sand: no feet to hear */ }
         else if (!e.slide) for (let i = 1; i < e.path.length && i <= 8; i += 2) sfxAt("step", at + i * per);
         cursor += dur * 0.55;
         break;
@@ -163,7 +179,9 @@ export function playEvents(events: any[], units: ViewUnit[]) {
           R.shake = { amount: big ? 4 : 2, until: at + 140 };
         }
         sfxAt(e.heal ? "heal" : e.ability === "revolvers" || e.ability === "captainPistol" ? "revolver" : gun && e.ability !== "archer" ? "rifle" : e.ability === "archer" || e.ability === "harpoon" ? "arrow" : e.ability === "thrownKnife" ? "whiff" : e.aoe ? "whoosh" : e.books ? "pages" : e.ranged ? "cast"
-          : sideOf(e.id) === "enemy" && !folk(e.id) && !["blade2", "cleave3"].includes(e.ability) ? "claw" : "slash", at, e.ability); // only the Vir with blades ring like steel
+          : sideOf(e.id) === "enemy" && kin(e.id) === "beast" ? "bite"
+          : sideOf(e.id) === "enemy" && !folk(e.id) && !["blade2", "cleave3"].includes(e.ability) ? "claw" : "slash", at,
+          e.ability === "fireBreath" ? ["fireBreath", "hellfire"] : e.ability); // only the Vir with blades ring like steel (the hydra's breath borrows the fiend's fire until it has its own)
         cursor += e.melee ? 170 : gun ? 110 : e.aoe ? 330 : 260;
         break;
       }
@@ -176,17 +194,18 @@ export function playEvents(events: any[], units: ViewUnit[]) {
         const heavy = e.crit || e.amount >= 30;
         later(at, () => {
           // gore flies away from the blow; elemental damage adds its own sparks
-          spray(e.pos.x, e.pos.y, heavy ? 22 : 11, enemy ? ICHOR : BLOOD, { dir: aimed ? d0 : undefined, spread: 1.5, speed: heavy ? 6 : 4, life: 520, size: 0.075, grav: 6, up: 1.5 });
+          const k = enemy ? kin(e.id) : "folk";
+          spray(e.pos.x, e.pos.y, heavy ? 22 : 11, k === "hive" ? ICHOR : k === "beast" ? EMBER_BLOOD : BLOOD, { dir: aimed ? d0 : undefined, spread: 1.5, speed: heavy ? 6 : 4, life: 520, size: 0.075, grav: 6, up: 1.5 });
           const pc = PARTICLE_COLORS[e.type];
           if (pc) spray(e.pos.x, e.pos.y, heavy ? 16 : 9, pc, { speed: 3.5, life: 460, size: 0.06, glow: true, up: e.type === "fire" ? 2.2 : 0.4, grav: e.type === "fire" ? -2 : 0 });
           else spray(e.pos.x, e.pos.y, 6, ["#fff", "#f4ecd6"], { dir: aimed ? d0 + Math.PI : undefined, spread: 2, speed: 5, life: 160, size: 0.045, glow: true });
-          if (e.amount >= 12) stain(e.pos.x + (aimed ? Math.cos(d0) * 0.35 : 0), e.pos.y + (aimed ? Math.sin(d0) * 0.35 : 0), heavy ? 0.36 : 0.22, enemy ? "#6f9a24" : "#7a1612");
+          if (e.amount >= 12) stain(e.pos.x + (aimed ? Math.cos(d0) * 0.35 : 0), e.pos.y + (aimed ? Math.sin(d0) * 0.35 : 0), heavy ? 0.36 : 0.22, enemy && kin(e.id) === "hive" ? "#6f9a24" : "#7a1612");
         });
         if (aimed) R.nudge.set(e.id, { dx: Math.cos(d0) * (heavy ? 0.24 : 0.14), dy: Math.sin(d0) * (heavy ? 0.24 : 0.14), start: at, dur: 220 });
         R.fx.push({ kind: "impact", x: e.pos.x, y: e.pos.y, start: at, dur: heavy ? 260 : 180, color: col, r: heavy ? 0.75 : 0.5 });
         R.shake = { amount: e.crit ? 9 : heavy ? 5 : 2.2, until: at + (e.crit ? 300 : 150) };
         if (e.crit) flashScreen(at, "255,240,200", 0.16, 200);
-        sfxAt(e.crit ? "crit" : enemy && !folk(e.id) ? "squelch" : "thud", at); // (a blade in a grub is wet; a blow on a person is not)
+        sfxAt(e.crit ? "crit" : enemy && kin(e.id) === "hive" ? "squelch" : "thud", at); // (a blade in a grub is wet; a blow on a person or a beast is not)
         if (e.type) sfxAt("hit-" + e.type, at + 30); // fire, frost, acid... crackle over the blow (recordings only)
         cursor += e.crit ? 150 : 80; // a beat of hit-stop on big blows
         break;
@@ -262,11 +281,12 @@ export function playEvents(events: any[], units: ViewUnit[]) {
         break;
       case "spawn":
         R.hiddenUntil.set(e.id, at + 200);
-        R.fx.push({ kind: "burst", x: e.pos.x, y: e.pos.y, start: at, dur: e.reform ? 800 : 500, color: e.templ === "echo" ? "#8ee" : e.reform || e.templ === "phylactery" ? "#b58ae8" : TEMPLATES[e.templ]?.tags?.includes("pirate") ? "#e8c98a" : "#9be04a", r: e.reform ? 2 : 0.9 });
+        R.fx.push({ kind: "burst", x: e.pos.x, y: e.pos.y, start: at, dur: e.reform ? 800 : 500, color: e.templ === "echo" ? "#8ee" : e.reform || e.templ === "phylactery" ? "#b58ae8" : kinOf(e.templ) === "beast" ? "#e8c98a" : KIN_BURST[kinOf(e.templ)], r: e.reform ? 2 : 0.9 });
         if (e.reform) { // the lich pours back together
           later(at, () => spray(e.pos.x, e.pos.y, 40, ["#c9a0ff", "#efe6a8", "#7a4ab0"], { speed: 3, life: 900, size: 0.07, glow: true, up: 1.6 }));
           sfxAt("spawn", at, "spawn-lich");
-        } else if (TEMPLATES[e.templ]?.tags?.includes("pirate")) sfx("step", ["spawn-" + e.templ, "spawn-pirate"]); // people arrive on their feet, not out of wet ground
+        } else if (kinOf(e.templ) === "folk") sfx("step", ["spawn-" + e.templ, "spawn-pirate"]); // people arrive on their feet, not out of wet ground
+        else if (kinOf(e.templ) === "beast") sfx("erupt", ["spawn-" + e.templ, "spawn-beast"]); // it comes up out of the sand
         else
         sfx("spawn");
         cursor += 80;
@@ -276,7 +296,8 @@ export function playEvents(events: any[], units: ViewUnit[]) {
         if (u && !e.silent) R.ghosts.push({ u, at });
         else if (u) R.ghosts.push({ u, at });
         const machine = !!CONDUIT_LOOK[e.templ] || e.templ === "phylactery" || e.templ === "drone"; // a conduit of the Heart's device (or a jar, or a drone): brass and sparks, not ichor
-        R.fx.push({ kind: "burst", x: e.pos.x, y: e.pos.y, start: at, dur: 600, color: machine ? "#ffcf7a" : "#9be04a", r: e.big ? 3 : 1 });
+        const dk = kinOf(e.templ);
+        R.fx.push({ kind: "burst", x: e.pos.x, y: e.pos.y, start: at, dur: 600, color: machine ? "#ffcf7a" : KIN_BURST[dk], r: e.big ? 3 : 1 });
         if (!e.silent) {
           const echo = e.templ === "echo";
           later(at + 60, () => {
@@ -292,6 +313,12 @@ export function playEvents(events: any[], units: ViewUnit[]) {
               stain(e.pos.x, e.pos.y, 0.45, "#1a1208");
               return;
             }
+            if (dk !== "hive") { // not of the hive: it bleeds, and a beast of the fire sands goes out in embers
+              spray(e.pos.x, e.pos.y, e.big ? 70 : 22, dk === "beast" ? EMBER_BLOOD : BLOOD, { speed: e.big ? 8 : 4, life: 800, size: e.big ? 0.11 : 0.08, grav: 7, up: 2.2 });
+              if (dk === "beast") spray(e.pos.x, e.pos.y, e.big ? 60 : 12, ["#ffd27a", "#ff8a3a", "#ff5a2a"], { speed: e.big ? 5 : 2.5, life: 1100, size: 0.06, glow: true, up: 2.4, grav: -2 });
+              stain(e.pos.x, e.pos.y, e.big ? 1.3 : 0.45, "#5a120c");
+              return;
+            }
             // the body bursts: chunks of ichor, a spreading pool, a puff of vapor
             spray(e.pos.x, e.pos.y, e.big ? 90 : 30, ICHOR, { speed: e.big ? 9 : 5, life: 800, size: e.big ? 0.12 : 0.09, grav: 7, up: 2.5 });
             spray(e.pos.x, e.pos.y, e.big ? 30 : 8, ["#9ad060", "#c8f090"], { speed: 1.2, life: 1500, size: 0.22, up: 0.7, drag: 0.8 });
@@ -301,17 +328,18 @@ export function playEvents(events: any[], units: ViewUnit[]) {
           if (e.big) {
             for (let i = 1; i <= 4; i++) {
               const bx = e.pos.x + rnd(-1.5, 1.5), by = e.pos.y + rnd(-1.5, 1.5);
-              R.fx.push({ kind: "explode", x: bx, y: by, start: at + i * 160, dur: 480, r: 1.5, fire: false });
-              later(at + i * 160, () => spray(bx, by, 26, ICHOR, { speed: 6, life: 700, size: 0.1, grav: 6, up: 2 }));
+              R.fx.push({ kind: "explode", x: bx, y: by, start: at + i * 160, dur: 480, r: 1.5, fire: dk === "beast" });
+              later(at + i * 160, () => spray(bx, by, 26, dk === "beast" ? EMBER_BLOOD : ICHOR, { speed: 6, life: 700, size: 0.1, grav: 6, up: 2 }));
               sfxAt("boom", at + i * 160);
             }
             R.shake = { amount: 16, until: at + 900 };
-            flashScreen(at, "190,255,120", 0.3, 500);
+            flashScreen(at, dk === "beast" ? "255,170,90" : "190,255,120", 0.3, 500);
           } else R.shake = { amount: 4, until: at + 200 };
         }
         if (machine) sfxAt("boom", at, ["death-" + e.templ, "death-conduit", "collapse"]); // metal and stone giving way, not a creature's cry
         else if (e.collapse) sfxAt("death", at, ["lichcollapse", "death-undead"]); // the lich coming apart is not his death
-        else if (TEMPLATES[e.templ]?.tags?.includes("pirate")) sfxAt("thud", at, ["death-" + e.templ, "death-pirate"]); // (the shared death cry is an insect's)
+        else if (dk === "folk") sfxAt("thud", at, ["death-" + e.templ, "death-pirate"]); // (the shared death cry is an insect's)
+        else if (dk === "beast") sfxAt(e.big ? "boom" : "thud", at, e.big ? ["death-" + e.templ, "death-pitfiend"] : ["death-" + e.templ, "death-beast"]); // (the fiend's roar stands in for the hydra's until it has its own)
         else sfxAt(e.big ? "bossdeath" : e.templ === "echo" ? "tele" : "death", at,
           e.templ === "echo" ? undefined : ["death-" + e.templ, "death-" + (DEATH_FAMILY[e.templ] ?? e.templ)]);
         cursor += e.big ? 500 : 140;
@@ -837,8 +865,8 @@ export function drawToken(ctx: CanvasRenderingContext2D, templ: string, cx: numb
     const gr = s * (big ? 1.5 : 0.62);
     const gg = ctx.createRadialGradient(0, s * 0.1, 1, 0, s * 0.1, gr);
     // each boss in its own light: the fiend red, the lich violet, the Warden brass, the rest hive-green
-    const pirate = !!TEMPLATES[templ]?.tags?.includes("pirate"); // not Vir: a plain dark footing, no hive glow
-    const hue = pirate ? "20,10,4" : templ === "pitfiend" ? "255,80,55" : templ === "lich" || templ === "phylactery" ? "180,120,255" : templ === "warden" || templ === "drone" ? "255,190,90" : "140,255,80";
+    const pirate = kinOf(templ) === "folk"; // not Vir: a plain dark footing, no hive glow
+    const hue = kinOf(templ) !== "hive" ? KIN_HUE[kinOf(templ)] : templ === "pitfiend" ? "255,80,55" : templ === "lich" || templ === "phylactery" ? "180,120,255" : templ === "warden" || templ === "drone" ? "255,190,90" : "140,255,80";
     gg.addColorStop(0, `rgba(${hue},${pirate ? 0.45 : 0.28})`); gg.addColorStop(1, "rgba(0,0,0,0)");
     ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(0, s * 0.1, gr, 0, TAU); ctx.fill();
     if (big) { // slow breathing aura ring
@@ -1294,6 +1322,21 @@ export function drawToken(ctx: CanvasRenderingContext2D, templ: string, cx: numb
       ctx.stroke();
       break;
     }
+    case "hydra": case "hatchling": {
+      // a coiled body the colour of hot iron, and necks that sway: five for the parent, one for its young
+      const big = templ === "hydra", n = big ? 5 : 1, k = big ? 1.5 : 1;
+      ctx.fillStyle = "#7a2a14"; ctx.strokeStyle = "#1a0804"; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.ellipse(0, s * 0.16 * k, s * 0.26 * k, s * 0.15 * k, 0, 0, TAU); ctx.fill(); ctx.stroke();
+      for (let i = 0; i < n; i++) {
+        const a = n === 1 ? 0 : (i / (n - 1) - 0.5) * 1.5, sway = Math.sin(t / 380 + i * 1.7 + o.ph) * 0.12;
+        const hx = Math.sin(a + sway) * s * 0.34 * k, hy = -s * (0.1 + 0.26 * Math.cos(a)) * k;
+        ctx.strokeStyle = "#9a3418"; ctx.lineWidth = s * 0.075 * k; ctx.lineCap = "round";
+        ctx.beginPath(); ctx.moveTo(Math.sin(a) * s * 0.1 * k, s * 0.1 * k); ctx.quadraticCurveTo(Math.sin(a) * s * 0.3 * k, -s * 0.05 * k, hx, hy); ctx.stroke();
+        circ(ctx, hx, hy, s * 0.065 * k, "#c8481c", "#1a0804", 1);
+        circ(ctx, hx + face * s * 0.02 * k, hy - s * 0.01 * k, s * 0.016 * k, "#ffe27a");
+      }
+      break;
+    }
     default:
       circ(ctx, 0, 0, s * 0.3, "#888");
   }
@@ -1450,7 +1493,7 @@ function knownBox(room: NonNullable<View["room"]>) {
 export const PROGRAM_COL = ["#ffb347", "#6fd8ff"];
 const STATUS_COL: Record<string, string> = {
   burning: "#ff7a3a", slowed: "#7fd0ff", restrained: "#d9a8ff", frightened: "#ff8ad8", corroded: "#9be04a", guided: "#fff3a8",
-  blessed: "#ffe066", haste: "#fff07a", prone: "#aaa", challenged: "#ffd25a", sunk: "#c9a060", revealed: "#8ee", rooted: "#8fe060",
+  blessed: "#ffe066", haste: "#fff07a", frostbitten: "#9bdcff", prone: "#aaa", challenged: "#ffd25a", sunk: "#c9a060", revealed: "#8ee", rooted: "#8fe060",
 };
 
 export function draw(cv: HTMLCanvasElement, view: View | null, ui: Ui, t: number, dpr: number) {
@@ -1460,6 +1503,7 @@ export function draw(cv: HTMLCanvasElement, view: View | null, ui: Ui, t: number
   ctx.fillStyle = "#050403";
   ctx.fillRect(0, 0, cw, ch);
   if (!view || !view.room) {
+    R.roomKey = ""; // back at the lobby or the map: the next room starts clean, even one with the same name (two fights on the same deck)
     drawAmbient(ctx, cw, ch, t);
     ctx.fillStyle = "#6a5d48";
     ctx.font = "20px Cinzel, Georgia";
@@ -1816,6 +1860,17 @@ export function draw(cv: HTMLCanvasElement, view: View | null, ui: Ui, t: number
       ctx.globalCompositeOperation = "source-over";
     }
     ctx.restore();
+    if (u.heads && !down) {
+      // the hydra's heads, counted in an arc over it: lit for each one it has, a dark stump for each it has lost
+      // (ice-blue stumps when cold has stopped them growing back)
+      const frozen = !!u.status.frostbitten, rr = ts * 1.04;
+      for (let i = 0; i < HYDRA.heads; i++) {
+        const a = -Math.PI / 2 + (i - (HYDRA.heads - 1) / 2) * 0.34;
+        const px = cx + Math.cos(a) * rr, py = cy + Math.sin(a) * rr, has = i < u.heads;
+        circ(ctx, px, py, ts * 0.1, has ? "#ff8a3a" : frozen ? "#9bdcff" : "#2a1a14", "#0a0604", 1.5);
+        if (has) circ(ctx, px, py, ts * 0.04, "#ffe9b0");
+      }
+    }
     // imbue / smite glow
     if (u.imbue) {
       ctx.strokeStyle = GEM_INFO[u.imbue as keyof typeof GEM_INFO].color; ctx.lineWidth = 2;

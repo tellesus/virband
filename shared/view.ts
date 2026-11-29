@@ -1,5 +1,5 @@
 import type { Campaign, Game, Item, Pos, Trap, Fx, Phase, Unit, HeroStats, HexKind, MapHex, MapPath, Overworld, Instr } from "./types";
-import { ABILITIES, ADAPTATIONS, TEMPLATES } from "./data";
+import { ABILITIES, ADAPTATIONS, TEMPLATES, headsOf } from "./data";
 import { alive, isHero, visibleSet, conduits, surgeIn, DEVICE, lichOf } from "./engine";
 import { encounterFor, growthBudget, lockedParty, mapHp, mapMoves, mapParty } from "./overworld";
 import { GROWTH_RULES, boonOffer, boonsOf, growthOn, mapMaxHp, relicById, relicsOf } from "./growth";
@@ -36,6 +36,8 @@ export interface ViewUnit {
   done: boolean;
   hidden?: boolean;
   burrowed?: boolean;
+  /** A many-headed thing (the fire hydra): how many heads it has now. Everyone can count them. */
+  heads?: number;
   down?: boolean;
   fallen?: boolean; // down for too long for ordinary healing: needs a revive
   scanned?: boolean;
@@ -250,6 +252,7 @@ export function makeView(g: Game, role: "dm" | "player" | "spectator", heroId?: 
       fallen: !!u.down && u.downAt !== undefined && g.round - u.downAt > 1,
       imbue: u.imbue, smite: u.smite, owner: u.owner, manual: u.manual, isObject: u.isObject, form: u.form, mounted: u.mounted,
       tags: u.tags,
+      ...(u.tags.includes("heads") ? { heads: headsOf(u) } : {}),
     };
     if (isDm) vu.ambush = u.ambush;
     if (exact) {

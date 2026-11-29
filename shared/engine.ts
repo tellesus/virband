@@ -4,7 +4,7 @@ import type {
 } from "./types";
 import { GEM_TYPES } from "./types";
 import {
-  ABILITIES, ADAPTATIONS, BOSSES, GEM_INFO, MAIN_HEROES, PARTY_MAX, ROSTER, SITES, SPAWNABLE, SURFACE_UNITS, TEMPLATES, TERRAIN_COSTS, TRAP_COSTS,
+  ABILITIES, ADAPTATIONS, BOSSES, GEM_INFO, HYDRA, headsOf, MAIN_HEROES, PARTY_MAX, ROSTER, SITES, SPAWNABLE, SURFACE_UNITS, TEMPLATES, TERRAIN_COSTS, TRAP_COSTS,
   TREASURE, TREASURE_COSTS, ZONES, allAbilities, kitOf, treasureGold,
 } from "./data";
 import { d20, pick, rand, randInt, rollDice } from "./rng";
@@ -179,7 +179,7 @@ export function createUnit(g: Game, templ: string, pos: Pos, opts: { fresh?: boo
 }
 
 export function resetTurn(u: Unit) {
-  u.actions = kitOf(u).actions;
+  u.actions = u.tags.includes("heads") ? headsOf(u) : kitOf(u).actions; // (the hydra: one bite for each head it still has)
   u.bonus = 1;
   u.free = 1;
   u.done = false;
@@ -352,6 +352,7 @@ export function stepCost(g: Game, u: Unit, x: number, y: number): number {
   if (!t) return Infinity;
   if (u.burrowed) {
     if (t.t === "wall" || t.t === "climb") return Infinity;
+    if (hasTag(u, "sandswim") && t.t !== "dune") return Infinity; // what dives in the open sand stays in it: there is a hull in the way
     return 1;
   }
   const fly = isFlyer(u);
@@ -598,6 +599,7 @@ export function damage(
   if (hasTag(tgt, "phylactery") && lichOf(g, tgt)) mult *= LICH.ward; // while he stands, his phylactery shrugs off half
   let dealt = Math.max(0, Math.floor(amount * mult));
   if (amount > 0 && mult > 0 && dealt === 0) dealt = 1;
+  const headsWere = headsOf(tgt);
   tgt.hp -= dealt;
   emit({ t: "hit", id: tgt.id, pos: tgt.pos, amount: dealt, type, crit: !!opts.crit, resisted: mult < 1, vuln: mult > 1 });
   if (tgt.templ !== "echo" && !tgt.isObject) {
@@ -613,6 +615,22 @@ export function damage(
   if (isHero(tgt)) {
     const hs = g.ledger.heroStats[tgt.templ] ?? (g.ledger.heroStats[tgt.templ] = emptyStats());
     hs.damageTaken += dealt;
+  }
+  // The hydra: a head for every part of its health, and cold on the stumps stops them growing back this round.
+  if (headsWere && tgt.hp > 0 && dealt > 0) {
+    const now = headsOf(tgt);
+    if (now < headsWere) {
+      emit({ t: "text", pos: tgt.pos, msg: now === 1 ? "One head left!" : `A head falls! ${now} left`, color: "#ffb070" });
+      log(g, `A head comes off the ${tgt.name}: ${now} of ${HYDRA.heads} left, so ${now} bite${now === 1 ? "" : "s"} a turn.`);
+      tgt.actions = Math.min(tgt.actions, now);
+    }
+    if (type === "cold") {
+      if (!tgt.status.frostbitten) {
+        emit({ t: "text", pos: tgt.pos, msg: "Stumps freeze", color: "#9bdcff" });
+        log(g, `Cold bites the ${tgt.name}'s wounds: nothing grows back when its turn begins.`);
+      }
+      tgt.status.frostbitten = 2; // (it lasts until the next time it would have grown something back: see regrowHeads)
+    }
   }
   // Brute bleeds maggots.
   if (tgt.templ === "brute" && dealt >= 15 && (tgt.spawned ?? 0) < 4 && tgt.hp > 0) {
@@ -1120,6 +1138,38 @@ export interface AttackParam {
   allActions?: boolean; // costs every attack left this turn (Eldritch Blast), not one
 }
 
+/** Whatever was under the ground comes up where it is. */
+function erupt(u: Unit) {
+  u.burrowed = false;
+  emit({ t: "text", pos: u.pos, msg: "ERUPTS!", color: "#e8c070" });
+  emit({ t: "burst", pos: u.pos, color: "#c9a060", radius: 1 });
+  emit({ t: "sfx", name: "erupt", pos: u.pos });
+}
+
+/**
+ * The hydra's turn begins: it mends, and a head comes back whenever that crosses a line. Not if cold reached it since
+ * its last turn (its stumps are frozen), and not while it is under the sand.
+ */
+function regrowHeads(g: Game) {
+  for (const h of g.units.filter((u) => u.side === "enemy" && alive(u) && hasTag(u, "heads"))) {
+    const frozen = !!h.status.frostbitten;
+    delete h.status.frostbitten;
+    if (h.hp >= h.maxHp || h.burrowed) continue;
+    if (frozen) {
+      emit({ t: "text", pos: h.pos, msg: "Frozen: nothing grows back", color: "#9bdcff" });
+      log(g, `The ${h.name}'s stumps are frozen. Nothing grows back this turn.`);
+      continue;
+    }
+    const before = headsOf(h);
+    const got = heal(g, null, h, HYDRA.regrow);
+    const now = headsOf(h);
+    if (now > before) emit({ t: "text", pos: h.pos, msg: "A head grows back!", color: "#ffb070" });
+    log(g, now > before
+      ? `A head grows back on the ${h.name} (+${got}): ${now} of ${HYDRA.heads}. Cold damage would have stopped it.`
+      : `The ${h.name}'s wounds close (+${got}). Cold damage would have stopped it.`);
+  }
+}
+
 function attackAbility(g: Game, u: Unit, def: AbilityDef, target: Unit): string | null {
   const p = def.param as AttackParam;
   const echo = echoOf(g, u);
@@ -1132,12 +1182,7 @@ function attackAbility(g: Game, u: Unit, def: AbilityDef, target: Unit): string 
   if (target.templ === "echo" && target.side === u.side) return "Can't target your echo.";
 
   const wasBurrowed = u.burrowed;
-  if (wasBurrowed) {
-    u.burrowed = false;
-    emit({ t: "text", pos: u.pos, msg: "ERUPTS!", color: "#e8c070" });
-    emit({ t: "burst", pos: u.pos, color: "#c9a060", radius: 1 });
-    emit({ t: "sfx", name: "erupt", pos: u.pos });
-  }
+  if (wasBurrowed) erupt(u);
   const hiddenAtk = !!u.hidden;
   u.hidden = false;
   emit({
@@ -1676,6 +1721,7 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
       const p = def.param;
       const radius = def.radius ?? 2;
       u.hidden = false;
+      if (u.burrowed) erupt(u);
       emit({ t: "cast", id: u.id, ability: def.id, from: { ...u.pos }, to: { ...center }, books: p.books ?? 0, aoe: true, radius, type: p.type });
       emit({ t: "burst", pos: center, color: p.type === "fire" ? "#ff7a3a" : "#9b6ad8", radius, boom: !!p.boom });
       emit({ t: "shake", amount: 4 });
@@ -2238,6 +2284,19 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
       emit({ t: "burst", pos: u.pos, color: "#c9a060", radius: 1 });
       break;
     }
+    case "submerge": {
+      // The hydra goes under the open sand. It costs the whole turn's bites, so it is a way to get somewhere unseen
+      // or to wait out a bad round, never something to do after biting.
+      if (u.burrowed) return "It is already under the sand.";
+      if (tileAt(g, u.pos)?.t !== "dune") return "It can only dive from open sand.";
+      if (u.status.restrained || u.status.rooted) return "It is held fast.";
+      if (u.actions < (headsOf(u) || kitOf(u).actions)) return "It has already bitten this turn. A dive takes the whole turn's bites.";
+      u.burrowed = true;
+      emit({ t: "text", pos: u.pos, msg: "Dives", color: "#e8c98a" });
+      emit({ t: "sfx", name: "burrow", pos: u.pos });
+      emit({ t: "burst", pos: u.pos, color: "#c9a060", radius: 1 });
+      break;
+    }
     case "tunnel": {
       if (!hasTag(u, "vir")) return "Only Vir can use tunnels.";
       const r = g.room!;
@@ -2269,7 +2328,7 @@ export function checkEnd(g: Game) {
   if (liveHeroes(g).length === 0) {
     g.phase = "delveEnd";
     g.delve!.result = "defeat";
-    log(g, g.delve!.site ? "The party has fallen. The deck is lost." : "The party has fallen. The hive swallows the light.");
+    log(g, g.delve!.site ? SITES[g.delve!.site]?.lost ?? "The party has fallen." : "The party has fallen. The hive swallows the light.");
     finalizeDelve(g);
     return;
   }
@@ -2315,7 +2374,7 @@ function roomCleared(g: Game) {
   if (g.delve!.index + 1 >= g.delve!.rooms) {
     g.delve!.result = "victory";
     g.phase = "delveEnd";
-    log(g, g.delve!.site ? "The deck is yours. What is left of them cuts the grapnels and runs." : "The last guardian is dead. The delve is won!");
+    log(g, g.delve!.site ? SITES[g.delve!.site]?.won ?? "The fight is won." : "The last guardian is dead. The delve is won!");
     finalizeDelve(g);
   }
 }
@@ -2634,6 +2693,13 @@ function buildRoom(g: Game, fresh: boolean) {
     log(g, mapHex(g)?.kind === "heart" ? `${b.name} guards the Primordium Heart.` : `${b.name} guards a primordium node here.`);
     if (mapHex(g)?.kind === "heart") placeDevice(g);
   }
+  const siteBoss = d.site ? SITES[d.site]?.boss : undefined;
+  if (siteBoss) {
+    // a surface place with a boss of its own: it is there when the room is built, free, and the only one
+    const b = createUnit(g, siteBoss, room.lair ?? { x: room.w - 4, y: 9 });
+    b.purse = true;
+    g.units.push(b);
+  }
   markExplored(g);
   log(g, d.site ? `${room.name}.` : `Room ${d.index + 1}/${d.rooms}: ${room.name}.`);
 }
@@ -2695,12 +2761,13 @@ export function endPlayersPhase(g: Game): Result {
   elementalTurn(g); // what an earth spirit holds strains to break out; one with empty hands goes for a Vir beside it
   rootsTurn(g); // whatever Entangling Roots hold is crushed a little more
   reformLiches(g); // a collapsed lich whose time has come pours back together beside his phylactery
+  regrowHeads(g); // the hydra mends, unless cold reached it
   for (const w of g.units.filter((u) => u.side === "enemy" && hasTag(u, "program") && alive(u))) runProgram(g, w); // what the Warden announced last round
   for (const e of g.units.filter((u) => u.side === "enemy")) {
     resetTurn(e);
     if (e.status.challenged && !e.taunt) delete e.status.challenged;
   }
-  emit({ t: "banner", text: surge ? "TIME SURGE" : g.delve?.site ? "THE PIRATES COME ON" : "THE HIVE MOVES" });
+  emit({ t: "banner", text: surge ? "TIME SURGE" : g.delve?.site ? SITES[g.delve.site]?.banner ?? "THEY COME ON" : "THE HIVE MOVES" });
   checkEnd(g);
   return { ok: true, events: EV };
 }
@@ -2802,7 +2869,7 @@ export type DmAction =
   | { type: "addBudget"; amount: number }
   | { type: "healAll" };
 
-function dmCanPlaceHere(g: Game, pos: Pos, kind: string): string | null {
+function dmCanPlaceHere(g: Game, pos: Pos, kind: string, templ?: string): string | null {
   const t = tileAt(g, pos);
   if (!t) return "Off the map.";
   if (t.t === "wall" || t.t === "climb") return "That's solid rock.";
@@ -2812,6 +2879,8 @@ function dmCanPlaceHere(g: Game, pos: Pos, kind: string): string | null {
     const vis = visibleSet(g);
     const seen = vis.has(pos.y * g.room!.w + pos.x);
     const mouth = g.room!.mouths.some((m) => samePos(m, pos));
+    const sdef = g.room!.site ? SITES[g.room!.site] : undefined;
+    if (seen && sdef?.surfacing && t.t === "dune" && TEMPLATES[templ ?? ""]?.tags.includes("sandswim")) return null; // it comes up out of the sand
     if (seen && !mouth) return g.room!.site ? `Players can see that tile. More can only arrive at ${SITES[g.room!.site]?.boarding ?? "a way in"}.` : "Players can see that tile. Spawn in darkness or at a tunnel mouth.";
   }
   return null;
@@ -2835,7 +2904,7 @@ export function dmAction(g: Game, a: DmAction): Result {
         const cost = boss ? 0 : tpl.cost + (a.ambush ? 1 : 0);
         if (g.phase !== "setup" && g.phase !== "dm" && g.phase !== "players") return fail("Not now.");
         if (g.budget < cost) return fail(`Need ${cost} budget.`);
-        const e = dmCanPlaceHere(g, a.pos, "spawn");
+        const e = dmCanPlaceHere(g, a.pos, "spawn", a.templ);
         if (e) return fail(e);
         const u = spawnUnit(g, a.templ, a.pos);
         if (!u) return fail("Can't place there.");
