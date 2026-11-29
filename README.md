@@ -1,7 +1,7 @@
 # VIRBAND
 
 A creepy, D&D-inspired tactics game for one Dungeon Master and four players, played in the browser.
-Heroes delve through the Vir hive beneath Sanspire; the DM spends a per-room budget on enemies, traps, hazards and treasure.
+Heroes delve through the Vir hive a few miles east of Sanspire, hired by Primordia, Queen of the Thri-Kreen; the DM spends a per-room budget on enemies, traps, hazards and treasure.
 
 ## Run it (DM)
 1. Double-click `start.bat`. It builds the client and starts the server.

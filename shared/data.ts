@@ -814,7 +814,7 @@ export const ADAPTATIONS: Adaptation[] = [
 export const ROOM_NAMES = [
   "The Gaping Larder", "Brood Nursery", "Weeping Warrens", "The Soap-Slick Gallery", "Hollow Reliquary",
   "Chitin Cathedral", "The Sagging Hall", "Larval Pits", "Maw Gallery", "Bone-Salt Vault",
-  "The Dripping Throat", "Wormwalk", "Spawning Chancel", "The Gnawed Crypt", "Sanspire's Undercroft",
+  "The Dripping Throat", "Wormwalk", "Spawning Chancel", "The Gnawed Crypt", "The Buried Undercroft",
 ];
 
 export const BOSS_ROOM_NAMES = ["The Primordium Heart", "Throne of Grubs", "The Last Burrow", "Maw of the Hive"];

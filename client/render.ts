@@ -625,7 +625,7 @@ const BIOME_BY_NAME: Record<string, Biome> = {
   "Weeping Warrens": "sand", "Larval Pits": "sand", "Wormwalk": "sand", "The Sagging Hall": "sand",
   "The Gaping Larder": "flesh", "Brood Nursery": "flesh", "Maw Gallery": "flesh", "The Dripping Throat": "flesh", "The Soap-Slick Gallery": "flesh",
   "Bone-Salt Vault": "bone", "The Gnawed Crypt": "bone", "Hollow Reliquary": "bone",
-  "Chitin Cathedral": "chapel", "Spawning Chancel": "chapel", "Sanspire's Undercroft": "chapel",
+  "Chitin Cathedral": "chapel", "Spawning Chancel": "chapel", "The Buried Undercroft": "chapel", "Sanspire's Undercroft": "chapel" /* its name before 2026-11-29, for a room saved under it */,
 };
 export function biomeOf(roomName: string): Biome {
   if (BOSS_ROOM_NAMES.includes(roomName)) return "heart";

@@ -19,6 +19,17 @@ Some rivers do cut through the dune sea, but the mechanism that allows this is n
 * Sanspire - The home of the Thri-Kreen, dominated by a single towering central hive-spire but peppered with other hive structures, all constructed by combining an excreted resin with sand. Thri-Kreen produce several unique resources including royal jelly, a closely guarded substance that only trades a few dozen bottles a year. It is an extreme euphoric that induces feelings of connection and well being and can, in sufficient doses over time, reverse aging into early adulthood. The city has a small ring of trade-focused buildings on its edge which were constructed in the tapered, hive-like thri-kreen style but for the comfort of the other races.
 * Ka'Kano - An ancient desert town, constructed in the traditional onion domes and hanging gardens style of ancient Babylon, a sandship port and gateway to the mountains to the north.
 
+### The hive, and who hired the party (his answer of 2026-11-29)
+
+Asked where the Vir hive sits relative to Sanspire, he wrote:
+
+> The hive is a few miles east of sanspire. The vir don't leave the accelerated time bubble of the hive, they're doing something inscrutable in there. The characters were brought on by the Queen of the Thri-Kreen, Primordia, to deal with the issue.
+
+What follows from that for the game: no Vir outside the hive, so nothing on the surface (a travel fight, a site on an
+outcropping) can be Vir; the party's patron and home is Sanspire.
+
+He also chose how far the first campaign chart ranges: Sanspire to Midhaven.
+
 ## What the map shows (read off the picture, not told)
 
 Where things lie, as drawn. Places with a name on the map and no note above are listed so they can be asked about; what
@@ -40,7 +51,8 @@ they are is not known here.
 **Named on the map, not yet described:** Misglow, Maesport (beyond its harbour), Mesa Avernus, Vulture Clan, Fargate
 Forward Base, Cursewater River, Deathmarsh, The Shattered Kingdom, The Crimson Fist, the Giantsknee River.
 
-## What the game already says
+## What the game said before these notes
 
-Written before these notes, and to be checked against them: the game's README calls the hive "the Vir hive beneath
-Sanspire"; one boss is named the Maw of Sanspire; one room name is "Sanspire's Undercroft".
+The README called it "the Vir hive beneath Sanspire" and one room was named "Sanspire's Undercroft". Both were the game
+author's wording and were corrected on 2026-11-29 (the room is now "The Buried Undercroft"). One boss is still named
+the Maw of Sanspire, which is the DM's to keep or rename.
