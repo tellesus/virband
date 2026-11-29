@@ -2900,7 +2900,7 @@ function tickRound(g: Game) {
   }
   // Budget income (hive time runs fast).
   g.budget += g.income;
-  log(g, `Round ${g.round} ends. The hive stirs (+${g.income} budget).`);
+  log(g, g.delve?.site ? `Round ${g.round} ends. More are on their way (+${g.income} budget).` : `Round ${g.round} ends. The hive stirs (+${g.income} budget).`);
   if (liveHeroes(g).length === 0) checkEnd(g);
 }
 
@@ -2908,7 +2908,7 @@ export function concedeRoom(g: Game): Result {
   EV = [];
   if (g.phase !== "players" && g.phase !== "dm" && g.phase !== "setup") return { ok: false, error: "Nothing to end.", events: [] };
   g.units = g.units.filter((u) => u.side === "hero" || u.templ === "echo");
-  log(g, "The remaining Vir retreat into the tunnels.");
+  log(g, g.delve?.site ? "What is left of them breaks off." : "The remaining Vir retreat into the tunnels.");
   if (g.phase === "setup") { g.phase = "players"; g.round = 1; }
   roomCleared(g);
   return { ok: true, events: EV };

@@ -244,6 +244,13 @@ function put(g: Game, templ: string, pos: Pos, hp = 0) {
   check("winning a deck fight ends it at once: no adaptations for the hive, not counted as a delve", w.phase === "delveEnd" && w.delve!.result === "victory" && w.delve!.pending.length === 0 && w.campaign.delvesCompleted === done);
   check("a dead pirate leaves coin and no reagents", w.ledger.gold > 0 && w.campaign.inventory.reagents === reag && w.room!.items.every((i) => i.kind !== "remains") && w.room!.fx.length === 0);
   check("the journal ends on the deck, not in the hive", w.log.some((l) => /The deck is yours/.test(l)) && !w.log.some((l) => /The delve is won/.test(l)));
+  {
+    const j = deck();
+    put(j, "pirate", { x: 15, y: 2 });
+    beginCombat(j);
+    endPlayersPhase(j); endDmPhase(j);
+    check("the round's last line does not speak of the hive out here", j.log.some((l) => /Round 1 ends. More are on their way/.test(l)) && !j.log.some((l) => /The hive stirs/.test(l)));
+  }
   leaveDelve(w);
   check("afterwards the game is back at the lobby", w.phase === "lobby");
   // a deck fight with an expedition put away leaves the map exactly as it was

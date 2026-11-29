@@ -89,7 +89,7 @@ export function generateSite(site: string, seed: number, kind: RoomKind): Room {
   // hatches on the pirates' deck
   const mouths: Pos[] = alone ? [] : [{ x: 9, y: 2 }, { x: 17, y: 2 }, { x: 25, y: 2 }].map((p) => ({ x: p.x, y: fy(p.y) }));
   for (const m of mouths) tiles[m.y * W + m.x].t = "mouth";
-  const lair: Pos | undefined = SITES[site]?.boss ? { x: 26, y: fy(south ? 12 : 6) } : undefined; // off her bow, to one side
+  const lair: Pos | undefined = SITES[site]?.boss ? { x: 26, y: fy(6) } : undefined; // off her bow, to one side or the other
   const start: Pos[] = [{ x: 3, y: 9 }, { x: 2, y: 8 }, { x: 2, y: 10 }, { x: 3, y: 7 }].map((p) => ({ x: p.x, y: fy(p.y) }));
   return {
     w: W, h: H, tiles,

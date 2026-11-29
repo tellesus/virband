@@ -38,6 +38,7 @@ function nextDm(g: Game) { endDmPhase(g); endPlayersPhase(g); }
 // ================================================================ 1. its place
 {
   const bad: string[] = [];
+  const sides = new Set<number>();
   for (let seed = 1; seed <= 300; seed++) {
     const r = generateSite("hydra", seed, "elite");
     const at = (x: number, y: number) => r.tiles[y * r.w + x].t;
@@ -46,8 +47,10 @@ function nextDm(g: Game) { endDmPhase(g); endPlayersPhase(g); }
     if (r.start.some((s) => at(s.x, s.y) !== "sand")) bad.push(seed + ": a hero starts off the deck");
     for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) if (at(x, y) !== "dune" && (y < 5 || y > 13 || x < 1 || x > 23)) bad.push(seed + `: something solid away from the ship at ${x},${y}`);
     if (!r.open || r.site !== "hydra") bad.push(seed + ": not an open-sky hydra room");
+    if (r.lair) sides.add(r.lair.y);
   }
   check("300 generated rooms: the Felis Margarita alone in open sand, no hatches, the lair in the sand off her bow", bad.length === 0, bad.slice(0, 3).join("; "));
+  check("it comes up off the port bow on some seeds and the starboard bow on others", sides.size === 2, [...sides].join());
   const g = fight();
   const h = hydraOf(g);
   check("the fight is built with one fire hydra already in its lair, free, with coin in it", !!h && enemies(g).length === 1 && h.pos.x === g.room!.lair!.x && h.pos.y === g.room!.lair!.y && !!h.purse && g.phase === "setup");
