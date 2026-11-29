@@ -140,6 +140,32 @@ rename freely but leave the ids. A boon or relic can only change things the rule
 switches listed in `MOD_NOTES`), extra `uses` of an ability, `tags`, `resist`, or abilities it `grant`s. A new kind
 of effect is a new line in `MOD_NOTES` and one place in `shared/engine.ts` that reads it.
 
+## The Dune Sea (fights on the surface)
+The first piece of the surface: one fight on the deck of the party's sandship, the Felis Margarita, against sand
+pirates. In the lobby, under "Or a fight on the Dune Sea", press **Pirates alongside!** (with an expedition under way,
+put the map away first; it is kept exactly as it is). It is one room, the party starts fresh, and it is not part of any
+hive map: the hive learns nothing from it and it is not counted as a delve. Gold and tonics are the party's real ones.
+
+- **The open sand** round both ships holds nothing up. Nobody can walk onto it or be placed on it. A pirate shoved,
+  thrown or dragged into it is gone, with whatever it carried (no purse). A hero who goes in is on a line: hauled
+  straight back to the tile they left, 6d6 damage, flat on the deck. What flies (Muddle on Bill) crosses it freely.
+- **Under the open sky** the party sees the whole board. So once the fight is on, the DM's reinforcements can only come
+  up through a hatch on the pirates' deck (in setup, anywhere on either deck).
+- **The pirates** (the DM's palette shows them, and nothing of the hive): Sand Pirate (two cutlass swings), Musketeer
+  (shoots across the gap), Harpooner (a hit drags a hero 2 tiles toward him: off the edge, if the sand lies between),
+  Grenadier (two powder bombs a fight), and the Captain (two sabre cuts, pistols, Rally: +2 to hit for the crew within
+  5; too heavy to be thrown more than 2 tiles). They are not Vir: no hive adaptations, no reagents left behind, and
+  the hive's traps and ground cannot be laid on a deck.
+- **The deck** is the same shape every time (her hull bow to the east, boilers aft, wheelhouse amidships, a paddlewheel
+  housing each side); the pirates lie to the north or the south and their two boarding planks land in slightly
+  different places.
+
+Where it lives: `SITES` in `shared/data.ts` (the place, its room name, its roster of creatures, its extra budget) and
+`generateSite` in `shared/mapgen.ts` (the deck). A new kind of surface creature is one more template and one more name
+in a roster. Surface creatures are deliberately not in `SPAWNABLE` or `BOSSES`, so they never turn up in the hive.
+The sinking rule is `overboard` in `shared/engine.ts`; a creature tagged `sandswim` is safe in the sand (nothing has
+the tag yet). The DM's setting notes that all of this is built from are in `setting/firelands.md`.
+
 ## How a room plays
 - **Setup:** the DM spends the room's budget (spawns, hidden traps, terrain), then **Begin combat**. Every room already has
   two or three small treasures lying about. The DM can add more for free, and each one *raises* the budget (gold +1, reagent +2, gem +3):
@@ -323,12 +349,14 @@ see `packBite`, `elementalSeize` and `elementalTurn` in `shared/engine.ts`.
 - `npx tsx scripts/borctest.ts` checks Borc rule by rule (trickles, the tree, Roots, Sunbeam, Recycle, once-a-delve) and has bots play delves with him.
 - `npx tsx scripts/growthtest.ts` checks boons and relics: every boon and relic one by one in a bare room, the whole flow on a map, and that
   a map charted without them is unchanged. `maptest.ts` also plays its bot expeditions a second time with them switched on.
+- `npx tsx scripts/surfacetest.ts` checks fights on the surface: 300 generated decks, the open sand, each pirate, that the hive and the
+  surface keep to themselves, and whole deck fights played by bots (it prints how often someone goes overboard).
 - `npx tsx scripts/bosstest.ts` checks the lich and the Warden rule by rule and has bots fight each boss alone; with `COMPARE=1` it also
   prints how the four bosses compare in a full room.
 - The lich's rules are under "the lich and his phylactery" in `shared/engine.ts`; the Warden's under "the Clockwork Warden" there, with the
   shapes of its instructions in `shared/program.ts` (shared with the DM's screen, so the preview is what the server locks). A new boss
   goes in `BOSSES` in `shared/data.ts`; give it an `ai` branch in `shared/ai.ts` so the bots and Auto-act selected can play it.
-- Click-bots (`scripts/clickbot.js`, run from the DM tab at a fresh lobby): `runBosses`, `runDelve`, `runAbandon`, `runMap`, `runGrowth`, `runMerc`, `runBorc`, `run`.
+- Click-bots (`scripts/clickbot.js`, run from the DM tab at a fresh lobby): `runBosses`, `runDelve`, `runAbandon`, `runMap`, `runGrowth`, `runSurface`, `runMerc`, `runBorc`, `run`.
 - Rules engine is `shared/engine.ts`; abilities and enemies are data in `shared/data.ts`.
 - The project is a local git repository (2026-11-29, nothing is uploaded anywhere). `saves/`, `backups/`, `dist/` and `node_modules/` are
   left out of it. `git log --oneline` lists the snapshots; most source files have LF line endings and a few (this file, `client/render.ts`,

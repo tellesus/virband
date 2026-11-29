@@ -1,6 +1,6 @@
 import type { Pos } from "../shared/types";
 import type { View, ViewUnit } from "../shared/view";
-import { GEM_INFO, DAMAGE_COLORS, TEMPLATES, BOSS_ROOM_NAMES, ROSTER, heroColor } from "../shared/data";
+import { GEM_INFO, DAMAGE_COLORS, TEMPLATES, BOSS_ROOM_NAMES, SITE_ROOM_NAMES, ROSTER, heroColor } from "../shared/data";
 import { sfx } from "./sfx";
 
 // ------------------------------------------------------------------ small helpers
@@ -83,7 +83,7 @@ function later(at: number, fn: () => void) {
 const DEATH_FAMILY: Record<string, string> = { archer: "undead", priest: "undead", mage: "undead", soldier: "unfurled", champion: "unfurled" };
 /** Banner texts with a sound of their own. */
 const BANNER_SOUND: Record<string, string> = {
-  "COMBAT BEGINS": "banner-combat", "THE HIVE MOVES": "banner-hive",
+  "COMBAT BEGINS": "banner-combat", "THE HIVE MOVES": "banner-hive", "THE PIRATES COME ON": "banner-combat",
   "TIME SURGE": "banner-surge", "THE DEVICE WINDS UP": "banner-windup", "THE DEVICE FALLS SILENT": "banner-silent",
 };
 function sfxAt(name: string, at: number, special?: string | string[]) {
@@ -106,6 +106,8 @@ export function playEvents(events: any[], units: ViewUnit[]) {
   const t0 = now();
   const byId = new Map(units.map((u) => [u.id, u]));
   const sideOf = (id: string) => (byId.get(id) ?? R.prevUnits.get(id))?.side;
+  /** People, not Vir (the sand pirates): they walk in boots and their blades ring like steel. */
+  const folk = (id: string) => !!TEMPLATES[(byId.get(id) ?? R.prevUnits.get(id))?.templ ?? ""]?.tags?.includes("pirate");
   let dir = 0, hasDir = false; // direction of the most recent attack, so hits spray away from the attacker
   let lastActor = ""; // the Vir whose move or attack was played last
   for (const e of events) {
@@ -127,7 +129,7 @@ export function playEvents(events: any[], units: ViewUnit[]) {
         const dur = Math.max(1, e.path.length - 1) * per;
         for (let i = 1; i < e.path.length; i++) R.fx.push({ kind: "dust", x: e.path[i].x, y: e.path[i].y, start: at + i * per, dur: 400 });
         // movement is heard only with recordings: boot steps for heroes, one wet scuttle for the Vir
-        if (!e.slide && sideOf(e.id) === "enemy") sfxAt("skitter", at + per);
+        if (!e.slide && sideOf(e.id) === "enemy" && !folk(e.id)) sfxAt("skitter", at + per);
         else if (!e.slide) for (let i = 1; i < e.path.length && i <= 8; i += 2) sfxAt("step", at + i * per);
         cursor += dur * 0.55;
         break;
@@ -141,7 +143,7 @@ export function playEvents(events: any[], units: ViewUnit[]) {
         break;
       }
       case "cast": {
-        const gun = ["rifle", "precision", "tripShot", "menaceShot", "revolvers", "archer"].includes(e.ability);
+        const gun = ["rifle", "precision", "tripShot", "menaceShot", "revolvers", "archer", "musket", "captainPistol"].includes(e.ability);
         R.fx.push({ kind: "cast", from: e.from, to: e.to, books: e.books ?? 0, ranged: e.ranged, melee: e.melee, aoe: e.aoe, radius: e.radius, heal: e.heal, type: e.type, id: e.id, gun, start: at, dur: e.aoe ? 380 : gun ? 200 : 420 });
         if (e.ability === "silverBeam") R.fx.push({ kind: "pillar", x: e.to.x, y: e.to.y, start: at + 160, dur: 560, color: "#dfe6ff" }); // it comes down from above
         const ddx = e.to.x - e.from.x, ddy = e.to.y - e.from.y;
@@ -160,8 +162,8 @@ export function playEvents(events: any[], units: ViewUnit[]) {
           });
           R.shake = { amount: big ? 4 : 2, until: at + 140 };
         }
-        sfxAt(e.heal ? "heal" : e.ability === "revolvers" ? "revolver" : gun && e.ability !== "archer" ? "rifle" : e.ability === "archer" ? "arrow" : e.aoe ? "whoosh" : e.books ? "pages" : e.ranged ? "cast"
-          : sideOf(e.id) === "enemy" && !["blade2", "cleave3"].includes(e.ability) ? "claw" : "slash", at, e.ability); // only the Vir with blades ring like steel
+        sfxAt(e.heal ? "heal" : e.ability === "revolvers" || e.ability === "captainPistol" ? "revolver" : gun && e.ability !== "archer" ? "rifle" : e.ability === "archer" || e.ability === "harpoon" ? "arrow" : e.ability === "thrownKnife" ? "whiff" : e.aoe ? "whoosh" : e.books ? "pages" : e.ranged ? "cast"
+          : sideOf(e.id) === "enemy" && !folk(e.id) && !["blade2", "cleave3"].includes(e.ability) ? "claw" : "slash", at, e.ability); // only the Vir with blades ring like steel
         cursor += e.melee ? 170 : gun ? 110 : e.aoe ? 330 : 260;
         break;
       }
@@ -620,7 +622,7 @@ function maggot(ctx: CanvasRenderingContext2D, cx: number, cy: number, s: number
 
 // ------------------------------------------------------------------ room looks
 /** Every room belongs to one of five looks, picked from its name, so rooms feel like different places. */
-export type Biome = "sand" | "flesh" | "bone" | "chapel" | "heart";
+export type Biome = "sand" | "flesh" | "bone" | "chapel" | "heart" | "deck";
 const BIOME_BY_NAME: Record<string, Biome> = {
   "Weeping Warrens": "sand", "Larval Pits": "sand", "Wormwalk": "sand", "The Sagging Hall": "sand",
   "The Gaping Larder": "flesh", "Brood Nursery": "flesh", "Maw Gallery": "flesh", "The Dripping Throat": "flesh", "The Soap-Slick Gallery": "flesh",
@@ -629,6 +631,7 @@ const BIOME_BY_NAME: Record<string, Biome> = {
 };
 export function biomeOf(roomName: string): Biome {
   if (BOSS_ROOM_NAMES.includes(roomName)) return "heart";
+  if (SITE_ROOM_NAMES.includes(roomName)) return "deck"; // a ship's deck on the Dune Sea
   return BIOME_BY_NAME[roomName] ?? "sand";
 }
 export const BIOME_INFO: Record<Biome, { label: string; rim: string; rimDark: string }> = {
@@ -637,6 +640,7 @@ export const BIOME_INFO: Record<Biome, { label: string; rim: string; rimDark: st
   bone: { label: "The Bone Vaults", rim: "#b8ac90", rimDark: "#2a2620" },
   chapel: { label: "The Buried Cathedral", rim: "#8a8a94", rimDark: "#1c1c22" },
   heart: { label: "The Primordium Heart", rim: "#c9a24a", rimDark: "#2a1c08" },
+  deck: { label: "The Dune Sea", rim: "#b08a4a", rimDark: "#2a1a0c" },
 };
 
 // ------------------------------------------------------------------ custom art (pictures in the art/ folder)
@@ -831,8 +835,9 @@ export function drawToken(ctx: CanvasRenderingContext2D, templ: string, cx: numb
     const gr = s * (big ? 1.5 : 0.62);
     const gg = ctx.createRadialGradient(0, s * 0.1, 1, 0, s * 0.1, gr);
     // each boss in its own light: the fiend red, the lich violet, the Warden brass, the rest hive-green
-    const hue = templ === "pitfiend" ? "255,80,55" : templ === "lich" || templ === "phylactery" ? "180,120,255" : templ === "warden" || templ === "drone" ? "255,190,90" : "140,255,80";
-    gg.addColorStop(0, `rgba(${hue},0.28)`); gg.addColorStop(1, "rgba(0,0,0,0)");
+    const pirate = !!TEMPLATES[templ]?.tags?.includes("pirate"); // not Vir: a plain dark footing, no hive glow
+    const hue = pirate ? "20,10,4" : templ === "pitfiend" ? "255,80,55" : templ === "lich" || templ === "phylactery" ? "180,120,255" : templ === "warden" || templ === "drone" ? "255,190,90" : "140,255,80";
+    gg.addColorStop(0, `rgba(${hue},${pirate ? 0.45 : 0.28})`); gg.addColorStop(1, "rgba(0,0,0,0)");
     ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(0, s * 0.1, gr, 0, TAU); ctx.fill();
     if (big) { // slow breathing aura ring
       ctx.strokeStyle = `rgba(${hue},0.35)`; ctx.lineWidth = 2;
@@ -1267,10 +1272,131 @@ export function drawToken(ctx: CanvasRenderingContext2D, templ: string, cx: numb
       ctx.restore();
       break;
     }
+    case "pirate": case "musketeer": case "harpooner": case "grenadier": case "captain": {
+      const cap = templ === "captain";
+      const coat = cap ? "#7a1f1c" : templ === "musketeer" ? "#3a4a5a" : templ === "harpooner" ? "#4a5a3a" : templ === "grenadier" ? "#5a4a2a" : "#6a5a44";
+      ctx.fillStyle = coat; ctx.strokeStyle = "#140c06"; ctx.lineWidth = 1.5; // coat
+      ctx.beginPath(); ctx.moveTo(-s * 0.16, -s * 0.08); ctx.lineTo(-s * 0.2, s * 0.3); ctx.lineTo(s * 0.2, s * 0.3); ctx.lineTo(s * 0.16, -s * 0.08); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = "#c9a24a"; ctx.lineWidth = s * 0.03; ctx.beginPath(); ctx.moveTo(-s * 0.18, s * 0.1); ctx.lineTo(s * 0.18, s * 0.1); ctx.stroke(); // sash
+      circ(ctx, face * s * 0.02, -s * 0.18, s * 0.11, "#c9966a", "#3a2416", 1); // face
+      ctx.fillStyle = cap ? "#1a1210" : "#8a2a22"; ctx.beginPath(); // a headscarf, or the captain's hat
+      if (cap) { ctx.moveTo(-s * 0.22, -s * 0.22); ctx.quadraticCurveTo(0, -s * 0.42, s * 0.22, -s * 0.22); ctx.quadraticCurveTo(0, -s * 0.27, -s * 0.22, -s * 0.22); }
+      else { ctx.arc(face * s * 0.02, -s * 0.2, s * 0.115, Math.PI, 0); ctx.lineTo(face * -s * 0.18, -s * 0.14); }
+      ctx.fill();
+      circ(ctx, face * s * 0.06, -s * 0.18, s * 0.014, "#140c06");
+      ctx.strokeStyle = "#cfd4da"; ctx.lineWidth = s * 0.035; ctx.lineCap = "round"; ctx.beginPath(); // what they carry
+      if (templ === "musketeer") { ctx.strokeStyle = "#3a2a1a"; ctx.moveTo(face * s * 0.05, s * 0.05); ctx.lineTo(face * s * 0.36, -s * 0.08); }
+      else if (templ === "harpooner") { ctx.moveTo(face * s * 0.24, s * 0.3); ctx.lineTo(face * s * 0.24, -s * 0.36); ctx.lineTo(face * s * 0.19, -s * 0.28); ctx.moveTo(face * s * 0.24, -s * 0.36); ctx.lineTo(face * s * 0.29, -s * 0.28); }
+      else if (templ === "grenadier") { ctx.stroke(); circ(ctx, face * s * 0.26, s * 0.02, s * 0.07, "#1a1a1e", "#000", 1); ctx.strokeStyle = "#ffb040"; ctx.lineWidth = s * 0.02; ctx.beginPath(); ctx.moveTo(face * s * 0.26, -s * 0.05); ctx.lineTo(face * s * 0.3, -s * 0.12); }
+      else { ctx.moveTo(face * s * 0.18, s * 0.08); ctx.quadraticCurveTo(face * s * 0.36, -s * 0.02, face * s * 0.34, -s * 0.24); }
+      ctx.stroke();
+      break;
+    }
     default:
       circ(ctx, 0, 0, s * 0.3, "#888");
   }
   ctx.restore();
+}
+
+/**
+ * The floor layer of a place under the open sky: the Dune Sea everywhere, ships' decks as planked shapes with a hull
+ * line and a shadow on the sand, and what stands on them (boilers, a wheelhouse, a mast) as dark brass blocks. Edges
+ * are crisp: this is carpentry, not a cave. Pictures from the art folder are used when they are there
+ * (dunesea.jpg, floor_deck.jpg, wall_deck.jpg); otherwise everything is drawn.
+ */
+function drawSurfaceBase(b: CanvasRenderingContext2D, room: NonNullable<View["room"]>, ts: number) {
+  const tiles = room.tiles, W = room.w * ts, H = room.h * ts;
+  const at = (x: number, y: number) => (x < 0 || y < 0 || x >= room.w || y >= room.h ? "d" : tiles[y * room.w + x]);
+  const fillPic = (pic: HTMLImageElement, across: number) => {
+    const p = b.createPattern(pic, "repeat")!;
+    const sc = (ts * across) / pic.naturalWidth;
+    p.setTransform(new DOMMatrix().scale(sc, sc));
+    b.fillStyle = p; b.fillRect(0, 0, W, H);
+  };
+  // 1. the Dune Sea
+  const sea = ART.get("dunesea");
+  if (sea) fillPic(sea, 8);
+  else {
+    const g = b.createLinearGradient(0, 0, W, H);
+    g.addColorStop(0, "#c8a469"); g.addColorStop(0.5, "#b89058"); g.addColorStop(1, "#a37c47");
+    b.fillStyle = g; b.fillRect(0, 0, W, H);
+    b.lineWidth = Math.max(1, ts * 0.05);
+    for (let i = 0; i < room.h * 3; i++) { // long wind ripples
+      const y0 = ((i + 0.5) * ts) / 3;
+      b.strokeStyle = i % 2 ? "rgba(90,60,25,0.20)" : "rgba(255,235,190,0.16)";
+      b.beginPath();
+      for (let x = 0; x <= W; x += ts / 2) { const yy = y0 + Math.sin(x / (ts * 1.7) + i * 1.3) * ts * 0.13; if (x === 0) b.moveTo(x, yy); else b.lineTo(x, yy); }
+      b.stroke();
+    }
+  }
+  // 2. the decks: a shadow on the sand, then planks, then the hull line
+  const deck = new Path2D();
+  for (let y = 0; y < room.h; y++) for (let x = 0; x < room.w; x++) if (at(x, y) !== "d") deck.rect(x * ts, y * ts, ts, ts);
+  b.save();
+  try { b.filter = `blur(${Math.max(2, ts * 0.28)}px)`; } catch {}
+  b.translate(ts * 0.14, ts * 0.2); b.fillStyle = "rgba(45,25,6,0.6)"; b.fill(deck);
+  b.restore(); b.filter = "none";
+  b.save(); b.clip(deck);
+  const planks = ART.get("floor_deck");
+  if (planks) fillPic(planks, 5);
+  else {
+    b.fillStyle = "#6b4a2b"; b.fillRect(0, 0, W, H);
+    const ph = ts / 3; // three planks to a tile, running fore and aft
+    for (let i = 0; i < room.h * 3; i++) {
+      b.fillStyle = ["#73502e", "#684829", "#6f4c2c", "#614327"][Math.floor(hash(i, 3) * 4)];
+      b.fillRect(0, i * ph, W, ph);
+      b.fillStyle = "rgba(20,10,2,0.55)"; b.fillRect(0, i * ph, W, Math.max(1, ts * 0.03)); // seam
+      for (let x = Math.floor(hash(i, 9) * 4); x < room.w; x += 4) b.fillRect(x * ts + ts * hash(i, x), i * ph, Math.max(1, ts * 0.03), ph); // butt joints
+    }
+  }
+  b.fillStyle = "rgba(10,5,0,0.16)"; b.fillRect(0, 0, W, H); // a little shade, so tokens and outlines read on it
+  b.restore();
+  b.lineJoin = "round";
+  b.strokeStyle = "#241408"; b.lineWidth = Math.max(3, ts * 0.16); b.stroke(deck);
+  b.strokeStyle = "#b08a4a"; b.lineWidth = Math.max(1, ts * 0.045); b.stroke(deck); // brass trim on the rail
+  // 3. what stands on a deck, and the faint grid
+  const brass = ART.get("wall_deck");
+  for (let y = 0; y < room.h; y++)
+    for (let x = 0; x < room.w; x++) {
+      const c = tiles[y * room.w + x], px = x * ts, py = y * ts, h = hash(x, y, 61);
+      if (c === "d") continue;
+      if (c === "w" || c === "c") {
+        b.save(); b.beginPath(); b.rect(px, py, ts, ts); b.clip();
+        if (brass) fillPic(brass, 4);
+        else {
+          const g = b.createLinearGradient(px, py, px + ts, py + ts);
+          g.addColorStop(0, "#6a5230"); g.addColorStop(0.5, "#4a381f"); g.addColorStop(1, "#2e2212");
+          b.fillStyle = g; b.fillRect(px, py, ts, ts);
+        }
+        b.restore();
+        const edge = (dx: number, dy: number) => at(x + dx, y + dy) !== "w" && at(x + dx, y + dy) !== "c";
+        b.strokeStyle = "#1a1006"; b.lineWidth = Math.max(2, ts * 0.09); b.beginPath(); // a dark edge wherever the block ends
+        if (edge(0, -1)) { b.moveTo(px, py); b.lineTo(px + ts, py); }
+        if (edge(0, 1)) { b.moveTo(px, py + ts); b.lineTo(px + ts, py + ts); }
+        if (edge(-1, 0)) { b.moveTo(px, py); b.lineTo(px, py + ts); }
+        if (edge(1, 0)) { b.moveTo(px + ts, py); b.lineTo(px + ts, py + ts); }
+        b.stroke();
+        b.fillStyle = "rgba(230,190,110,0.75)"; // rivets
+        for (const [rx, ry] of [[0.18, 0.18], [0.82, 0.18], [0.18, 0.82], [0.82, 0.82]]) { b.beginPath(); b.arc(px + ts * rx, py + ts * ry, Math.max(1, ts * 0.045), 0, TAU); b.fill(); }
+        continue;
+      }
+      b.strokeStyle = "rgba(0,0,0,0.2)"; b.lineWidth = 1; b.strokeRect(px + 0.5, py + 0.5, ts - 1, ts - 1); // tactical grid
+      if (c === "r") { // cargo: a lashed crate
+        const m = ts * 0.14;
+        b.fillStyle = "rgba(0,0,0,0.4)"; b.fillRect(px + m + ts * 0.06, py + m + ts * 0.08, ts - m * 2, ts - m * 2);
+        b.fillStyle = h > 0.5 ? "#8a6a3c" : "#7a5c34"; b.fillRect(px + m, py + m, ts - m * 2, ts - m * 2);
+        b.strokeStyle = "#2a1a0a"; b.lineWidth = Math.max(1.5, ts * 0.06); b.strokeRect(px + m, py + m, ts - m * 2, ts - m * 2);
+        b.beginPath(); b.moveTo(px + m, py + m); b.lineTo(px + ts - m, py + ts - m); b.moveTo(px + ts - m, py + m); b.lineTo(px + m, py + ts - m); b.stroke();
+      } else if (c === "m") { // a hatch: where more of them come up from below
+        const m = ts * 0.12;
+        b.fillStyle = "#0c0704"; b.fillRect(px + m, py + m, ts - m * 2, ts - m * 2);
+        b.strokeStyle = "#b08a4a"; b.lineWidth = Math.max(1.5, ts * 0.07); b.strokeRect(px + m, py + m, ts - m * 2, ts - m * 2);
+        b.strokeStyle = "#5a4326"; b.lineWidth = Math.max(1, ts * 0.05); b.beginPath(); // a ladder going down
+        b.moveTo(px + ts * 0.38, py + m); b.lineTo(px + ts * 0.38, py + ts - m); b.moveTo(px + ts * 0.62, py + m); b.lineTo(px + ts * 0.62, py + ts - m);
+        for (const k of [0.32, 0.5, 0.68]) { b.moveTo(px + ts * 0.38, py + ts * k); b.lineTo(px + ts * 0.62, py + ts * k); }
+        b.stroke();
+      }
+    }
 }
 
 // ------------------------------------------------------------------ main draw
@@ -1356,6 +1482,14 @@ export function draw(cv: HTMLCanvasElement, view: View | null, ui: Ui, t: number
   for (let y = 0; y < room.h; y++)
     for (let x = 0; x < room.w; x++) {
       const c = tiles[y * room.w + x];
+      if (biome === "deck") {
+        if (c === "d" && hash(x, y, 7) > 0.7) { // a streak of sand on the wind
+          const k = (t / 2600 + hash(x, y, 8)) % 1;
+          ctx.strokeStyle = `rgba(255,238,200,${0.26 * Math.sin(k * Math.PI)})`; ctx.lineWidth = Math.max(1, ts * 0.05); ctx.lineCap = "round";
+          ctx.beginPath(); ctx.moveTo(x * ts + ts * (k * 1.4 - 0.2), y * ts + ts * (0.3 + 0.4 * hash(x, y, 9))); ctx.lineTo(x * ts + ts * (k * 1.4 + 0.25), y * ts + ts * (0.3 + 0.4 * hash(x, y, 9)) - ts * 0.05); ctx.stroke();
+        }
+        continue;
+      }
       if (c === "q" || c === "a") drawTile(ctx, c, x, y, ts, t, (dx, dy) => at(x + dx, y + dy), true, !!liquidArt(c, biome));
       else if (c === "m") {
         if (!prop("mouth", biome)) drawTile(ctx, c, x, y, ts, t, (dx, dy) => at(x + dx, y + dy), true);
@@ -2028,6 +2162,11 @@ function getBase(room: NonNullable<View["room"]>, ts: number, dpr: number): HTML
   const at = (x: number, y: number) => (x < 0 || y < 0 || x >= room.w || y >= room.h ? "w" : tiles[y * room.w + x]);
   const solid = (c: string) => c === "w" || c === "c" || c === "?";
   const biome = biomeOf(room.name);
+  if (biome === "deck") { // under the open sky: a different picture altogether
+    drawSurfaceBase(b, room, ts);
+    baseCache = { key, cv };
+    return cv;
+  }
   const pattern = (kind: "floor" | "wall") => {
     // a picture from the art folder if there is one, otherwise a generated stone/sand texture
     const src: CanvasImageSource = ART.get(`${kind}_${biome}`) ?? ART.get(kind) ?? texture(kind);

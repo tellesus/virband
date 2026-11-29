@@ -6,7 +6,7 @@ import crypto from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
 import {
   applyAction, approveAdaptations, beginCombat, concedeRoom, dmAction, endDmPhase, endPlayersPhase, leaveDelve, liveHeroes, newGame,
-  nextRoom, retreatDelve, returnToLobby, startDelve, unitById, visibleSet,
+  nextRoom, retreatDelve, returnToLobby, startDelve, startSurface, unitById, visibleSet,
 } from "../shared/engine";
 import type { DmAction } from "../shared/engine";
 import {
@@ -513,6 +513,21 @@ function handle(c: Client, msg: any) {
       history.length = 0;
       campaignAtStart = JSON.stringify(game.campaign);
       const res = startDelve(game, msg.rooms ?? 5, picked);
+      events.push(...res.events);
+      saveCampaign();
+      afterChange();
+      broadcast(events);
+      return;
+    }
+    case "startSurface": {
+      // a fight on the surface (the Dune Sea), started from the lobby: the same footing as a single delve
+      if (game.phase !== "lobby") return reply("Something is already running.");
+      const picked = Object.keys(seats).filter((h) => ROSTER.includes(h));
+      if (!picked.length) return reply("At least one player must pick a hero.");
+      history.length = 0;
+      campaignAtStart = JSON.stringify(game.campaign);
+      const res = startSurface(game, String(msg.site ?? "deck"), picked);
+      if (!res.ok) return reply(res.error);
       events.push(...res.events);
       saveCampaign();
       afterChange();

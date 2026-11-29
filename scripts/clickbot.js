@@ -1324,3 +1324,109 @@ export async function runGrowth() {
   rec("no script errors with boons and relics", errs.length === 0, errs.slice(0, 3).join(" | "));
   return out;
 }
+
+// runSurface(): a fight on the Dune Sea (2026-11-29) through the real buttons: the lobby button, the DM's palette of
+// sand pirates, the open sand (nobody can be put on it or walk onto it), Titan Shove putting a pirate over the rail,
+// reinforcements at a hatch only, and the end screen.
+// Run in the DM tab at a fresh lobby; it ends in the lobby:  await (await import('/clickbot.js')).runSurface()
+export async function runSurface() {
+  const V = window.__virband;
+  const w = (ms) => new Promise((r) => setTimeout(r, ms));
+  const out = [];
+  const errs = [];
+  window.addEventListener("error", (e) => errs.push(e.message));
+  const rec = (name, ok, note = "") => out.push({ name, ok: !!ok, note: String(note ?? "") });
+  const view = () => V.view;
+  const dm = async (a) => { V.send({ type: "dm", action: a }); await w(200); };
+  const byText = (txt) => [...document.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(txt));
+  const enemies = () => view().units.filter((u) => u.side === "enemy");
+  const code = (x, y) => view().room.tiles[y * view().room.w + x];
+  const click = async (el, ms = 450) => { if (el) el.click(); await w(ms); };
+  const esc = () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); };
+  const pal = () => [...document.querySelectorAll("#right .pal")].map((b) => b.textContent.trim());
+
+  if (view().phase !== "lobby") return [{ name: "start", ok: false, note: "Needs a fresh lobby (phase is " + view().phase + ")." }];
+  for (const el of document.querySelectorAll(".hcard")) { if (!el.classList.contains("mine")) { el.click(); await w(200); } }
+  const done0 = view().delvesCompleted;
+  rec("the lobby offers a fight on the Dune Sea", !!document.getElementById("startDeck"));
+  await click(document.getElementById("startDeck"), 1100);
+  rec("it starts a fight on the deck, in setup", view().phase === "setup" && view().delve && view().delve.site === "deck" && view().room.name === "The Deck of the Felis Margarita", view().room && view().room.name);
+  await click(document.getElementById("splash"), 300);
+  const top = document.getElementById("top").textContent;
+  rec("the top bar names the deck and has no room number", top.includes("The Deck of the Felis Margarita") && !/Room \d/.test(top), top.slice(0, 80));
+  rec("the whole deck is in sight: no dark, and the open sand is its own ground", !view().room.tiles.includes("?") && view().room.tiles.includes("d") && view().room.visible.length === view().room.w * view().room.h);
+  const p = pal();
+  rec("the DM's palette is the sand pirates", ["Sand Pirate", "Pirate Musketeer", "Pirate Harpooner", "Pirate Grenadier", "Pirate Captain"].every((n) => p.some((t) => t.startsWith(n))), p.join(" / "));
+  rec("...with nothing of the hive on it: no Vir, no bosses, no traps, no reagents", !p.some((t) => /Maggotling|Soldier|Matriarch|Lich|Warden|Snare|Spore|Quicksand|Reagent/.test(t)), p.join(" / "));
+  rec("the placing hint is about decks, not darkness", document.getElementById("right").textContent.includes("Place on any deck"));
+
+  // where things are on this deck (the pirates lie north on some seeds, south on others)
+  const knife = view().units.find((u) => u.id === "knife");
+  const hatch = view().room.mouths;
+  const py = hatch[0].y; // the middle row of the pirates' deck
+  // place one pirate through the palette, on the pirates' deck
+  await click(byText("Sand Pirate"), 150);
+  V.clickTile(13, py); await w(350);
+  rec("a pirate placed from the palette, on the pirates' deck", enemies().some((u) => u.templ === "pirate" && u.pos.x === 13 && u.pos.y === py), V.toast());
+  const n0 = enemies().length;
+  const sx = 28, sy = py; // open sand off the pirates' bow
+  V.clickTile(sx, sy); await w(350);
+  rec("nothing can be stood on the open sand", code(sx, sy) === "d" && enemies().length === n0, V.toast());
+  esc();
+  // a pirate with its back to the rail, beside Knife Handle: the stern rail is one tile behind it
+  await dm({ type: "spawn", templ: "pirate", pos: { x: knife.pos.x - 1, y: knife.pos.y } });
+  const victim = enemies().find((u) => u.pos.x === knife.pos.x - 1 && u.pos.y === knife.pos.y);
+  await dm({ type: "spawn", templ: "captain", pos: { x: 16, y: py } });
+  rec("the DM stands a pirate at the stern rail and a captain on her own deck", !!victim && enemies().some((u) => u.templ === "captain"), V.toast());
+  rec("a pirate token is drawn (a painting, or the hand-drawn one), not a grey blank", typeof V.drawToken === "function");
+  await click(byText("Begin combat"), 800);
+  rec("Begin combat", view().phase === "players", V.toast());
+
+  // the open sand cannot be walked onto
+  V.clickTile(knife.pos.x, knife.pos.y); await w(300);
+  let sandTile = null;
+  for (let d = 1; d < 8 && !sandTile; d++) for (const [dx, dy] of [[0, -d], [0, d], [-d, 0]]) { const x = knife.pos.x + dx, y = knife.pos.y + dy; if (x >= 0 && y >= 0 && y < view().room.h && code(x, y) === "d") { sandTile = { x, y }; break; } }
+  V.clickTile(sandTile.x, sandTile.y); await w(350);
+  const k1 = view().units.find((u) => u.id === "knife");
+  rec("a hero cannot walk onto the open sand, and is told why", k1.pos.x === knife.pos.x && k1.pos.y === knife.pos.y && /open sand/i.test(V.toast() || ""), V.toast());
+  // Titan Shove: over the rail and gone
+  V.clickTile(knife.pos.x, knife.pos.y); await w(250);
+  const shove = [...document.querySelectorAll("#bottom .abtn")].find((b) => (b.dataset.tip || "").includes("Titan Shove"));
+  rec("Knife Handle has Titan Shove ready", !!shove && !shove.disabled);
+  await click(shove, 200);
+  V.clickTile(victim.pos.x, victim.pos.y); await w(900);
+  rec("Titan Shove puts the pirate over the rail: it is gone", !view().units.some((u) => u.id === victim.id), V.toast());
+  rec("the journal says it went into the sand, once", view().log.filter((l) => /goes into the open sand and is gone/.test(l)).length === 1 && !view().log.some((l) => /Sand Pirate dies/.test(l)), view().log.slice(-3).join(" | "));
+  esc();
+  // reinforcements only at a hatch
+  V.send({ type: "dm", action: { type: "addBudget", amount: 10 } }); await w(250);
+  const n1 = enemies().length;
+  await dm({ type: "spawn", templ: "pirate", pos: { x: 20, y: py } });
+  rec("mid-fight, a pirate cannot simply appear on deck in plain sight", enemies().length === n1 && /hatch/.test(V.toast() || ""), V.toast());
+  const free = hatch.find((m) => !view().units.some((u) => u.pos.x === m.x && u.pos.y === m.y));
+  await dm({ type: "spawn", templ: "pirate", pos: free });
+  rec("...but can come up through a hatch", enemies().length === n1 + 1, V.toast());
+  await dm({ type: "trap", kind: "barbs", pos: { x: 12, y: 9 } });
+  rec("the hive's traps cannot be laid on a deck", !(view().room.traps || []).length && /Not out here/.test(V.toast() || ""), V.toast());
+  // the hive's turn: the pirates act on their own
+  await click(byText("Force end of hero phase"), 700);
+  const hp0 = view().units.filter((u) => u.side === "hero").reduce((a, u) => a + u.hp, 0);
+  await click(byText("Auto-act minions"), 3200);
+  const cap = enemies().find((u) => u.templ === "captain");
+  rec("left to themselves the pirates come on: the captain rallies or closes", !!cap && (cap.status.rallied > 0 || cap.pos.y !== py || view().units.filter((u) => u.side === "hero").reduce((a, u) => a + u.hp, 0) < hp0), cap ? JSON.stringify(cap.pos) : "no captain");
+  rec("nobody is standing in the sand", view().units.every((u) => code(u.pos.x, u.pos.y) !== "d"));
+  // win it
+  for (let g = 0; g < 12 && enemies().length && (view().phase === "players" || view().phase === "dm"); g++)
+    for (const e of enemies()) await dm({ type: "setHp", id: e.id, hp: 0 });
+  await w(700);
+  const h1 = document.querySelector("#overlay h1");
+  rec("winning shows THE DECK IS YOURS", view().phase === "delveEnd" && view().delve.result === "victory" && !!h1 && h1.textContent === "THE DECK IS YOURS", h1 ? h1.textContent : "");
+  const ov = document.getElementById("overlay").textContent;
+  rec("no hive adaptations after a fight on the surface", !ov.includes("The hive adapts") && !document.querySelector("#overlay input[data-ad]"));
+  const fin = document.getElementById("finish");
+  rec("the button goes back to the lobby", !!fin && fin.textContent === "Return to lobby");
+  await click(fin, 900);
+  rec("back at the lobby, and it was not counted as a delve", view().phase === "lobby" && view().delvesCompleted === done0);
+  rec("no script errors on the Dune Sea", errs.length === 0, errs.slice(0, 3).join(" | "));
+  return out;
+}

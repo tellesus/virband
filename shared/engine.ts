@@ -2700,7 +2700,7 @@ export function endPlayersPhase(g: Game): Result {
     resetTurn(e);
     if (e.status.challenged && !e.taunt) delete e.status.challenged;
   }
-  emit({ t: "banner", text: surge ? "TIME SURGE" : "THE HIVE MOVES" });
+  emit({ t: "banner", text: surge ? "TIME SURGE" : g.delve?.site ? "THE PIRATES COME ON" : "THE HIVE MOVES" });
   checkEnd(g);
   return { ok: true, events: EV };
 }
@@ -2893,6 +2893,8 @@ export function dmAction(g: Game, a: DmAction): Result {
         if (e) return fail(e);
         const t = tileAt(g, a.pos)!;
         if (t.t === "pit") return fail("Not on a pit.");
+        if (t.t === "dune") return fail("Not on the open sand: it would be gone.");
+        if (g.delve?.site && a.kind === "reagent") return fail("Reagents are what the Vir leave. There are none out here.");
         if (r.items.some((x) => samePos(x.pos, a.pos))) return fail("Something is already there.");
         const it: Item = { id: newId(g, "it"), pos: { ...a.pos }, kind: a.kind };
         if (a.kind === "gem") it.gem = pick(g, GEM_TYPES);

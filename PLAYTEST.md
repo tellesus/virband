@@ -129,6 +129,18 @@ Chart a new map and tick **Boons and relics** before Begin (your current map was
 - [ ] The lich's shard comes back at a camp (like the gift), not every fight. Right call?
 - [ ] "Copy relics for the table" and the tabletop summary: is the rarity and the one line per relic what you want to paste?
 
+## A fight on the Dune Sea (new 2026-11-29, first-pass numbers; nobody has played it)
+Lobby, "Pirates alongside!". One fight on the deck of the Felis Margarita. (Put the map away first; it is kept.)
+- [ ] Does the deck read at a glance: which ship is yours, where the planks are, what is sand?
+- [ ] Is it clear that the open sand cannot be walked on, and what happens to whatever goes in?
+- [ ] Titan Shove at the rail removes a pirate outright. Fun, or does it end the fight too fast? (A captain can only be thrown 2 tiles.)
+- [ ] The harpooner dragging a hero overboard (6d6, back on deck, prone): frightening enough, too much, or a shrug?
+- [ ] Bots win every deck fight in four or five rounds at a budget of 26. With you playing the pirates, is it a fight?
+- [ ] Two planks, two tiles wide: do they make a good chokepoint, or does everything jam there?
+- [ ] DM: reinforcements only at the three hatches. Enough ways to keep the pressure on?
+- [ ] The pirates use recordings you already have (blades, boots, gunshots). Anything that sounds wrong for people instead of Vir?
+- [ ] The five paintings and the title picture: do they fit your Firelands?
+
 ## Hero checks (each player tests their own kit)
 - [ ] **Knife Handle:** drop an echo, swap with it, attack from it; feed a gem to the sword; resurrection fires once when downed.
 - [ ] **Fahar:** rifle at long range, revolvers up close, stealth works.

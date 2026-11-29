@@ -155,6 +155,21 @@ function put(g: Game, templ: string, pos: Pos, hp = 0) {
   check("Thorn Whip drags a pirate off the far deck and into the sand", w.ok && !g.units.includes(p), w.error);
 }
 
+{
+  // spells that run "until a wall" must stop at the board's edge: a deck has no wall round it
+  const g = deck(["knife", "fahar", "zaxon", "borc"]);
+  const borc = hero(g, "borc"), zid = hero(g, "knife");
+  const foe = put(g, "pirate", { x: 20, y: 9 }, 9000);
+  beginCombat(g);
+  borc.pos = { x: 12, y: 9 };
+  const sb = act(g, borc, "sunbeam", { target: { x: 20, y: 9 } });
+  check("Sunbeam runs the length of the deck and out over the sand, and stops at the board's edge", sb.ok && foe.hp < foe.maxHp, sb.error);
+  borc.actions = 1; borc.pos = { x: 3, y: 9 };
+  const sb2 = act(g, borc, "sunbeam", { target: { x: 3, y: 2 } });
+  check("...in any direction, with sand on every side", sb2.ok || /uses/i.test(sb2.error ?? ""), sb2.error);
+  void zid;
+}
+
 // ================================================================ 3. each pirate
 {
   check("five kinds of sand pirate, each with a written card, none of them Vir", SITES.deck.roster.length === 5 && SITES.deck.roster.every((t) => TEMPLATES[t].desc.length > 30 && TEMPLATES[t].tags.includes("pirate") && !TEMPLATES[t].tags.includes("vir") && TEMPLATES[t].cr !== undefined));

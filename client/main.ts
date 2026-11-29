@@ -1,7 +1,7 @@
 import type { Pos, AbilityDef, GemType } from "../shared/types";
 import type { View, ViewUnit } from "../shared/view";
 import {
-  ABILITIES, TEMPLATES, DAMAGE_COLORS, SPAWNABLE, BOSSES, TRAP_COSTS, TRAP_TIPS, TRAP_RULES, TERRAIN_COSTS, TREASURE_COSTS, GEM_INFO, MAIN_HEROES, MERCENARIES, ROSTER, PARTY_MAX, ZONES, kitOf, TREASURE, treasureDice, crText,
+  ABILITIES, TEMPLATES, DAMAGE_COLORS, SPAWNABLE, BOSSES, SITES, TRAP_COSTS, TRAP_TIPS, TRAP_RULES, TERRAIN_COSTS, TREASURE_COSTS, GEM_INFO, MAIN_HEROES, MERCENARIES, ROSTER, PARTY_MAX, ZONES, kitOf, TREASURE, treasureDice, crText,
 } from "../shared/data";
 import { GEM_TYPES } from "../shared/types";
 import { DIRS, DIR_NAMES, GLITCH_ACT, PROGRAM_SLOTS, dirToward, laneTiles, programOrigin, programShape, type Grid } from "../shared/program";
@@ -259,7 +259,7 @@ function showSplash(v: View) {
   const pic = artUrl("splash_" + biome);
   el.style.backgroundImage = pic ? `url('${pic}')` : "radial-gradient(ellipse at center, #2a1210, #050303)";
   const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]!));
-  el.innerHTML = `<div class="txt"><div class="where">Room ${(v.delve?.index ?? 0) + 1} of ${v.delve?.rooms ?? "?"} &middot; ${BIOME_INFO[biome].label}</div><div class="name">${esc(v.room!.name)}</div><div class="skip">click to continue</div></div>`;
+  el.innerHTML = `<div class="txt"><div class="where">${v.delve?.site ? "" : `Room ${(v.delve?.index ?? 0) + 1} of ${v.delve?.rooms ?? "?"} &middot; `}${BIOME_INFO[biome].label}</div><div class="name">${esc(v.room!.name)}</div><div class="skip">click to continue</div></div>`;
   el.classList.remove("show");
   void el.offsetWidth; // restart the fade animation
   el.classList.add("show");
@@ -322,6 +322,7 @@ function stepCostC(u: ViewUnit, x: number, y: number): number {
     case "w": return Infinity;
     case "c": if (!climber) return Infinity; break;
     case "p": if (!flyer) return Infinity; break;
+    case "d": if (!flyer && !u.tags.includes("sandswim")) return Infinity; break; // the open sand of the Dune Sea
     case "r": base = flyer ? 1 : 2; break;
     case "q": base = flyer || climber ? 1 : 2; break;
   }
@@ -492,7 +493,7 @@ function validTargetTiles(u: ViewUnit, def: AbilityDef): { range: Set<number>; t
       else if ((def.target === "ally" || def.target === "allyOrSelf") && friend) targets.add(i);
       else if (def.target === "downedAlly" && friend?.down) targets.add(i);
       else if (def.target === "tile") {
-        if (def.kind === "echoPlace" && (occupied({ x, y }) || code === "p")) continue;
+        if (def.kind === "echoPlace" && (occupied({ x, y }) || code === "p" || code === "d")) continue;
         if (def.kind === "tunnel" && code !== "m") continue;
         targets.add(i);
       }
@@ -594,6 +595,7 @@ cv.addEventListener("click", (e) => {
       const c = tileCode(p.x, p.y);
       if (c === "w" || c === "c" || c === "?") toast("Solid rock or unexplored.");
       else if (c === "p") toast("That's a pit.");
+      else if (c === "d") toast("That is open sand. Nothing stands on it: it swallows whatever goes in.");
       else toast(`Too far: you have ${u.moveLeft} movement (rough ground costs 2).`);
       return;
     }
@@ -764,6 +766,7 @@ function abilityTip(def: AbilityDef): string {
     bits.push(p.hits > 1 ? `${p.hits} attacks, ${p.dmg} ${p.type} each` : `${p.dmg} ${p.type}`);
     bits.push(p.ranged ? `range ${def.range}` : def.range > 1 ? `reach ${def.range}` : "melee");
     if (p.maneuver === "trip") bits.push("knocks prone");
+    if (p.pull) bits.push(`drags its target ${p.pull} tiles toward it, into the open sand if that lies between`);
     if (p.eruptBonus) bits.push("+2d6 when erupting from below");
     if (p.corrode) bits.push("corrodes armor");
     if (p.pool) bits.push("leaves an acid pool");
@@ -817,8 +820,9 @@ function renderTop() {
   const v = view;
   const room = v?.room;
   const phaseName: Record<string, string> = { lobby: "Lobby", setup: "Setup", players: "Heroes' Turn", dm: "The Hive Moves", cleared: "Cleared", delveEnd: "Delve Over" };
+  if (v?.delve?.site) phaseName.dm = "The Pirates' Turn";
   let html = `<span class="title">VIRBAND</span>`;
-  if (v?.delve && room) html += `<span class="pill">Room ${v.delve.index + 1}/${v.delve.rooms}: ${room.name}</span>`;
+  if (v?.delve && room) html += `<span class="pill">${v.delve.site ? "" : `Room ${v.delve.index + 1}/${v.delve.rooms}: `}${room.name}</span>`;
   if (v && v.phase !== "lobby") html += `<span class="pill">${phaseName[v.phase] ?? v.phase}${v.round ? " · Round " + v.round : ""}</span>`;
   html += `<span class="grow"></span>`;
   if (v) {
@@ -1024,7 +1028,7 @@ function renderRightInner() {
   else {
     html += `<h3>Hive Status</h3><div class="card">`;
     if (view.phase === "players") html += `<b>Your move.</b> Heroes may act in any order. Click your hero, then tiles to move or abilities to act. The round passes when everyone ends their turn.`;
-    else if (view.phase === "dm") html += `<b>The hive moves…</b>`;
+    else if (view.phase === "dm") html += view.delve?.site ? `<b>The pirates come on…</b>` : `<b>The hive moves…</b>`;
     else if (view.phase === "setup") html += `The DM is arranging the room. Brace yourselves.`;
     else html += `Waiting…`;
     html += `</div>`;
@@ -1068,17 +1072,18 @@ function dmPanel(): string {
   if (["setup", "players", "dm"].includes(ph)) h += `<button class="btn small" id="dmAbandon" style="width:100%;margin-top:6px;color:#c9917f" title="End the whole delve early: retreat with the loot, or erase it">Abandon delve…</button>`;
   h += `</div>`;
   if (["setup", "players", "dm"].includes(ph)) {
+    const site = v.delve?.site ? SITES[v.delve.site] : undefined; // a fight on the surface: its own creatures, none of the hive's traps
     h += `<h3 title="Only you see the budget. These buttons change it without telling the players.">Budget: <span style="color:#ffd25a">${v.budget}</span> <button class="btn small" data-bud="5">+5</button> <button class="btn small" data-bud="1">+1</button> <button class="btn small" data-bud="-1">−1</button></h3>`;
-    h += `<div class="sub" style="margin-bottom:4px">${ph === "setup" ? "Place anywhere." : "Spawn in darkness or at a tunnel mouth."} <label${tipAttr("<b>Hidden ambush</b><div class=\"tmeta\">+1 budget on each Vir placed while ticked</div><div>The Vir lies in wait: the players do not see it until it acts or Scholar's Insight flushes it out. You see it marked “ambush”.</div>")}><input type="checkbox" id="ambush" ${ambushToggle ? "checked" : ""}/> hidden ambush (+1)</label></div>`;
-    h += `<div class="card"><div class="sub">Vir</div><div class="grid2">` + SPAWNABLE.map((s) => {
+    h += `<div class="sub" style="margin-bottom:4px">${ph === "setup" ? (site ? "Place on any deck." : "Place anywhere.") : site ? `More can only arrive at ${site.boarding}.` : "Spawn in darkness or at a tunnel mouth."} <label${tipAttr("<b>Hidden ambush</b><div class=\"tmeta\">+1 budget on each Vir placed while ticked</div><div>The Vir lies in wait: the players do not see it until it acts or Scholar's Insight flushes it out. You see it marked “ambush”.</div>")}><input type="checkbox" id="ambush" ${ambushToggle ? "checked" : ""}/> hidden ambush (+1)</label></div>`;
+    h += `<div class="card"><div class="sub">${site ? site.rosterName : "Vir"}</div><div class="grid2">` + (site ? site.roster : SPAWNABLE).map((s) => {
       const t = TEMPLATES[s];
       return `<button class="pal ${placing?.kind === "spawn" && placing.key === s ? "on" : ""}" data-spawn="${s}"${tipAttr(spawnCard(s))}>${palThumb(s)}<span class="n">${t.name}</span><span class="c">${t.cost}</span></button>`;
-    }).join("") + `</div><div class="sub" style="margin-top:6px">Bosses (free)</div><div class="grid2">` + BOSSES.map((s) => `<button class="pal ${placing?.kind === "spawn" && placing.key === s ? "on" : ""}" data-spawn="${s}"${tipAttr(spawnCard(s))}>${palThumb(s)}<span class="n">${TEMPLATES[s].name}</span><span class="c">—</span></button>`).join("") + `</div></div>`;
-    h += `<div class="card"><div class="sub">Traps (hidden) & terrain</div><div class="grid2">` +
+    }).join("") + (site ? "" : `</div><div class="sub" style="margin-top:6px">Bosses (free)</div><div class="grid2">` + BOSSES.map((s) => `<button class="pal ${placing?.kind === "spawn" && placing.key === s ? "on" : ""}" data-spawn="${s}"${tipAttr(spawnCard(s))}>${palThumb(s)}<span class="n">${TEMPLATES[s].name}</span><span class="c">—</span></button>`).join("")) + `</div></div>`;
+    if (!site) h += `<div class="card"><div class="sub">Traps (hidden) & terrain</div><div class="grid2">` +
       Object.entries(TRAP_COSTS).map(([k, t]) => `<button class="pal ${placing?.key === k ? "on" : ""}" data-trap="${k}"${tipAttr(`<b>${t.name}</b><div class="tmeta">trap · costs ${t.cost} budget · hidden</div><div>${TRAP_TIPS[k as keyof typeof TRAP_TIPS]}</div><div class="tsub">${TRAP_RULES}</div>`)}>${palThumb(k)}<span class="n">${t.name}</span><span class="c">${t.cost}</span></button>`).join("") +
       Object.entries(TERRAIN_COSTS).map(([k, t]) => `<button class="pal ${placing?.key === k ? "on" : ""}" data-terrain="${k}"${tipAttr(`<b>${t.name}</b><div class="tmeta">terrain · costs ${t.cost} budget · everyone can see it</div><div>${t.desc}</div><div class="tsub">${k === "vapor" ? "Place it anywhere but solid rock." : "Needs open floor (sand or rubble)."} Unlike monsters, terrain and traps can go down at any time, in sight of the party or not.</div>`)}>${palThumb(k)}<span class="n">${t.name}</span><span class="c">${t.cost}</span></button>`).join("") + `</div></div>`;
     h += `<div class="card"><div class="sub">Treasure (free, and adds to your budget)</div><div class="grid2">` +
-      Object.entries(TREASURE_COSTS).map(([k, t]) => `<button class="pal ${placing?.key === k ? "on" : ""}" data-treasure="${k}"${tipAttr(`<b>${t.name}</b><div class="tmeta">treasure · free · gives you +${t.gain} budget</div><div>${k === "gem" ? "A gemstone of a random kind. Knife Handle feeds gems to his sword for an element that lasts the room." : k === "reagent" ? "A Vir reagent: one tonic (35 HP, a bonus action) for whoever picks it up." : `A pouch of gold: ${treasureDice("carried", TREASURE.pouchCr)}.`} The hero who walks onto it takes it.</div><div class="tsub">A bargain with the party: more loot for them, more monsters for you to make them earn it.</div>`)}>${palThumb(k)}<span class="n">${t.name}</span><span class="c" style="color:#8fd14f">+${t.gain}</span></button>`).join("") + `</div></div>`;
+      Object.entries(TREASURE_COSTS).filter(([k]) => !(site && k === "reagent")) /* reagents are Vir remains: none out here */.map(([k, t]) => `<button class="pal ${placing?.key === k ? "on" : ""}" data-treasure="${k}"${tipAttr(`<b>${t.name}</b><div class="tmeta">treasure · free · gives you +${t.gain} budget</div><div>${k === "gem" ? "A gemstone of a random kind. Knife Handle feeds gems to his sword for an element that lasts the room." : k === "reagent" ? "A Vir reagent: one tonic (35 HP, a bonus action) for whoever picks it up." : `A pouch of gold: ${treasureDice("carried", TREASURE.pouchCr)}.`} The hero who walks onto it takes it.</div><div class="tsub">A bargain with the party: more loot for them, more monsters for you to make them earn it.</div>`)}>${palThumb(k)}<span class="n">${t.name}</span><span class="c" style="color:#8fd14f">+${t.gain}</span></button>`).join("") + `</div></div>`;
     if (placing) h += `<div class="card" style="border-color:#4a7a2a">Placing <b>${placing.label}</b>. Click tiles on the map. Esc to stop.</div>`;
   }
   const u = selUnit();
@@ -1208,6 +1213,7 @@ function renderOverlay() {
       if (!mp) h += `<div><button class="btn go" id="mapNew">Chart the hive</button> <span class="sub">A map of hexes joined by tunnels, two or three nights long. The party starts at the rim and works in to the Primordium Heart.</span></div>`;
       else h += `<div><button class="btn go" id="mapOpen">${mp.won ? "Look at the dead hive" : mp.started ? "Return to the map" : "Go on charting the map"}</button> <span class="sub">${mp.won ? "The Heart is claimed." : mp.started ? `${mp.nodes} of ${mp.nodesNeeded} nodes claimed, ${mp.hexes.filter((x) => x.cleared).length - 1} of ${mp.hexes.length - 1} hexes dealt with, hive generation ${mp.clock}.` : "Not begun yet."}</span>${mp.won ? ` <button class="btn small" id="mapNew">Chart a new hive</button>` : ""}</div>`;
       h += `<h2>Or a single delve</h2><div>Rooms: <select id="rooms">${[4, 5, 6, 7].map((n) => `<option ${n === 5 ? "selected" : ""}>${n}</option>`).join("")}</select> <button class="btn go" id="startDelve">Descend into the hive</button> <span class="sub">${Object.keys(taken).length} hero(es) seated</span></div>`;
+      h += `<h2>Or a fight on the Dune Sea</h2><div><button class="btn go" id="startDeck">Pirates alongside!</button> <span class="sub">One fight on the deck of the Felis Margarita against sand pirates, with open sand all round: whatever goes over the rail is gone. It is not part of any hive map and the hive learns nothing from it. Gold and tonics are the party's real ones.</span></div>`;
       if (v.delvesCompleted || v.adaptations.length) h += `<h2>The Hive Remembers</h2>` + (v.adaptations.length ? v.adaptations.map((a) => `<div class="adapt"><b>${a.name}</b>: ${a.desc}</div>`).join("") : `<div class="sub">No adaptations yet.</div>`);
       h += `<div style="margin-top:14px"><button class="btn small danger" id="resetCamp">Reset campaign</button></div>`;
     } else {
@@ -1241,6 +1247,8 @@ function renderOverlay() {
     if (cs) cs.onclick = () => resetSeats(taken, away);
     const nm = document.getElementById("nm") as HTMLInputElement;
     nm.onchange = () => { myName = nm.value.trim() || myName; try { localStorage.setItem("virband-name", myName); } catch {} send({ type: "rename", name: myName }); };
+    const sdk = document.getElementById("startDeck");
+    if (sdk) sdk.onclick = () => send({ type: "startSurface", site: "deck" });
     const sd = document.getElementById("startDelve");
     if (sd) sd.onclick = () => send({ type: "startDelve", rooms: parseInt((document.getElementById("rooms") as HTMLSelectElement).value, 10) });
     const mn = document.getElementById("mapNew"); if (mn) mn.onclick = () => send({ type: "mapNew" });
@@ -1281,7 +1289,12 @@ function renderOverlay() {
     // An encounter on the hive map ends differently from a stand-alone delve: the party goes back to the map.
     const onMap = v.mapHex;
     const heart = onMap === "heart" && win;
-    const title = heart ? "THE HEART IS CLAIMED"
+    const site = v.delve?.site;
+    const siteNote = win ? "The last of them is over the side or under it. The grapnels are cut, the paddlewheels bite, and the sailing ship falls astern."
+      : retreat ? "She is a blockade runner: she runs. The party keeps what it took."
+      : "The party is beaten on its own deck. Half the coin from this fight is lost with it.";
+    const title = site ? (win ? "THE DECK IS YOURS" : retreat ? "THE FELIS MARGARITA BREAKS AWAY" : "THE DECK IS LOST")
+      : heart ? "THE HEART IS CLAIMED"
       : onMap ? (win ? (onMap === "delve" ? "A NODE IS CLAIMED" : "THE NEST IS CLEARED") : retreat ? "THE PARTY FALLS BACK" : "DRIVEN BACK")
       : win ? "THE DELVE IS WON" : retreat ? "THE PARTY WITHDRAWS" : "THE PARTY FALLS";
     const mapNote = !onMap ? "" : heart
@@ -1290,14 +1303,14 @@ function renderOverlay() {
       : retreat ? "The party pulls back to the tunnel mouth with what it has. The hive still holds this place."
       : "The party drags itself back to the tunnel mouth at a third of its strength. Half the gold and reagents from this fight are lost, and the hive has had time to breed another generation.";
     let h = `<div class="modal" style="${backdrop ? "background:linear-gradient(#1a1110e0,#0b0706ec);backdrop-filter:blur(3px)" : ""}"><h1 style="font-size:38px;${headInk}">${title}</h1>`;
-    h += `<div class="sub" ${heart ? `style="font-size:17px;line-height:1.5;color:#eadcc0"` : ""}>${onMap ? mapNote : `Rooms cleared ${v.ledger.roomsCleared}/${v.delve?.rooms}. ${win ? "A primordium node lies within reach." : retreat ? "The party left the hive early, with everything it carried." : "Half the delve's gold and reagents were lost in the retreat."}`}</div>`;
+    h += `<div class="sub" ${heart ? `style="font-size:17px;line-height:1.5;color:#eadcc0"` : ""}>${site ? siteNote : onMap ? mapNote : `Rooms cleared ${v.ledger.roomsCleared}/${v.delve?.rooms}. ${win ? "A primordium node lies within reach." : retreat ? "The party left the hive early, with everything it carried." : "Half the delve's gold and reagents were lost in the retreat."}`}</div>`;
     h += `<h2>Spoils</h2><div>🪙 ${v.ledger.gold.toLocaleString("en-US")} gold · 🧪 ${v.ledger.reagents} reagents · ` + GEM_TYPES.filter((g) => v.ledger.gems[g]).map((g) => `<span style="color:${GEM_INFO[g].color}">◆</span> ${v.ledger.gems[g]} ${GEM_INFO[g].name}`).join(" ") + `</div>`;
     if (v.ledger.lines?.length) h += `<div class="lines">${v.ledger.lines.map((l) => `<div>${/relic|boon/.test(l) ? `<span style="color:#c9b4ff">◈</span> ` : ""}${escHtml(l)}</div>`).join("")}</div>`;
     h += `<h2>Heroes</h2><table><tr><th></th><th>damage</th><th>kills</th><th>healing</th><th>crits</th><th>harvested</th><th>downed</th><th>taken</th></tr>` +
       Object.entries(v.ledger.heroStats).filter(([k]) => TEMPLATES[k] && v.units.some((u) => u.id === k)) /* only the heroes who were in this fight */.map(([k, s]) => `<tr><td style="color:${HERO_COLOR[k]}">${TEMPLATES[k].name}</td><td>${s.damage}</td><td>${s.kills}</td><td>${s.heals}</td><td>${s.crits}</td><td>${s.harvested}</td><td>${s.downs}</td><td>${s.damageTaken}</td></tr>`).join("") + `</table>`;
     if (me.role === "dm") {
       // On the map the hive only learns from a full node delve, so small fights skip this part.
-      if (!onMap || onMap === "delve") {
+      if ((!onMap || onMap === "delve") && !site) {
         h += `<h2>The hive adapts</h2><div class="sub">Time runs fast in the hive. Based on how the party fought, the Vir propose these adaptations. Approve any you like.</div>`;
         h += v.pendingAdaptations.length ? v.pendingAdaptations.map((a) => `<div class="adapt"><label class="chk"><input type="checkbox" data-ad="${a.id}" checked /><span><b>${a.name}</b>: ${a.desc}<br/><i class="sub">${a.why}</i></span></label></div>`).join("") : `<div class="sub">The party gave the hive nothing new to learn from.</div>`;
       }

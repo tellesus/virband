@@ -116,3 +116,11 @@ How characters are shown
 
 After adding or changing a picture, everyone refreshes the page. No restart needed.
 Remove the file to go back to the built-in look.
+
+The Dune Sea (fights on the surface, 2026-11-29)
+  pirate.jpg, musketeer.jpg, harpooner.jpg, grenadier.jpg, captain.jpg   the five sand pirates (tokens)
+  floor_deck.jpg    the planks of a ship's deck (repeats, 5 tiles to a copy)
+  wall_deck.jpg     brass plating: boilers, wheelhouse, mast (4 tiles to a copy)
+  dunesea.jpg       the open sand round the ships (8 tiles to a copy)
+  splash_deck.jpg   the wide picture shown as the fight opens
+  Without any of these the game draws its own planks, brass, sand and little pirates.
