@@ -111,6 +111,10 @@ export interface Unit {
   purse?: boolean; // carries coin: placed by the DM, or a boss. What the hive hatches or summons mid-fight carries nothing.
   hots?: Hot[]; // healing still to come, a little each round (Borc's Rejuvenation and Regrowth)
   rootBy?: string; // the hero whose Entangling Roots hold this unit (while its "rooted" status lasts)
+  // ---- what a hero has gained on a map with boons and relics (see growth.ts): set when the unit is made
+  mods?: Record<string, number>; // numbers the rules add in: def, speed, and the named switches in MOD_NOTES
+  gearTags?: string[]; // tags a relic lends, kept through every change of shape
+  granted?: string[]; // abilities a relic adds to the bar
   // ---- a phylactery (its `owner` is its lich's id)
   husk?: Unit; // the lich while he is collapsed: kept whole, so he reforms as the same creature with the same spells spent
   reform?: number; // the round in which he reforms beside it, when the hive's turn begins
@@ -161,7 +165,7 @@ export interface MapHex {
   revealed: boolean; // the party knows what is here
   cleared: boolean; // dealt with: looted, heard, or won
   lore?: LoreCard;
-  loot?: { gold: number; reagents: number; gem?: GemType };
+  loot?: { gold: number; reagents: number; gem?: GemType; relic?: string }; // relic: an id from growth.ts, only on a map with growth on
 }
 
 export interface MapPath {
@@ -187,6 +191,13 @@ export interface Overworld {
   resurrectUsed: boolean; // Knife Handle's gift, once per rest
   lore: number | null; // the lore hex being played out
   won: boolean;
+  // ---- boons and relics (growth.ts). All missing on a map charted without them, which plays as it always did.
+  growth?: boolean;
+  boons?: Record<string, string[]>; // hero -> the boons they have taken
+  owed?: Record<string, number>; // hero -> boon picks still to make
+  boonRounds?: number; // how many times boons have been handed out (each makes every later room richer for the DM)
+  relics?: { id: string; holder?: string; from: string }[]; // every relic found; no holder = still in the pack
+  spent?: string[]; // once-between-camps relic powers already used
 }
 
 export interface HeroStats {
@@ -231,6 +242,7 @@ export interface Delve {
   kinds: RoomKind[];
   seed: number;
   resurrectUsed: boolean;
+  spent?: string[]; // once-between-camps relic powers used (a map encounter carries the map's list in and out)
   pending: string[]; // adaptation suggestions awaiting DM review (ids)
   result?: "victory" | "defeat" | "retreat";
 }

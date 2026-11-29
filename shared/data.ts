@@ -460,6 +460,15 @@ const A: AbilityDef[] = [
     id: "droneSaw", name: "Saw Arm", icon: "", cost: "action", target: "enemy", range: 1, kind: "attack",
     desc: "", param: { hits: 1, dmg: "2d8+6", type: "slashing", atk: 0, melee: true },
   },
+  // ---- what relics add to a hero's bar (growth.ts)
+  {
+    id: "relicHide", name: "Dusk Cloak", icon: "🌘", cost: "bonus", target: "none", range: 0, uses: 1, kind: "hide",
+    desc: "A relic. Once a room, a bonus action: vanish from sight. Enemies only notice you at point blank. Not with an enemy beside you.",
+  },
+  {
+    id: "relicStride", name: "Warden's Mainspring", icon: "⚙", cost: "free", target: "none", range: 0, uses: 1, kind: "dash",
+    desc: "A relic. Once a room, for free: move again, up to your speed. It costs no attack and no bonus action.",
+  },
 ];
 
 export const ABILITIES: Record<string, AbilityDef> = Object.fromEntries(A.map((a) => [a.id, a]));
@@ -654,11 +663,11 @@ export const PARTY_MAX = 4;
 export const heroColor = (id: string) => TEMPLATES[id]?.color ?? "#e8dcc0";
 
 /** What a unit can do in the shape it is in right now: its ability bar, attacks a turn, speed and defense. */
-export function kitOf(u: { templ: string; form?: string }) {
+export function kitOf(u: { templ: string; form?: string; granted?: string[] }) {
   const t = TEMPLATES[u.templ];
   const f = u.form ? t?.forms?.[u.form] : undefined;
   return {
-    abilities: f?.abilities ?? t?.abilities ?? [],
+    abilities: [...(f?.abilities ?? t?.abilities ?? []), ...(u.granted ?? [])], // (granted: what a relic adds, in every shape)
     actions: f?.actions ?? t?.actions ?? 1,
     speed: f?.speed ?? t?.speed ?? 0,
     def: f?.def ?? t?.def ?? 0,

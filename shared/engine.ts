@@ -4,11 +4,12 @@ import type {
 } from "./types";
 import { GEM_TYPES } from "./types";
 import {
-  ABILITIES, ADAPTATIONS, BOSSES, GEM_INFO, PARTY_MAX, ROSTER, SPAWNABLE, TEMPLATES, TERRAIN_COSTS, TRAP_COSTS,
+  ABILITIES, ADAPTATIONS, BOSSES, GEM_INFO, MAIN_HEROES, PARTY_MAX, ROSTER, SPAWNABLE, TEMPLATES, TERRAIN_COSTS, TRAP_COSTS,
   TREASURE, TREASURE_COSTS, ZONES, allAbilities, kitOf, treasureGold,
 } from "./data";
 import { d20, pick, rand, randInt, rollDice } from "./rng";
 import { generateRoom } from "./mapgen";
+import { GROWTH_RULES, gearOf, growthOn, hoardRelic, owePicks } from "./growth";
 import { DIR_NAMES, GLITCH_ACT, GLITCH_HIDE, PROGRAM_SLOTS, dirToward, laneTiles, programOrigin, programShape, type Grid } from "./program";
 
 // ================================================================ helpers
@@ -224,7 +225,7 @@ export function effDef(g: Game, u: Unit): number {
 
 /** Within 2 tiles of a living hero who carries a protective aura (the "aura" tag: Zaxon). */
 export function auraProtected(g: Game, u: Unit) {
-  return isHero(u) && g.units.some((x) => isHero(x) && hasTag(x, "aura") && alive(x) && dist(x.pos, u.pos) <= 2);
+  return isHero(u) && g.units.some((x) => isHero(x) && hasTag(x, "aura") && alive(x) && dist(x.pos, u.pos) <= 2 + (x.mods?.aura ?? 0));
 }
 
 // ================================================================ shapes and mounts
@@ -233,9 +234,35 @@ function applyKit(u: Unit) {
   const k = kitOf(u);
   const mount = u.mounted ? allAbilities(u.templ).map((id) => ABILITIES[id]).find((a) => a?.kind === "mount") : undefined;
   u.tags = [...k.tags, ...(mount ? ["flying"] : [])];
-  u.speed = k.speed + (mount?.param?.speed ?? 0);
-  u.def = k.def;
+  for (const t of u.gearTags ?? []) if (!u.tags.includes(t)) u.tags.push(t); // what a relic lends stays through every shape
+  u.speed = k.speed + (mount?.param?.speed ?? 0) + (u.mods?.speed ?? 0) + (u.form === "tree" ? u.mods?.treeSpeed ?? 0 : 0);
+  u.def = k.def + (u.mods?.def ?? 0);
 }
+
+/**
+ * Put what a hero has gained on this map (boons taken, relics carried) on their unit. Heroes are made afresh for
+ * every room, so this runs each time. Only ever in a map encounter on a map with growth switched on.
+ */
+function applyGear(g: Game, u: Unit) {
+  const gear = mapHex(g) ? gearOf(g.campaign.map, u.templ) : null;
+  if (!gear) return;
+  u.mods = { ...gear.mods };
+  u.gearTags = [...gear.tags];
+  u.granted = [...gear.grant];
+  u.maxHp += gear.mods.hp ?? 0;
+  u.hp = u.maxHp;
+  u.save += gear.mods.save ?? 0;
+  for (const [k, v] of Object.entries(gear.uses)) u.uses[k] = (u.uses[k] ?? 0) + v;
+  for (const id of gear.grant) {
+    const a = ABILITIES[id];
+    if (a?.uses) u.uses[a.param?.group ?? a.id] = a.uses;
+  }
+  for (const [k, v] of Object.entries(gear.resist)) u.resist[k] = Math.min(u.resist[k] ?? 1, v);
+  applyKit(u);
+}
+
+/** "4d10" with one more die is "5d10". */
+const moreDice = (dice: string, n = 0) => (n ? dice.replace(/^(\d+)d/, (_m, c) => `${Number(c) + n}d`) : dice);
 
 /** After a change of shape or a dismount a unit may be somewhere it can no longer be (over a pit, up a tall wall): set it down nearby. */
 function settle(g: Game, u: Unit) {
@@ -585,6 +612,16 @@ function kill(g: Game, src: Unit | null, u: Unit) {
       for (const e of enemies(g)) {
         if (dist(e.pos, u.pos) <= 2 && !e.isObject) shoveAway(g, u, e, 3, false);
       }
+      return;
+    }
+    // A relic that will not let its wearer lie (the lich's shard): once between camps.
+    if (u.mods?.rise && g.delve && !(g.delve.spent ?? []).includes("rise")) {
+      g.delve.spent = [...(g.delve.spent ?? []), "rise"];
+      u.hp = Math.max(1, Math.ceil(u.maxHp * GROWTH_RULES.riseHp));
+      u.down = false;
+      log(g, `The shard ${u.name} carries flares cold. ${u.name} gets back up!`);
+      emit({ t: "revive", id: u.id, pos: u.pos });
+      emit({ t: "text", pos: u.pos, msg: "The shard flares!", color: "#b8a0ff" });
       return;
     }
     u.hp = 0;
@@ -1001,7 +1038,7 @@ function packBite(g: Game, pk: Fx, among: Unit[]) {
     if (e.side !== "enemy" || !alive(e) || e.isObject || e.burrowed || e.ambush || bit.includes(e.id) || dist(e.pos, pk.pos) > p.reach) continue;
     bit.push(e.id);
     if (!any) { emit({ t: "sfx", name: "maul", pos: pk.pos }); any = true; }
-    const roll = rollDice(g, p.dmg);
+    const roll = rollDice(g, moreDice(p.dmg, owner?.mods?.packDice));
     damage(g, owner, e, saveRoll(g, e, p.dc) ? Math.floor(roll / 2) : roll, p.type, { via: "The spirit pack" });
   }
 }
@@ -1073,7 +1110,7 @@ function attackAbility(g: Game, u: Unit, def: AbilityDef, target: Unit): string 
       emit({ t: "cast", id: u.id, ability: def.id, from: { ...origin }, to: { ...target.pos }, books: 0, ranged: !!p.ranged, melee: !!p.melee, type: p.type });
     }
     const nat = d20(g);
-    const critMin = p.critMin ?? 20;
+    const critMin = (p.critMin ?? 20) - (p.critMult ? u.mods?.rifleCrit ?? 0 : 0); // (a boon sharpens the rifle, whose crits are the triple-dice ones)
     const crit = nat >= critMin;
     // Guiding Bolt leaves its target glowing: the next attack against it is far easier, hit or miss.
     const guided = !!target.status.guided;
@@ -1183,9 +1220,10 @@ const healMult = (u: Unit) => kitOf(u).form?.healMult ?? 1;
 function addHot(g: Game, src: Unit, tgt: Unit, def: AbilityDef) {
   const h = def.param.hot as { amt: number; turns: number };
   const amt = Math.round(h.amt * healMult(src));
-  tgt.hots = (tgt.hots ?? []).filter((x) => x.id !== def.id).concat({ id: def.id, amt, turns: h.turns, by: src.id });
+  const turns = h.turns + (def.id === "rejuvenation" ? src.mods?.rejuvTurns ?? 0 : 0);
+  tgt.hots = (tgt.hots ?? []).filter((x) => x.id !== def.id).concat({ id: def.id, amt, turns, by: src.id });
   emit({ t: "text", pos: tgt.pos, msg: `${def.name}: +${amt} a round`, color: "#9be04a" });
-  log(g, `${def.name} is on ${tgt.name}: ${amt} at the end of each round, for ${h.turns} rounds.`);
+  log(g, `${def.name} is on ${tgt.name}: ${amt} at the end of each round, for ${turns} rounds.`);
 }
 
 /** The round ends: every heal over time mends its hero (only the standing, and only if they are hurt), and runs down. */
@@ -1603,6 +1641,7 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
       for (const v of victims) {
         if (u.side === "enemy" && v.side === "enemy") continue;
         if (v.templ === "echo") continue;
+        if (def.id === "fireball" && u.mods?.carefulFire && v.side === u.side) continue; // a boon: her fire knows her friends
         const saved = saveRoll(g, v, p.dc);
         damage(g, u, v, saved ? Math.floor(roll / 2) : roll, p.type);
         if (p.fright && !saved && alive(v) && !auraProtected(g, v)) v.status.frightened = 2;
@@ -1875,8 +1914,9 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
       const tl = tileAt(g, a.target);
       if (!tl || tl.t === "wall" || tl.t === "climb" || tl.t === "pit") return "The earth spirit needs solid floor to rise from.";
       const r = g.room!;
-      const old = elementalOf(g, u);
-      if (old) { letGo(g, old); r.fx = r.fx.filter((f) => f !== old); }
+      // one spirit at a time: a new one sends the old one back (a boon lets a second stand, and then the oldest goes)
+      const mine = r.fx.filter((f) => f.kind === "elemental" && f.by === u.id);
+      if (mine.length > (u.mods?.elementals ?? 0)) { letGo(g, mine[0]); r.fx = r.fx.filter((f) => f !== mine[0]); }
       const el: Fx = { id: newId(g, "fx"), kind: "elemental", pos: { ...a.target }, turns: 999, by: u.id, bit: [] };
       r.fx.push(el);
       u.hidden = false;
@@ -1960,7 +2000,7 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
       break;
     }
     case "haste": {
-      u.status.haste = 3;
+      u.status.haste = 3 + (u.mods?.hasteTurns ?? 0);
       u.actions += 1;
       u.moveLeft += 4;
       emit({ t: "text", pos: u.pos, msg: "Hasted", color: "#ffe066" });
@@ -1998,6 +2038,7 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
       let echo = echoOf(g, u);
       if (!echo) {
         echo = createUnit(g, "echo", a.target);
+        if (u.mods?.echoHp) echo.hp = echo.maxHp = echo.maxHp + u.mods.echoHp;
         echo.owner = u.id;
         g.units.push(echo);
       } else {
@@ -2039,7 +2080,7 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
       if (tgtUnit.burrowed) return "Target is underground.";
       emit({ t: "cast", id: u.id, ability: def.id, from: { ...u.pos }, to: { ...tgtUnit.pos }, melee: true });
       emit({ t: "shake", amount: 4 });
-      shoveAway(g, u, tgtUnit, 4, true);
+      shoveAway(g, u, tgtUnit, 4 + (u.mods?.shove ?? 0), true);
       break;
     }
     case "summon": {
@@ -2277,8 +2318,24 @@ function finishMapEncounter(g: Game, hex: MapHex) {
     m.heroes[hu.id] = { hp };
   }
   m.resurrectUsed = d.resurrectUsed;
+  if (growthOn(m)) m.spent = [...(d.spent ?? [])];
   if (won) {
     hex.cleared = true;
+    if (growthOn(m) && (hex.kind === "delve" || hex.kind === "heart")) {
+      // the boss's hoard holds a relic, and a claimed node is something to learn from
+      const boss = TEMPLATES[bossRoomBoss(g)];
+      const rel = hoardRelic(m, boss?.templ ?? "", (m.relics ?? []).length);
+      m.relics = [...(m.relics ?? []), { id: rel.id, from: boss?.name ?? "a guardian" }];
+      const line = `In the ${boss?.name ?? "guardian"}'s hoard lies a relic: ${rel.name}. ${rel.text}`;
+      g.ledger.lines.push(line);
+      log(g, line);
+      if (hex.kind === "delve") {
+        owePicks(m, m.party ?? MAIN_HEROES);
+        const boon = "What the party learned taking the node has changed them: each hero chooses a boon.";
+        g.ledger.lines.push(boon);
+        log(g, boon);
+      }
+    }
     if (hex.kind === "delve") {
       m.nodes++;
       log(g, `A primordium node is claimed (${m.nodes} of ${m.nodesNeeded} needed to unseal the Heart).`);
@@ -2404,6 +2461,7 @@ export function startDelve(g: Game, rooms: number, heroIds: string[], seed?: num
   const map = enc ? g.campaign.map : null;
   g.delve = { rooms, index: 0, kinds, seed: seed ?? Math.floor(rand(g) * 1e9), resurrectUsed: !!map?.resurrectUsed, pending: [] };
   if (enc) { g.delve.hex = enc.hex; g.delve.bonus = enc.bonus ?? 0; g.delve.boss = enc.boss; }
+  if (enc && growthOn(map) && map.spent?.length) g.delve.spent = [...map.spent];
   g.heroOrder = ROSTER.filter((h) => heroIds.includes(h)).slice(0, PARTY_MAX); // main characters first, four at most
   g.units = [];
   g.round = 0;
@@ -2457,6 +2515,7 @@ function buildRoom(g: Game, fresh: boolean) {
   const prior = new Map<string, Unit>();
   for (const id of g.heroOrder) {
     const hu = createUnit(g, id, room.start[g.heroOrder.indexOf(id) % room.start.length]);
+    applyGear(g, hu); // (before health and spent uses are carried over below, so a higher maximum is not clipped)
     g.units.push(hu);
   }
   // restore carried hp between rooms

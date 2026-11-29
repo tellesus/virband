@@ -7,6 +7,7 @@ import { GEM_TYPES } from "./types";
 import { MAIN_HEROES, MERCENARIES, PARTY_MAX, ROSTER, TEMPLATES, TREASURE, treasureGold } from "./data";
 import { MAP_RULES, log, returnToLobby, startDelve } from "./engine";
 import type { Result } from "./engine";
+import { GROWTH_RULES, boonOffer, dealCacheRelics, growthOn, mapMaxHp, relicById, stripCacheRelics } from "./growth";
 
 // ---------------------------------------------------------------- the plan (tune here)
 /** How big a map is and what it holds. Sized for two or three game nights: about 12 rooms on the shortest road to
@@ -206,7 +207,9 @@ export function generateMap(seed: number, cards: LoreCard[] = []): Overworld {
 export const mapParty = (m: Overworld): string[] => m.party ?? (m.started ? MAIN_HEROES : ROSTER);
 /** The fixed party of a map that has begun, or null while the table is still choosing. */
 export const lockedParty = (m: Overworld | null | undefined): string[] | null => (m && m.started ? mapParty(m) : null);
-export const mapHp = (m: Overworld, hero: string) => Math.min(TEMPLATES[hero].hp, Math.max(1, Math.round(m.heroes[hero]?.hp ?? TEMPLATES[hero].hp)));
+export const mapHp = (m: Overworld, hero: string) => Math.min(mapMaxHp(m, hero), Math.max(1, Math.round(m.heroes[hero]?.hp ?? mapMaxHp(m, hero))));
+/** Extra DM budget in every room from the boons handed out so far: the hive answers a party that grows. */
+export const growthBudget = (m: Overworld) => (growthOn(m) ? (m.boonRounds ?? 0) * GROWTH_RULES.boonBudget : 0);
 const isCombat = (h: MapHex) => h.kind === "fight" || h.kind === "delve" || h.kind === "heart";
 export const heartSealed = (m: Overworld) => m.nodes < m.nodesNeeded;
 
@@ -232,7 +235,7 @@ export const mapMoves = (m: Overworld) => neighboursOf(m, m.at).filter((id) => !
 /** The rooms an encounter on this hex is made of, and the extra budget the DM gets in each. */
 export function encounterFor(m: Overworld, h: MapHex): { kinds: RoomKind[]; bonus: number; boss?: string } | null {
   const R = MAP_PLAN.rooms;
-  const bonus = (MAP_RULES.ringBudget[h.ring] ?? 0) + m.clock * MAP_RULES.clockBudget;
+  const bonus = (MAP_RULES.ringBudget[h.ring] ?? 0) + m.clock * MAP_RULES.clockBudget + growthBudget(m);
   if (h.kind === "fight") return { kinds: h.ring <= 1 ? R.fightInner : h.seed % 10 < 7 ? R.fightRim : R.fightRimAlt, bonus };
   if (h.kind === "delve") return { kinds: h.ring <= 1 ? R.delveInner : R.delveRim, bonus };
   if (h.kind === "heart") return { kinds: R.heart, bonus, boss: MAP_PLAN.heartBoss };
@@ -250,11 +253,12 @@ function theMap(g: Game): Overworld | null {
 }
 
 /** Chart a new map and open it for the DM to arrange. */
-export function newMap(g: Game, seed: number, cards: LoreCard[]): MapResult {
+export function newMap(g: Game, seed: number, cards: LoreCard[], growth = false): MapResult {
   EV = [];
   if (g.phase !== "lobby" && g.phase !== "map") return fail("Finish the delve first.");
   if (g.campaign.map?.started && !g.campaign.map.won && g.phase !== "map") return fail("A map is already under way.");
   g.campaign.map = generateMap(seed, cards);
+  if (growth) { g.campaign.map.growth = true; dealCacheRelics(g.campaign.map); }
   g.phase = "map";
   g.room = null; g.delve = null; g.units = [];
   log(g, "A new map of the hive is charted.");
@@ -280,6 +284,17 @@ export function mapSwap(g: Game, a: number, b: number): MapResult {
   return done();
 }
 
+/** Before the expedition starts the DM may switch boons and relics on or off for this map. */
+export function mapSetGrowth(g: Game, on: boolean): MapResult {
+  EV = [];
+  const m = theMap(g);
+  if (!m) return fail("No map is open.");
+  if (m.started) return fail("The expedition has begun. That was settled when it started.");
+  if (on) { m.growth = true; dealCacheRelics(m); }
+  else { delete m.growth; stripCacheRelics(m); }
+  return done();
+}
+
 /** Before the expedition starts the DM may also change what a hex is. */
 export function mapSetKind(g: Game, hex: number, kind: HexKind, cards: LoreCard[]): MapResult {
   EV = [];
@@ -293,6 +308,7 @@ export function mapSetKind(g: Game, hex: number, kind: HexKind, cards: LoreCard[
   const rnd = mulberry(h.seed + m.hexes.filter((x) => x.kind === kind).length);
   const used = new Set(m.hexes.map((x) => x.lore?.id).filter(Boolean));
   fillHex(h, rnd, cards.find((c) => !used.has(c.id)) ?? cards[0]);
+  if (growthOn(m)) dealCacheRelics(m); // (a cache that held a relic may just have become something else)
   return done();
 }
 
@@ -324,6 +340,10 @@ export function mapBegin(g: Game, seated: string[]): MapResult {
   log(g, `The expedition into the hive begins: ${names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1] : names[0]}.`);
   const hired = party.filter((id) => MERCENARIES.includes(id)).map((id) => TEMPLATES[id].name);
   if (hired.length) log(g, `${hired.join(" and ")} ${hired.length > 1 ? "have" : "has"} signed on for a share of the gold.`);
+  if (growthOn(m)) {
+    dealCacheRelics(m);
+    log(g, "Boons and relics are in play: a claimed primordium node teaches every hero something, and the hive's hoards hold things worth carrying.");
+  }
   EV.push({ t: "map", what: "begin" });
   return done();
 }
@@ -358,6 +378,13 @@ export function mapMove(g: Game, to: number): MapResult {
     if (l.gem) bits.push(`a ${l.gem}`);
     log(g, `The party finds a cache: ${bits.join(", ")}.`);
     EV.push({ t: "map", what: "loot", hex: to, gold: l.gold, reagents: l.reagents, gem: l.gem });
+    const rel = growthOn(m) && l.relic ? relicById(l.relic) : undefined;
+    if (rel) {
+      m.relics = [...(m.relics ?? []), { id: rel.id, from: "a cache" }];
+      delete l.relic;
+      log(g, `Among it lies a relic: ${rel.name}. ${rel.text}`);
+      EV.push({ t: "map", what: "relic", hex: to, name: rel.name });
+    }
   } else if (dest.kind === "lore") {
     m.lore = to;
     log(g, `The party comes upon ${dest.lore?.title ?? "a strange place"}.`);
@@ -418,10 +445,11 @@ export function mapCamp(g: Game): MapResult {
   const m = theMap(g);
   if (!m) return fail("No map is open.");
   if (!m.started || m.won || m.lore !== null) return fail("Not now.");
-  const hurt = mapParty(m).some((id) => mapHp(m, id) < TEMPLATES[id].hp);
-  if (!hurt && !m.resurrectUsed) return fail("Nobody needs the rest.");
+  const hurt = mapParty(m).some((id) => mapHp(m, id) < mapMaxHp(m, id));
+  if (!hurt && !m.resurrectUsed && !m.spent?.length) return fail("Nobody needs the rest.");
   m.heroes = {};
   m.resurrectUsed = false;
+  if (m.spent) m.spent = [];
   m.clock++;
   log(g, "The party makes camp and wakes whole. Outside, a generation of Vir has been born, grown and armed.");
   EV.push({ t: "map", what: "camp" });
@@ -435,12 +463,54 @@ export function mapTonic(g: Game, hero: string): MapResult {
   if (!m) return fail("No map is open.");
   if (!mapParty(m).includes(hero)) return fail("That hero is not with the party.");
   if (g.campaign.inventory.reagents <= 0) return fail("No reagents.");
-  const max = TEMPLATES[hero].hp;
+  const max = mapMaxHp(m, hero);
   if (mapHp(m, hero) >= max) return fail(`${TEMPLATES[hero].name} is not hurt.`);
   g.campaign.inventory.reagents--;
   m.heroes[hero] = { hp: Math.min(max, mapHp(m, hero) + MAP_PLAN.tonicHeal) };
   log(g, `${TEMPLATES[hero].name} drinks a tonic.`);
   EV.push({ t: "map", what: "tonic", hero });
+  return done();
+}
+
+/** A hero takes one of the boons they are being offered. */
+export function mapBoon(g: Game, hero: string, boon: string): MapResult {
+  EV = [];
+  const m = theMap(g);
+  if (!m || !growthOn(m)) return fail("No boons on this map.");
+  if (!mapParty(m).includes(hero)) return fail("That hero is not with the party.");
+  if (!(m.owed?.[hero] ?? 0)) return fail(`${TEMPLATES[hero].name} has no boon to choose right now.`);
+  const b = boonOffer(m, hero).find((x) => x.id === boon);
+  if (!b) return fail("That boon is not on offer.");
+  const before = mapMaxHp(m, hero), hp = mapHp(m, hero);
+  m.boons = { ...(m.boons ?? {}), [hero]: [...(m.boons?.[hero] ?? []), b.id] };
+  m.owed![hero]--;
+  if (!boonOffer(m, hero).length) m.owed![hero] = 0; // nothing left to learn
+  const grew = mapMaxHp(m, hero) - before;
+  if (grew > 0) m.heroes[hero] = { hp: hp + grew }; // more health is felt at once, hurt or not
+  log(g, `${TEMPLATES[hero].name} takes a boon: ${b.name}. ${b.text}`);
+  EV.push({ t: "map", what: "boon", hero, name: b.name });
+  return done();
+}
+
+/** Hand a found relic to a hero, or (with no hero) put it back in the pack. Three to a hero. */
+export function mapRelic(g: Game, index: number, hero: string | null): MapResult {
+  EV = [];
+  const m = theMap(g);
+  if (!m || !growthOn(m)) return fail("No relics on this map.");
+  if (!m.started) return fail("The expedition has not begun.");
+  const r = m.relics?.[index], def = r ? relicById(r.id) : undefined;
+  if (!r || !def) return fail("No such relic.");
+  if ((r.holder ?? null) === hero) return fail("That is where it already is.");
+  if (hero !== null) {
+    if (!mapParty(m).includes(hero)) return fail("That hero is not with the party.");
+    const carried = m.relics!.filter((x) => x.holder === hero).length;
+    if (carried >= GROWTH_RULES.relicCap) return fail(`${TEMPLATES[hero].name} already carries ${GROWTH_RULES.relicCap} relics. Put one back in the pack first.`);
+  }
+  const was = r.holder;
+  if (hero) r.holder = hero; else delete r.holder;
+  // (no relic changes maximum health today; if one ever does, mapHp clamps to the new maximum by itself)
+  log(g, hero ? `${TEMPLATES[hero].name} takes the ${def.name}${was ? ` from ${TEMPLATES[was].name}` : ""}.` : `The ${def.name} goes back in the pack.`);
+  EV.push({ t: "map", what: "relicGive", hero, name: def.name });
   return done();
 }
 
@@ -470,7 +540,7 @@ export function mapLoreOutcome(g: Game, what: string): MapResult {
       EV.push({ t: "map", what: "loot", hex: h.id, gold: 0, reagents: 2 });
       break;
     case "mend":
-      for (const id of mapParty(m)) m.heroes[id] = { hp: Math.min(TEMPLATES[id].hp, mapHp(m, id) + Math.ceil(TEMPLATES[id].hp * 0.5)) };
+      for (const id of mapParty(m)) m.heroes[id] = { hp: Math.min(mapMaxHp(m, id), mapHp(m, id) + Math.ceil(mapMaxHp(m, id) * 0.5)) };
       log(g, "The party leaves this place stronger than it came.");
       EV.push({ t: "map", what: "mend" });
       break;

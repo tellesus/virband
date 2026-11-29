@@ -8,8 +8,9 @@ import {
 } from "../shared/engine";
 import {
   MAP_PLAN, PATH_INFO, generateMap, mapBegin, mapCamp, mapClearPath, mapClose, mapEnter, mapHp, mapLoreOutcome, mapMove, mapMoves,
-  mapOpen, mapSetKind, mapSetLore, mapSwap, mapTonic, neighboursOf, newMap, pathBetween, reachableHexes, lockedParty, mapParty,
+  mapOpen, mapSetKind, mapSetLore, mapSwap, mapTonic, neighboursOf, newMap, pathBetween, reachableHexes, lockedParty, mapParty, mapBoon, mapRelic,
 } from "../shared/overworld";
+import { GROWTH_RULES, boonOffer, mapMaxHp } from "../shared/growth";
 import { DEFAULT_LORE } from "../shared/lore";
 import { autoActAll } from "../shared/ai";
 import { MAIN_HEROES, MERCENARIES, PARTY_MAX, ROSTER, SPAWNABLE, TEMPLATES } from "../shared/data";
@@ -108,10 +109,10 @@ function playEncounter(g: Game): number {
   }
   return rooms;
 }
-function freshMap(seed: number): { g: Game; m: Overworld } {
+function freshMap(seed: number, growth = false): { g: Game; m: Overworld } {
   const g = newGame();
   g.rngState = seed;
-  const r = newMap(g, seed, DEFAULT_LORE);
+  const r = newMap(g, seed, DEFAULT_LORE, growth);
   if (!r.ok) throw new Error(r.error);
   return { g, m: g.campaign.map! };
 }
@@ -440,18 +441,27 @@ function route(m: Overworld, to: number): number[] {
 {
   const runs = parseInt(process.argv[2] ?? "6", 10);
   type Tally = { won: boolean; rooms: number; fights: number; camps: number; clock: number; steps: number; defeats: number };
-  const play = (seed: number, thorough: boolean, PARTY: string[] = MAIN_HEROES): Tally => {
-    const { g, m } = freshMap(seed);
+  const play = (seed: number, thorough: boolean, PARTY: string[] = MAIN_HEROES, growth = false): Tally => {
+    const { g, m } = freshMap(seed, growth);
     mapBegin(g, PARTY);
     const t: Tally = { won: false, rooms: 0, fights: 0, camps: 0, clock: 0, steps: 0, defeats: 0 };
     let guard = 0;
     while (!m.won && guard++ < 400) {
+      if (growth) {
+        // a bot party takes the first boon it is offered, and hands each new relic to whoever carries fewest
+        for (const id of PARTY) while ((m.owed?.[id] ?? 0) > 0) if (!mapBoon(g, id, boonOffer(m, id)[0]?.id).ok) throw new Error("a bot could not take a boon");
+        (m.relics ?? []).forEach((r, i) => {
+          const load = (id: string) => m.relics!.filter((x) => x.holder === id).length;
+          const to = [...PARTY].sort((a, b) => load(a) - load(b))[0];
+          if (!r.holder && load(to) < GROWTH_RULES.relicCap && !mapRelic(g, i, to).ok) throw new Error("a bot could not take a relic");
+        });
+      }
       if (m.lore !== null) { mapLoreOutcome(g, "done"); continue; }
       const here = m.hexes[m.at];
       const combat = ["fight", "delve", "heart"].includes(here.kind) && !here.cleared;
       if (combat) {
         // rest first if the party is ragged
-        if (PARTY.some((id) => mapHp(m, id) < TEMPLATES[id].hp * 0.6) && mapCamp(g).ok) t.camps++;
+        if (PARTY.some((id) => mapHp(m, id) < mapMaxHp(m, id) * 0.6) && mapCamp(g).ok) t.camps++;
         const r = mapEnter(g, PARTY);
         if (!r.ok) throw new Error("could not enter: " + r.error);
         t.fights++;
@@ -493,6 +503,7 @@ function route(m: Overworld, to: number): number[] {
       if (r.fight) continue;
     }
     t.won = m.won; t.clock = m.clock;
+    if (growth && m.won && thorough && !(PARTY.every((id) => (m.boons?.[id] ?? []).length === 3) && (m.relics ?? []).length >= 4)) throw new Error("a thorough party with growth on should end with three boons each and four relics or more");
     const pv = JSON.stringify(makeView(g, "player", "knife"));
     if (pv.includes('"budget"')) throw new Error("budget leaked on the map");
     return t;
@@ -504,6 +515,15 @@ function route(m: Overworld, to: number): number[] {
     const avg = (f: (t: Tally) => number) => (all.reduce((a, t) => a + f(t), 0) / all.length).toFixed(1);
     console.log(`${thorough ? "clear everything" : "straight for the Heart"}: won ${all.filter((t) => t.won).length}/${all.length}, rooms ${avg((t) => t.rooms)} (min ${Math.min(...all.map((t) => t.rooms))}, max ${Math.max(...all.map((t) => t.rooms))}), encounters ${avg((t) => t.fights)}, lost ${avg((t) => t.defeats)}, camps ${avg((t) => t.camps)}, generations ${avg((t) => t.clock)}, steps ${avg((t) => t.steps)}`);
     check(`${thorough ? "thorough" : "direct"} expeditions all finish`, all.every((t) => t.won || t.defeats > 12));
+  }
+  // The same roads with boons and relics switched on (2026-11-29). The bots take what they are offered; the hive gets
+  // +2 budget a room for each round of boons. Printed beside the plain runs above to show which way it tips.
+  for (const thorough of [false, true]) {
+    const all: Tally[] = [];
+    for (let n = 0; n < runs; n++) all.push(play(5000 + n * 17, thorough, MAIN_HEROES, true));
+    const avg = (f: (t: Tally) => number) => (all.reduce((a, t) => a + f(t), 0) / all.length).toFixed(1);
+    console.log(`with boons and relics, ${thorough ? "clear everything" : "straight for the Heart"}: won ${all.filter((t) => t.won).length}/${all.length}, rooms ${avg((t) => t.rooms)}, lost fights ${avg((t) => t.defeats)}, camps ${avg((t) => t.camps)}, generations ${avg((t) => t.clock)}`);
+    check(`${thorough ? "thorough" : "direct"} expeditions with boons and relics all finish`, all.every((t) => t.won || t.defeats > 12));
   }
   // The same road with a mercenary in the party, in place of each main character in turn. This is here to show that
   // nothing sticks or breaks with Muddle along (his plants, his shapes, his mount); it is not a balance claim.

@@ -1,7 +1,16 @@
 import type { Campaign, Game, Item, Pos, Trap, Fx, Phase, Unit, HeroStats, HexKind, MapHex, MapPath, Overworld, Instr } from "./types";
 import { ABILITIES, ADAPTATIONS, TEMPLATES } from "./data";
 import { alive, isHero, visibleSet, conduits, surgeIn, DEVICE, lichOf } from "./engine";
-import { encounterFor, lockedParty, mapHp, mapMoves, mapParty } from "./overworld";
+import { encounterFor, growthBudget, lockedParty, mapHp, mapMoves, mapParty } from "./overworld";
+import { GROWTH_RULES, boonOffer, boonsOf, growthOn, mapMaxHp, relicById, relicsOf } from "./growth";
+import type { BoonDef, RelicDef } from "./growth";
+
+/** A boon or relic as a client shows it. `abilities` are the buttons it changes. */
+export interface ViewGain { kind: "boon" | "relic"; id: string; name: string; text: string; abilities?: string[]; uses?: Record<string, number>; rarity?: string; tabletop?: string }
+const gainOf = (kind: "boon" | "relic", d: BoonDef | RelicDef): ViewGain => ({
+  kind, id: d.id, name: d.name, text: d.text, abilities: [...(d.abilities ?? []), ...(d.grant ?? [])], ...(d.uses ? { uses: { ...d.uses } } : {}),
+  ...(kind === "relic" ? { rarity: (d as RelicDef).rarity, tabletop: (d as RelicDef).tabletop } : {}),
+});
 
 // The server never sends a player the true state. It sends a view filtered by what that player could see.
 
@@ -47,6 +56,9 @@ export interface ViewUnit {
   warded?: boolean;
   /** The Clockwork Warden, for the DM only: what is queued, unmasked. Everyone gets `View.programs`. */
   program?: ViewInstr[];
+  /** A hero on a map with boons and relics: abilities a relic adds to their bar, and everything they have gained. */
+  granted?: string[];
+  gear?: ViewGain[];
 }
 
 /** One queued instruction of the Clockwork Warden as a client may know it. An unreadable one is `{ hidden: true }` and nothing else. */
@@ -136,6 +148,21 @@ export interface ViewMap {
   lore: number | null;
   won: boolean;
   moves: number[]; // hexes the party can walk to right now
+  /**
+   * Boons and relics, on a map charted with them (missing otherwise). `offers` holds the three boons each hero who
+   * is owed a pick is choosing between; `relics` is every relic found, by its place in the list, and who carries it.
+   */
+  growth?: {
+    on: true;
+    boons: Record<string, ViewGain[]>;
+    owed: Record<string, number>;
+    offers: Record<string, ViewGain[]>;
+    relics: (ViewGain & { index: number; holder?: string; from: string })[];
+    cap: number; // relics one hero can carry
+    rounds: number; // times boons have been handed out
+    budget?: number; // DM only: extra budget in every room that the boons have earned the hive
+    spent: string[]; // once-between-camps relic powers used
+  };
 }
 
 function makeMapView(m: Overworld, isDm: boolean): ViewMap {
@@ -156,9 +183,34 @@ function makeMapView(m: Overworld, isDm: boolean): ViewMap {
     paths: m.paths.filter((p) => isDm || m.hexes[p.a].revealed || m.hexes[p.b].revealed).map((p) => ({ ...p })),
     at: m.at, prev: m.prev, started: m.started, nodes: m.nodes, nodesNeeded: m.nodesNeeded, clock: m.clock,
     party: lockedParty(m),
-    heroes: Object.fromEntries(mapParty(m).map((id) => [id, { hp: mapHp(m, id), maxHp: TEMPLATES[id].hp }])),
+    heroes: Object.fromEntries(mapParty(m).map((id) => [id, { hp: mapHp(m, id), maxHp: mapMaxHp(m, id) }])),
     resurrectUsed: m.resurrectUsed, lore: m.lore, won: m.won,
     moves: mapMoves(m),
+    ...(growthOn(m) ? { growth: growthView(m, isDm) } : {}),
+  };
+}
+
+function growthView(m: Overworld, isDm: boolean): NonNullable<ViewMap["growth"]> {
+  const party = mapParty(m);
+  const owed: Record<string, number> = {}, offers: Record<string, ViewGain[]> = {};
+  for (const id of party) {
+    const n = m.started ? m.owed?.[id] ?? 0 : 0;
+    if (!n) continue;
+    owed[id] = n;
+    offers[id] = boonOffer(m, id).map((b) => gainOf("boon", b));
+  }
+  return {
+    on: true,
+    boons: Object.fromEntries(party.map((id) => [id, boonsOf(m, id).map((b) => gainOf("boon", b))])),
+    owed, offers,
+    relics: (m.relics ?? []).flatMap((r, index) => {
+      const d = relicById(r.id);
+      return d ? [{ ...gainOf("relic", d), index, holder: r.holder, from: r.from }] : [];
+    }),
+    cap: GROWTH_RULES.relicCap,
+    rounds: m.boonRounds ?? 0,
+    ...(isDm ? { budget: growthBudget(m) } : {}),
+    spent: [...(m.spent ?? [])],
   };
 }
 
@@ -204,6 +256,12 @@ export function makeView(g: Game, role: "dm" | "player" | "spectator", heroId?: 
     }
     if (hero || isDm) vu.uses = { ...u.uses };
     if (u.hots?.length) vu.hots = u.hots.map((h) => ({ id: h.id, name: ABILITIES[h.id]?.name ?? h.id, amt: h.amt, turns: h.turns }));
+    if (hero && u.granted?.length) vu.granted = [...u.granted];
+    if (hero && u.mods && g.delve?.hex !== undefined) {
+      // (a unit only has `mods` in a map encounter with growth on: this is what put them there)
+      const gear = [...boonsOf(g.campaign.map, u.templ).map((b) => gainOf("boon", b)), ...relicsOf(g.campaign.map, u.templ).map((r) => gainOf("relic", r))];
+      if (gear.length) vu.gear = gear;
+    }
     if (u.tags.includes("phylactery")) {
       if (u.husk) vu.reformIn = Math.max(0, (u.reform ?? g.round) - g.round);
       else if (lichOf(g, u)) vu.warded = true;
