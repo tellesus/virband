@@ -30,6 +30,22 @@ outcropping) can be Vir; the party's patron and home is Sanspire.
 
 He also chose how far the first campaign chart ranges: Sanspire to Midhaven.
 
+### The party's sandship (his words, 2026-11-29)
+
+> Oh, the name of their sandship is the Felis Margarita, and it is a fast blockade runner prototype, with dual paddlewheels (one on each side) and a small crew of 4 in addition to the players.
+
+He sent four pictures with it. They reached the chat but not the disk, so they are not in this folder yet; described
+here so the look is not lost:
+
+1. **From straight above, on white:** a long brass-and-dark-wood hull, needle bow, a paddlewheel on each side a third
+   of the way back, a round domed housing amidships, twin boiler tanks behind it venting steam, a fantail stern.
+2. **Under way, side on:** the ship throwing up sand from its wheels on open dunes under a blue sky, a domed
+   wheelhouse with round portholes, railed upper deck, brass boiler and stack; a lighthouse on a rocky outcropping in
+   the distance.
+3. **Under way, from the bow quarter:** the same scene closer, filigree brass on the prow, hatches on the foredeck.
+4. **In dock:** the ship in a sand-floored berth under great timber arches, banners and lanterns, a desert town with
+   domes outside and a tower on a mesa beyond.
+
 ## What the map shows (read off the picture, not told)
 
 Where things lie, as drawn. Places with a name on the map and no note above are listed so they can be asked about; what
