@@ -50,6 +50,12 @@ here so the look is not lost:
 4. **In dock:** the ship in a sand-floored berth under great timber arches, banners and lanterns, a desert town with
    domes outside and a tower on a mesa beyond.
 
+### What the party fights on the Dune Sea (his answer of 2026-11-29)
+
+Asked whether the party should fight anything out on the Dune Sea, given the Vir never leave the hive:
+
+> They should fight other things out in the dune sea. Fire Hydras, sand pirates, that kind of thing
+
 ## What the map shows (read off the picture, not told)
 
 Where things lie, as drawn. Places with a name on the map and no note above are listed so they can be asked about; what
