@@ -34,6 +34,10 @@ He also chose how far the first campaign chart ranges: Sanspire to Midhaven.
 
 > Oh, the name of their sandship is the Felis Margarita, and it is a fast blockade runner prototype, with dual paddlewheels (one on each side) and a small crew of 4 in addition to the players.
 
+And a moment later:
+
+> most sandships still use sails so this is highly experimental gnome technology
+
 He sent four pictures with it. They reached the chat but not the disk, so they are not in this folder yet; described
 here so the look is not lost:
 
