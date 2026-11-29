@@ -1,0 +1,46 @@
+# The Firelands
+
+Setting notes from the DM, sent 2026-11-29, kept here word for word so the campaign layer can be built from them.
+The map he sent with them is `firelands-map.webp` in this folder (he called it "an old map": Seven Hydra Harbor is now Six
+Hydra Harbor). Nothing in this file is invented by the game's author: anything not written here is still his to tell.
+
+## The DM's notes
+
+### The Dune Sea
+
+Making up the majority of the Firelands, the Dune Sea is a region where the sand mysteriously has no coherence, meaning that anything that falls into the sand immediately sinks into it. The exception are several magically infused trees, like the ones near Sudden Springs. These trees are made into special panels, and those allow ships to be made into sandships and gain the ability to sail on the Dune Sea. The Dune Sea is peppered with rocky outcroppings, acting like islands and safe points to disembark, but these outcroppings are known to shift and change as the sands cover and uncover them. Some of these outcroppings are incredibly rich in minerals or gems, which keeps ships exploring the incredibly dangerous Dune Sea despite all the dangers.
+
+Some rivers do cut through the dune sea, but the mechanism that allows this is not understood and so far no scholars or wizards have been able to understand why or how it is possible.
+
+* Sudden Springs - An oasis town founded on the shores of a lake formed in a depression in the dune sea, making it difficult to spot until a ship is within less than a mile. The small forest of trees, bushes, and the cluster of wildlife that lives around and in the lake all seem unique to this area, in part because of their ability to not sink into the dune sea. The town itself is a cluster of rafts with structures on them that sits in the water, with almost all the wood used to make it harvested from the tall, thick bamboo-like plants that grow on the northern side of the springs. The water of the lake is fresh and clean, some of the purest water known, and seems to flow directly out of the bedrock and then get absorbed into the dune sea in all directions. Rumors abound that there is a permanent portal to the elemental plane of water somewhere under the town.
+* Seven Hydra harbor is now known as Six Hydra Harbor, and is an exceptional deep water harbor that forms the foundation of Maesport.
+* The Dreaming Deeps - A region off the coast of the firelands where the continental shelf sheers directly off into incredibly deep water. It is estimated that the depth of the water directly off the coast is a as deep as two miles straight down.
+* Midhaven - A small settlement on a tall stable island in the dune sea, located on the shore of Lake Desire, which is effectively just a large widening of the Widebloom river. Midhaven acts mostly as a port for sandships and the occasional riverboat, and is generally a rough town full of drunk sailors. It's biggest industry by far is prostitution, with gambling and entertainment being close behind, and food, beverage, and lodging being the remainder. Midhaven's council of Innkeepers rules the city and collects a small tax, almost all of which goes to trying to convince more women to come work the inns, taverns, dancing halls, and brothels. The church of Celenthia has a large presence here as well and provides free medical care to everyone on the island.
+* Sanspire - The home of the Thri-Kreen, dominated by a single towering central hive-spire but peppered with other hive structures, all constructed by combining an excreted resin with sand. Thri-Kreen produce several unique resources including royal jelly, a closely guarded substance that only trades a few dozen bottles a year. It is an extreme euphoric that induces feelings of connection and well being and can, in sufficient doses over time, reverse aging into early adulthood. The city has a small ring of trade-focused buildings on its edge which were constructed in the tapered, hive-like thri-kreen style but for the comfort of the other races.
+* Ka'Kano - An ancient desert town, constructed in the traditional onion domes and hanging gardens style of ancient Babylon, a sandship port and gateway to the mountains to the north.
+
+## What the map shows (read off the picture, not told)
+
+Where things lie, as drawn. Places with a name on the map and no note above are listed so they can be asked about; what
+they are is not known here.
+
+- **North:** a mountain range across the top. Below it, The Crimson Fist (a lone peak) with Ka'Kano at its foot, where
+  the Giantsknee River comes down from the mountains. The Giantsknee runs east and then south-east across the Dune Sea
+  to the coast. A line of mesas stands east of The Crimson Fist.
+- **West:** forest and mountains along the edge. Sanspire stands at the edge of the forest. The Widebloom River runs
+  from Sanspire east to Lake Desire and Midhaven.
+- **Middle and east:** The Dune Sea, with dune ridges all over it. Sudden Springs lies in the middle of it, south-east
+  of Midhaven. A river runs south from Lake Desire to the coast towns.
+- **South-east coast:** Misglow (a tower) where the rivers meet, then Maesport on Seven Hydra Harbor. The sea off the
+  east coast is The Dreaming Deeps.
+- **South-west:** Mesa Avernus, a region inside a dashed border. In or beside it: Vulture Clan, Fargate Forward Base,
+  the Cursewater River, Deathmarsh (a green marsh where the Cursewater meets the southern river), mesas, and The
+  Shattered Kingdom (ruins).
+
+**Named on the map, not yet described:** Misglow, Maesport (beyond its harbour), Mesa Avernus, Vulture Clan, Fargate
+Forward Base, Cursewater River, Deathmarsh, The Shattered Kingdom, The Crimson Fist, the Giantsknee River.
+
+## What the game already says
+
+Written before these notes, and to be checked against them: the game's README calls the hive "the Vir hive beneath
+Sanspire"; one boss is named the Maw of Sanspire; one room name is "Sanspire's Undercroft".
