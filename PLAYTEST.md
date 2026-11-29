@@ -140,6 +140,8 @@ Lobby, "Pirates alongside!". One fight on the deck of the Felis Margarita. (Put 
 - [ ] DM: reinforcements only at the three hatches. Enough ways to keep the pressure on?
 - [ ] The pirates use recordings you already have (blades, boots, gunshots). Anything that sounds wrong for people instead of Vir?
 - [ ] The five paintings and the title picture: do they fit your Firelands?
+- [ ] If Knife Handle falls and his gift raises him, it throws every enemy within 2 tiles 3 tiles back. Beside a rail that can
+      clear several pirates at once. A great moment, or too much?
 
 ## Hero checks (each player tests their own kit)
 - [ ] **Knife Handle:** drop an echo, swap with it, attack from it; feed a gem to the sword; resurrection fires once when downed.

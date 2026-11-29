@@ -155,9 +155,10 @@ function closeAsk() { const el = $("ask"); el.className = ""; el.innerHTML = "";
 function askAbandon() {
   const v = view;
   if (!v?.delve) return;
-  ask("Abandon the delve?", `Room ${v.delve.index + 1} of ${v.delve.rooms}. Choose how it ends.`, [
-    { label: "Retreat with the loot", cls: "go", hint: "The delve ends now on the summary screen. Loot and stats so far are kept. It is not a win, and nothing is lost.", fn: () => send({ type: "abandon", keep: true }) },
-    { label: "Erase this delve", cls: "danger", hint: `Back to the ${v.mapHex ? "map" : "lobby"} as if it never started. Loot, spent gems and tonics, and stats from this delve are rolled back.`, fn: () => send({ type: "abandon", keep: false }) },
+  const site = !!v.delve.site; // a fight on the surface is not a delve: say so
+  ask(site ? "Break off the fight?" : "Abandon the delve?", site ? "Choose how it ends." : `Room ${v.delve.index + 1} of ${v.delve.rooms}. Choose how it ends.`, [
+    { label: site ? "Break away with the loot" : "Retreat with the loot", cls: "go", hint: site ? "The fight ends now on the summary screen. Loot and stats so far are kept. It is not a win, and nothing is lost." : "The delve ends now on the summary screen. Loot and stats so far are kept. It is not a win, and nothing is lost.", fn: () => send({ type: "abandon", keep: true }) },
+    { label: site ? "Erase this fight" : "Erase this delve", cls: "danger", hint: `Back to the ${v.mapHex ? "map" : "lobby"} as if it never started. Loot, spent gems and tonics, and stats from this ${site ? "fight" : "delve"} are rolled back.`, fn: () => send({ type: "abandon", keep: false }) },
     { label: "Cancel", hint: "Keep playing." },
   ]);
 }

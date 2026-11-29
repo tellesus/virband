@@ -170,6 +170,18 @@ function put(g: Game, templ: string, pos: Pos, hp = 0) {
   void zid;
 }
 
+{
+  // Knife Handle's gift throws back whoever stands round him when he rises: at a rail, into the sand
+  const g = deck();
+  const knife = hero(g, "knife");
+  knife.pos = { x: 15, y: 11 };
+  const a = put(g, "pirate", { x: 15, y: 12 }), b = put(g, "pirate", { x: 15, y: 10 });
+  put(g, "musketeer", { x: 26, y: 2 }, 9000);
+  beginCombat(g);
+  damage(g, a, knife, 9999, "slashing");
+  check("Knife Handle's gift, at the rail: the pirate on the sand side is thrown in and gone, the one inboard is only thrown back", !knife.down && g.delve!.resurrectUsed && !g.units.includes(a) && g.units.includes(b) && b.pos.y < 10, JSON.stringify(b.pos));
+}
+
 // ================================================================ 3. each pirate
 {
   check("five kinds of sand pirate, each with a written card, none of them Vir", SITES.deck.roster.length === 5 && SITES.deck.roster.every((t) => TEMPLATES[t].desc.length > 30 && TEMPLATES[t].tags.includes("pirate") && !TEMPLATES[t].tags.includes("vir") && TEMPLATES[t].cr !== undefined));

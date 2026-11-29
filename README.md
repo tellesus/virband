@@ -155,7 +155,11 @@ hive map: the hive learns nothing from it and it is not counted as a delve. Gold
   (shoots across the gap), Harpooner (a hit drags a hero 2 tiles toward him: off the edge, if the sand lies between),
   Grenadier (two powder bombs a fight), and the Captain (two sabre cuts, pistols, Rally: +2 to hit for the crew within
   5; too heavy to be thrown more than 2 tiles). They are not Vir: no hive adaptations, no reagents left behind, and
-  the hive's traps and ground cannot be laid on a deck.
+  the hive's traps and ground cannot be laid on a deck. "Hidden ambush" still works in setup (+1 budget): a pirate lying
+  low behind the cargo, unseen until it acts or Scholar's Insight finds it.
+- **Their sounds** are recordings the game already had (steel, boots, gunshots, a blow on armour), chosen so that nothing
+  about them sounds like the Vir. Nothing was recorded for them: a file named `death-pirate`, `spawn-pirate`, or after
+  one of their abilities (`musket`, `harpoon`, `powderbomb`, `rally`...) in `sounds/` is used as soon as it is there.
 - **The deck** is the same shape every time (her hull bow to the east, boilers aft, wheelhouse amidships, a paddlewheel
   housing each side); the pirates lie to the north or the south and their two boarding planks land in slightly
   different places.

@@ -186,7 +186,7 @@ export function playEvents(events: any[], units: ViewUnit[]) {
         R.fx.push({ kind: "impact", x: e.pos.x, y: e.pos.y, start: at, dur: heavy ? 260 : 180, color: col, r: heavy ? 0.75 : 0.5 });
         R.shake = { amount: e.crit ? 9 : heavy ? 5 : 2.2, until: at + (e.crit ? 300 : 150) };
         if (e.crit) flashScreen(at, "255,240,200", 0.16, 200);
-        sfxAt(e.crit ? "crit" : enemy ? "squelch" : "thud", at);
+        sfxAt(e.crit ? "crit" : enemy && !folk(e.id) ? "squelch" : "thud", at); // (a blade in a grub is wet; a blow on a person is not)
         if (e.type) sfxAt("hit-" + e.type, at + 30); // fire, frost, acid... crackle over the blow (recordings only)
         cursor += e.crit ? 150 : 80; // a beat of hit-stop on big blows
         break;
@@ -262,11 +262,12 @@ export function playEvents(events: any[], units: ViewUnit[]) {
         break;
       case "spawn":
         R.hiddenUntil.set(e.id, at + 200);
-        R.fx.push({ kind: "burst", x: e.pos.x, y: e.pos.y, start: at, dur: e.reform ? 800 : 500, color: e.templ === "echo" ? "#8ee" : e.reform || e.templ === "phylactery" ? "#b58ae8" : "#9be04a", r: e.reform ? 2 : 0.9 });
+        R.fx.push({ kind: "burst", x: e.pos.x, y: e.pos.y, start: at, dur: e.reform ? 800 : 500, color: e.templ === "echo" ? "#8ee" : e.reform || e.templ === "phylactery" ? "#b58ae8" : TEMPLATES[e.templ]?.tags?.includes("pirate") ? "#e8c98a" : "#9be04a", r: e.reform ? 2 : 0.9 });
         if (e.reform) { // the lich pours back together
           later(at, () => spray(e.pos.x, e.pos.y, 40, ["#c9a0ff", "#efe6a8", "#7a4ab0"], { speed: 3, life: 900, size: 0.07, glow: true, up: 1.6 }));
           sfxAt("spawn", at, "spawn-lich");
-        } else
+        } else if (TEMPLATES[e.templ]?.tags?.includes("pirate")) sfx("step", ["spawn-" + e.templ, "spawn-pirate"]); // people arrive on their feet, not out of wet ground
+        else
         sfx("spawn");
         cursor += 80;
         break;
@@ -310,6 +311,7 @@ export function playEvents(events: any[], units: ViewUnit[]) {
         }
         if (machine) sfxAt("boom", at, ["death-" + e.templ, "death-conduit", "collapse"]); // metal and stone giving way, not a creature's cry
         else if (e.collapse) sfxAt("death", at, ["lichcollapse", "death-undead"]); // the lich coming apart is not his death
+        else if (TEMPLATES[e.templ]?.tags?.includes("pirate")) sfxAt("thud", at, ["death-" + e.templ, "death-pirate"]); // (the shared death cry is an insect's)
         else sfxAt(e.big ? "bossdeath" : e.templ === "echo" ? "tele" : "death", at,
           e.templ === "echo" ? undefined : ["death-" + e.templ, "death-" + (DEATH_FAMILY[e.templ] ?? e.templ)]);
         cursor += e.big ? 500 : 140;
