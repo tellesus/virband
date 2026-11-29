@@ -124,3 +124,14 @@ The Dune Sea (fights on the surface, 2026-11-29)
   dunesea.jpg       the open sand round the ships (8 tiles to a copy)
   splash_deck.jpg   the wide picture shown as the fight opens
   Without any of these the game draws its own planks, brass, sand and little pirates.
+
+The fire hydra and an outcropping (2026-11-29)
+  hydra.jpg, hatchling.jpg     the fire hydra (a boss: a big token) and its young
+  splash_hydra.jpg             the wide picture as that fight opens (a place's own picture is splash_<place>.jpg;
+                               without it the look's picture is used: splash_deck.jpg)
+  dustmephit.jpg, xorn.jpg, earthel.jpg      things of the plane of earth
+  magmin.jpg, salamander.jpg, fireel.jpg     things of the plane of fire
+  floor_rock.jpg    the bare rock of an outcropping (repeats, 6 tiles to a copy; the game darkens it a little so the shore reads)
+  wall_rock.jpg     boulders (3 tiles to a copy)
+  splash_outcrop.jpg   the wide picture as a fight on an outcropping opens
+  Without any of these the game draws its own.

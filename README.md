@@ -141,10 +141,11 @@ switches listed in `MOD_NOTES`), extra `uses` of an ability, `tags`, `resist`, o
 of effect is a new line in `MOD_NOTES` and one place in `shared/engine.ts` that reads it.
 
 ## The Dune Sea (fights on the surface)
-The first piece of the surface: one fight on the deck of the party's sandship, the Felis Margarita, against sand
-pirates. In the lobby, under "Or a fight on the Dune Sea", press **Pirates alongside!** (with an expedition under way,
-put the map away first; it is kept exactly as it is). It is one room, the party starts fresh, and it is not part of any
-hive map: the hive learns nothing from it and it is not counted as a delve. Gold and tonics are the party's real ones.
+Three fights so far, each started from the lobby under "Or a fight on the Dune Sea" (with an expedition under way, put
+the map away first; it is kept exactly as it is). Each is one room, the party starts fresh, and none is part of any
+hive map: the hive learns nothing from it and it is not counted as a delve. Gold, gems and tonics are the party's real
+ones. **Pirates alongside!** is the deck of the Felis Margarita against sand pirates (this section); **Something in
+the sand!** is the fire hydra and **Go ashore** is an outcropping with things of earth and fire (the two sections after).
 
 - **The open sand** round both ships holds nothing up. Nobody can walk onto it or be placed on it. A pirate shoved,
   thrown or dragged into it is gone, with whatever it carried (no purse). A hero who goes in is on a line: hauled
@@ -158,7 +159,8 @@ hive map: the hive learns nothing from it and it is not counted as a delve. Gold
   the hive's traps and ground cannot be laid on a deck. "Hidden ambush" still works in setup (+1 budget): a pirate lying
   low behind the cargo, unseen until it acts or Scholar's Insight finds it.
 - **Their sounds** are recordings the game already had (steel, boots, gunshots, a blow on armour), chosen so that nothing
-  about them sounds like the Vir. Nothing was recorded for them: a file named `death-pirate`, `spawn-pirate`, or after
+  about them sounds like the Vir. The same goes for the hydra (a bite, sand erupting, the pit fiend's fire and roar
+  standing in for its own) and the things of earth and fire (a blow, a rush of flame, the cave-in for stone giving way). Nothing was recorded for them: a file named `death-pirate`, `spawn-pirate`, or after
   one of their abilities (`musket`, `harpoon`, `powderbomb`, `rally`...) in `sounds/` is used as soon as it is there.
 - **The deck** is the same shape every time (her hull bow to the east, boilers aft, wheelhouse amidships, a paddlewheel
   housing each side); the pirates lie to the north or the south and their two boarding planks land in slightly
@@ -167,8 +169,63 @@ hive map: the hive learns nothing from it and it is not counted as a delve. Gold
 Where it lives: `SITES` in `shared/data.ts` (the place, its room name, its roster of creatures, its extra budget) and
 `generateSite` in `shared/mapgen.ts` (the deck). A new kind of surface creature is one more template and one more name
 in a roster. Surface creatures are deliberately not in `SPAWNABLE` or `BOSSES`, so they never turn up in the hive.
-The sinking rule is `overboard` in `shared/engine.ts`; a creature tagged `sandswim` is safe in the sand (nothing has
-the tag yet). The DM's setting notes that all of this is built from are in `setting/firelands.md`.
+The sinking rule is `overboard` in `shared/engine.ts`; a creature tagged `sandswim` is safe in the sand (the hydra,
+its young, the earth elemental). The DM's setting notes that all of this is built from are in `setting/firelands.md`.
+Each place carries its own words (`SITES`: the banner, the name of the DM's turn, the end screen), its own boss if it
+has one, and its own rule for where more can arrive once the fight is on.
+
+### The fire hydra ("Something in the sand!")
+The Felis Margarita lies alone in open sand, and a fire hydra is already there when the fight is built: free, one
+only, played by the DM by hand like any boss. All numbers are a first pass.
+
+- **Heads.** 450 health, five heads: every 90 health is a head, counted in an arc over its token (dark for a head it
+  has lost). It bites once a turn for each head it has (2d6+5 and 1d6 fire, +12 to hit, at whoever is beside it; each
+  bite can go to a different hero).
+- **Growing back.** When its turn begins it mends 25, and a head comes back whenever that crosses a line. Not if it
+  took any cold damage since its last turn: its stumps freeze (the lost heads turn ice-blue, and the journal says so
+  both ways). Cold in the party: Zaxon's Frostbrand on every hit, and a sapphire fed to Knife Handle's sword.
+- **Fire** only half hurts it (Fireball, Dynamite and a ruby still work, at half). Everything else in full.
+- **Fire Breath**: once a turn on top of its bites, three times a fight; 7d6 fire within 2 tiles of a spot within 6,
+  DC 17 for half.
+- **The sand is its home.** It swims the open sand and can haul itself onto the deck. Thrown over the rail it simply
+  swims (and as a boss it is thrown 2 tiles at most). Whoever it can bite can strike it back, even from the rail.
+- **Dive**: twice a fight, from open sand, instead of biting that turn. Under the sand nothing can reach it and it
+  grows nothing back; it comes up where it is the moment it bites or breathes. The players see the sand moving.
+- **Its young.** The DM's budget here is small (12) and buys Hydra Hatchlings (cost 2; one bite). They are this
+  game's addition, not the DM's: something for the budget to buy. Once the fight is on they come up on any tile of
+  open sand, in plain sight.
+- Left to itself (Auto-act selected, or the bots) it breathes on two or more heroes, bites whoever it can reach and
+  climbs aboard for the rest. It never dives on its own: that is the DM's trick.
+
+Where it lives: `HYDRA` and `headsOf` in `shared/data.ts`; `regrowHeads` and the `submerge` ability in
+`shared/engine.ts`; the `hydra` branch in `shared/ai.ts`. It is deliberately not in `BOSSES`, so the hive never
+deals it into a boss room.
+
+### An outcropping ("Go ashore")
+A rough island of bare rock in the open sand, different every time: pools of open sand inside it, boulders for cover,
+loose scree (2 to cross), three fissures, and three gemstones lying in the rock for whoever is left to pick them up.
+The party lands on the west side. Everything is in sight, so once the fight is on more can only come up at a fissure.
+The DM's budget is 30. All numbers are a first pass, and so is putting earth and fire on the same rock: split them
+into two places if they should not meet.
+
+| | Cost | Health | Def | What it does |
+|---|---|---|---|---|
+| Dust Mephit | 2 | 26 | 13 | Flies (crosses the sand). Claws 1d8+3. Dies in a cloud of grit: heroes beside it are blinded through their next turn (4 worse to hit), DC 13. |
+| Xorn | 5 | 85 | 18 | Sinks into the rock and comes up under someone with three blows (1d8+4 each). One the DM placed leaves a gem where it dies. |
+| Earth Elemental | 6 | 150 | 17 | Two slams (2d8+7). Tremor once a fight: 3d8 within 2 and knocked prone, DC 15. Thrown 2 tiles at most, and it wades the open sand. |
+| Magmin | 2 | 24 | 14 | Touch 2d6 fire and sets a hero alight (burning two rounds). Dies in a burst: 2d6 fire to heroes beside it, DC 13 for half. |
+| Salamander | 5 | 95 | 16 | Hot spear with a reach of 2 (2d8+6 and 1d6 fire). Tail Coil twice a fight: 2d6 fire and held fast, DC 15. |
+| Fire Elemental | 6 | 110 | 15 | Fast (8). Two touches (2d6+5 fire), each sets alight. Whoever strikes it hand to hand is burned 1d6 a blow. |
+
+- **Earth** (the first three) is immune to poison. The elemental is at home in sand; a xorn on its feet is not.
+- **Fire** (the last three) is immune to fire, so Fireball, Dynamite and a ruby do nothing to them, and takes half as
+  much again from cold. The open sand smothers them like anything else: the pools are where to throw them.
+- The hydra, by contrast, only resists fire. That difference is deliberate and easy to change (`resist` on each
+  template: 0 is immune, 0.5 half, 1.5 half as much again).
+
+Where it lives: the six templates and `SITES.outcrop` in `shared/data.ts`; `tryOutcrop` in `shared/mapgen.ts`;
+`deathBurst` on a template, and `ignite`, `scalding`, `gemgut` and `blinded` in `shared/engine.ts`. No template is
+named `elemental`: that name is Muddle's earth spirit (its picture and its sound).
 
 ## How a room plays
 - **Setup:** the DM spends the room's budget (spawns, hidden traps, terrain), then **Begin combat**. Every room already has
@@ -355,12 +412,14 @@ see `packBite`, `elementalSeize` and `elementalTurn` in `shared/engine.ts`.
   a map charted without them is unchanged. `maptest.ts` also plays its bot expeditions a second time with them switched on.
 - `npx tsx scripts/surfacetest.ts` checks fights on the surface: 300 generated decks, the open sand, each pirate, that the hive and the
   surface keep to themselves, and whole deck fights played by bots (it prints how often someone goes overboard).
+- `npx tsx scripts/hydratest.ts` checks the fire hydra (heads, growing back, cold, the dive, what arrives) and has bots fight it with
+  four different parties; `npx tsx scripts/outcroptest.ts` checks 300 generated outcroppings, each of the six creatures, and bot fights.
 - `npx tsx scripts/bosstest.ts` checks the lich and the Warden rule by rule and has bots fight each boss alone; with `COMPARE=1` it also
   prints how the four bosses compare in a full room.
 - The lich's rules are under "the lich and his phylactery" in `shared/engine.ts`; the Warden's under "the Clockwork Warden" there, with the
   shapes of its instructions in `shared/program.ts` (shared with the DM's screen, so the preview is what the server locks). A new boss
   goes in `BOSSES` in `shared/data.ts`; give it an `ai` branch in `shared/ai.ts` so the bots and Auto-act selected can play it.
-- Click-bots (`scripts/clickbot.js`, run from the DM tab at a fresh lobby): `runBosses`, `runDelve`, `runAbandon`, `runMap`, `runGrowth`, `runSurface`, `runMerc`, `runBorc`, `run`.
+- Click-bots (`scripts/clickbot.js`, run from the DM tab at a fresh lobby): `runBosses`, `runDelve`, `runAbandon`, `runMap`, `runGrowth`, `runSurface`, `runHydra`, `runOutcrop`, `runMerc`, `runBorc`, `run`.
 - Rules engine is `shared/engine.ts`; abilities and enemies are data in `shared/data.ts`.
 - The project is a local git repository (2026-11-29, nothing is uploaded anywhere). `saves/`, `backups/`, `dist/` and `node_modules/` are
   left out of it. `git log --oneline` lists the snapshots; most source files have LF line endings and a few (this file, `client/render.ts`,

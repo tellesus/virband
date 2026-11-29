@@ -143,6 +143,31 @@ Lobby, "Pirates alongside!". One fight on the deck of the Felis Margarita. (Put 
 - [ ] If Knife Handle falls and his gift raises him, it throws every enemy within 2 tiles 3 tiles back. Beside a rail that can
       clear several pirates at once. A great moment, or too much?
 
+## The fire hydra (new 2026-11-29, first-pass numbers; nobody has played it)
+Lobby, "Something in the sand!". The ship alone in open sand; the hydra is already there. You play it by hand.
+- [ ] Do the players understand the heads without being told: the arc of dots, a bite for each, the hover card?
+- [ ] Does anyone find out about cold on their own (the journal says "Cold damage would have stopped it" every time it mends)?
+- [ ] With Zaxon in the party his Frostbrand stops the regrowth every round he connects. Too easy an answer? Without him nothing
+      in the party is cold unless Knife Handle has a sapphire: is 25 a round too much then?
+- [ ] Bots with Zaxon win every time in about nine rounds and are hardly hurt; bots without him win about half. With you
+      playing it (coming aboard after the healer, breathing on a knot of them), how does it go?
+- [ ] Its bites only reach the tile beside it, so heroes who step back from the rail force it aboard. Good, or should the necks reach 2?
+- [ ] Dive (twice, costs its bites that turn): did you use it? Did it feel fair from the other side?
+- [ ] Hatchlings coming up anywhere in the sand: pressure, or just chores?
+- [ ] Nine rounds is long. Should it have less health?
+
+## An outcropping (new 2026-11-29, first-pass numbers; nobody has played it)
+Lobby, "Go ashore". Bare rock in open sand, three gems lying in it, six creatures of earth and fire on your palette.
+- [ ] Does the rock read at a glance: boulders, scree, fissures, the pools of open sand inside it?
+- [ ] Earth and fire on one rock: right, or should they be two different places?
+- [ ] Fire things are immune to fire (Fireball does nothing). Right, or should they only resist it like the hydra?
+- [ ] The fire elemental burns whoever hits it hand to hand (1d6 a blow). Does that push Knife Handle and Zaxon off it, as meant?
+- [ ] Throwing a fire thing into a pool of sand kills it outright; an earth elemental just wades. Did anyone use the pools?
+- [ ] Dust mephit's grit (blinded, 4 worse to hit) and the magmin's burst: do they change who the party kills where?
+- [ ] The xorn leaving a gem, and three gems lying about: too generous for one fight?
+- [ ] Bots win every time and are hardly hurt, even at a budget of 30. They all come on foot with one kind of attack. Does it
+      need something that shoots, or just more of them?
+
 ## Hero checks (each player tests their own kit)
 - [ ] **Knife Handle:** drop an echo, swap with it, attack from it; feed a gem to the sword; resurrection fires once when downed.
 - [ ] **Fahar:** rifle at long range, revolvers up close, stealth works.
