@@ -463,7 +463,7 @@ const A: AbilityDef[] = [
   // ---- what relics add to a hero's bar (growth.ts)
   {
     id: "relicHide", name: "Dusk Cloak", icon: "🌘", cost: "bonus", target: "none", range: 0, uses: 1, kind: "hide",
-    desc: "A relic. Once a room, a bonus action: vanish from sight. Enemies only notice you at point blank. Not with an enemy beside you.",
+    desc: "A relic. Once a room, a bonus action: vanish from sight until you attack, cast or use anything else (moving and dashing are fine). Enemies only notice you at point blank. Not with an enemy beside you.",
   },
   {
     id: "relicStride", name: "Warden's Mainspring", icon: "⚙", cost: "free", target: "none", range: 0, uses: 1, kind: "dash",

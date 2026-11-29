@@ -163,6 +163,11 @@ const MAIN = [...MAIN_HEROES];
   beginCombat(g);
   act(g, fahar, "dynamite", { target: { x: 10, y: 6 } });
   check("Careful Fire is hers alone: Fahar's dynamite still hurts friends", knife.hp < knife.maxHp);
+  // Fahar's own hiding is untouched by the cloak rule: he stays hidden through a bonus-action trick
+  fahar.pos = { x: 20, y: 9 }; fahar.bonus = 1;
+  act(g, fahar, "hide"); fahar.bonus = 1;
+  act(g, fahar, "dash");
+  check("Fahar's own Slip Away is as it was", fahar.hidden === true);
 }
 // ---- Muddle
 {
@@ -284,6 +289,14 @@ const MAIN = [...MAIN_HEROES];
   const mv = borc.moveLeft;
   const s1 = act(g, borc, "relicStride");
   check("Warden's Mainspring: a free move up to your speed, once a room", s1.ok && borc.moveLeft === mv + borc.speed && borc.uses.relicStride === 0 && !act(g, borc, "relicStride").ok, s1.error);
+  // a cloak is not Fahar's craft: doing anything but moving gives the wearer away
+  borc.hidden = true; borc.bonus = 1; knife.hp = 50;
+  act(g, borc, "rejuvenation", { targetUnit: knife.id });
+  check("a cloaked healer is seen again the moment they cast", !hero(g, "borc").hidden);
+  borc.hidden = true; borc.actions = 1;
+  applyAction(g, "borc", { type: "ability", unit: "borc", ability: "dashAll" } as any);
+  check("...but moving and dashing do not give them away", !!hero(g, "borc").hidden);
+  borc.hidden = false;
   const pv = makeView(g, "player", "borc").units.find((u) => u.id === "borc")!;
   check("the player's view carries the granted abilities and what the hero has", pv.granted?.join() === "relicHide,relicStride" && pv.gear?.length === 3 && pv.gear.every((x) => x.kind === "relic" && x.text.length > 5), JSON.stringify(pv.gear?.map((x) => x.name)));
 }

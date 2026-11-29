@@ -1649,9 +1649,10 @@ export function draw(cv: HTMLCanvasElement, view: View | null, ui: Ui, t: number
     }
     // a protective aura (Zaxon)
     if (u.tags.includes("aura") && !down) {
-      const g = ctx.createRadialGradient(cx, cy, ts * 0.3, cx, cy, ts * 2.4);
+      const reach = 2.4 + (u.gear?.some((x) => x.id === "z_aura") ? 1 : 0); // (2 tiles; 3 with the Wide Aura boon)
+      const g = ctx.createRadialGradient(cx, cy, ts * 0.3, cx, cy, ts * reach);
       g.addColorStop(0, "rgba(150,200,255,0.10)"); g.addColorStop(1, "rgba(150,200,255,0)");
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, ts * 2.4, 0, TAU); ctx.fill();
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, ts * reach, 0, TAU); ctx.fill();
     }
     ctx.save();
     if (u.hidden) ctx.globalAlpha = 0.45;

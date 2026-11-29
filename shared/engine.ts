@@ -2193,6 +2193,9 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
   }
   if (err) return err;
   commit(u, def);
+  // Staying unseen while working is Fahar's craft. A hero hidden some other way (a relic's cloak) is seen again the
+  // moment they do anything but move: otherwise a cloaked healer could mend the party all room and never be a target.
+  if (u.side === "hero" && u.hidden && !hasTag(u, "sneak") && !["hide", "dash", "dashAll"].includes(def.kind)) u.hidden = false;
   if (def.kind !== "attack" && def.kind !== "progClear") log(g, `${u.name} uses ${def.name}.`); // (a Rewrite is the DM's draft, not news)
   return null;
 }
