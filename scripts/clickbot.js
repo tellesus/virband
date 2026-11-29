@@ -1525,3 +1525,115 @@ export async function runHydra() {
   rec("no script errors against the hydra", errs.length === 0, errs.slice(0, 3).join(" | "));
   return out;
 }
+
+// An outcropping in the Dune Sea, end to end: lobby button, gems in the rock, the six things of earth and fire on the
+// palette, what the open sand takes, arrivals at a fissure, a magmin going off, a xorn's gem, winning. Needs a fresh
+// lobby and leaves one.
+export async function runOutcrop() {
+  const V = window.__virband;
+  const w = (ms) => new Promise((r) => setTimeout(r, ms));
+  const out = [];
+  const errs = [];
+  window.addEventListener("error", (e) => errs.push(e.message));
+  const rec = (name, ok, note = "") => out.push({ name, ok: !!ok, note: String(note ?? "") });
+  const view = () => V.view;
+  const dm = async (a) => { V.send({ type: "dm", action: a }); await w(220); };
+  const byText = (txt) => [...document.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(txt));
+  const enemies = () => view().units.filter((u) => u.side === "enemy");
+  const code = (x, y) => view().room.tiles[y * view().room.w + x];
+  const taken = (x, y) => view().units.some((u) => u.pos.x === x && u.pos.y === y);
+  const click = async (el, ms = 450) => { if (el) el.click(); await w(ms); };
+  const esc = () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); };
+  const pal = () => [...document.querySelectorAll("#right .pal")].map((b) => b.textContent.trim());
+  const rock = (minX = 10) => { for (let y = 2; y < view().room.h - 2; y++) for (let x = minX; x < view().room.w - 2; x++) if (code(x, y) === "s" && !taken(x, y) && !view().room.items.some((i) => i.pos.x === x && i.pos.y === y)) return { x, y }; return null; };
+
+  if (view().phase !== "lobby") return [{ name: "start", ok: false, note: "Needs a fresh lobby (phase is " + view().phase + ")." }];
+  for (const el of document.querySelectorAll(".hcard")) { if (!el.classList.contains("mine")) { el.click(); await w(200); } }
+  const done0 = view().delvesCompleted;
+  const btn = document.querySelector('[data-site="outcrop"]');
+  rec("the lobby offers three fights on the Dune Sea, this one called Go ashore", !!btn && btn.textContent === "Go ashore" && document.querySelectorAll("[data-site]").length === 3, btn && btn.textContent);
+  await click(btn, 1100);
+  rec("it starts a fight in setup on a nameless outcropping", view().phase === "setup" && view().delve && view().delve.site === "outcrop" && view().room.name === "A Nameless Outcropping", view().room && view().room.name);
+  await click(document.getElementById("splash"), 300);
+  const gems = view().room.items.filter((i) => i.kind === "gem");
+  rec("nothing is on the rock yet but three gemstones, and it has three fissures", enemies().length === 0 && gems.length === 3 && view().room.mouths.length === 3, gems.length + " gems");
+  rec("all of it is in sight, with open sand round it", !view().room.tiles.includes("?") && view().room.tiles.includes("d"));
+  const p = pal();
+  rec("the DM's palette is the six things of earth and fire", ["Dust Mephit", "Xorn", "Earth Elemental", "Magmin", "Salamander", "Fire Elemental"].every((n) => p.some((t) => t.startsWith(n))), p.join(" / "));
+  rec("...and nothing of the hive, the pirates or the hydra", !p.some((t) => /Maggotling|Soldier|Matriarch|Lich|Warden|Pirate|Hydra|Snare|Quicksand|Reagent/.test(t)), p.join(" / "));
+  rec("the placing hint is about rock and open sand", document.getElementById("right").textContent.includes("Place on the rock"));
+  // the palette: an earth elemental on the rock, a xorn beside the party, and what the sand will and will not hold
+  const a = rock();
+  await click(byText("Earth Elemental"), 150);
+  V.clickTile(a.x, a.y); await w(350);
+  rec("an earth elemental placed from the palette, on the rock", enemies().some((u) => u.templ === "earthel" && u.pos.x === a.x && u.pos.y === a.y), V.toast());
+  esc();
+  const n0 = enemies().length;
+  await click(byText("Magmin"), 150);
+  V.clickTile(0, 0); await w(350);
+  rec("a magmin cannot be stood in the open sand", code(0, 0) === "d" && enemies().length === n0, V.toast());
+  esc();
+  await click(byText("Dust Mephit"), 150);
+  V.clickTile(0, 0); await w(350);
+  rec("a dust mephit can: it flies", enemies().some((u) => u.templ === "dustmephit" && u.pos.x === 0 && u.pos.y === 0), V.toast());
+  esc();
+  const knife = view().units.find((u) => u.id === "knife");
+  let beside = null;
+  for (const [dx, dy] of [[1, 0], [1, 1], [1, -1], [0, 1], [0, -1], [2, 0]]) { const x = knife.pos.x + dx, y = knife.pos.y + dy; if (code(x, y) === "s" && !taken(x, y)) { beside = { x, y }; break; } }
+  await click(byText("Magmin"), 150);
+  V.clickTile(beside.x, beside.y); await w(350);
+  const mag = enemies().find((u) => u.templ === "magmin");
+  rec("a magmin placed beside Knife Handle", !!mag && mag.pos.x === beside.x && mag.pos.y === beside.y, V.toast());
+  esc();
+  const xr = rock(12);
+  await click(byText("Xorn"), 150);
+  V.clickTile(xr.x, xr.y); await w(350);
+  const xorn = enemies().find((u) => u.templ === "xorn");
+  rec("a xorn placed from the palette", !!xorn, V.toast());
+  esc();
+  await click(byText("Begin combat"), 800);
+  rec("Begin combat", view().phase === "players", V.toast());
+
+  // a magmin goes off beside a hero
+  const hpK = view().units.find((u) => u.id === "knife").hp;
+  await dm({ type: "setHp", id: mag.id, hp: 0 });
+  await w(500);
+  rec("the magmin dies in a burst that the journal names, and Knife Handle beside it is burned", view().log.some((l) => /Magmin goes up like a dropped lamp/.test(l)) && view().units.find((u) => u.id === "knife").hp < hpK, view().log.slice(-3).join(" | "));
+  // a xorn leaves its gem
+  const items0 = view().room.items.length;
+  await dm({ type: "setHp", id: xorn.id, hp: 0 });
+  await w(400);
+  rec("the xorn leaves a gemstone where it fell", view().room.items.length === items0 + 1 && view().room.items.some((i) => i.kind === "gem" && i.pos.x === xorn.pos.x && i.pos.y === xorn.pos.y) && view().log.some((l) => /A gemstone rolls out/.test(l)));
+  // arrivals
+  V.send({ type: "dm", action: { type: "addBudget", amount: 20 } }); await w(250);
+  const n1 = enemies().length;
+  const open = rock(14);
+  await dm({ type: "spawn", templ: "salamander", pos: open });
+  rec("mid-fight nothing can simply appear on the rock in plain sight: the DM is pointed at a fissure", enemies().length === n1 && /fissure in the rock/.test(V.toast() || ""), V.toast());
+  const fis = view().room.mouths.find((m) => !taken(m.x, m.y));
+  await dm({ type: "spawn", templ: "salamander", pos: fis });
+  rec("...but a salamander comes up out of a fissure", enemies().length === n1 + 1 && enemies().some((u) => u.templ === "salamander"), V.toast());
+  await dm({ type: "trap", kind: "barbs", pos: open });
+  rec("the hive's traps cannot be laid out here", !(view().room.traps || []).length && /Not out here/.test(V.toast() || ""), V.toast());
+  // their turn
+  await click(byText("Force end of hero phase"), 800);
+  const top = document.getElementById("top").textContent;
+  rec("the DM's turn is the outcropping's, by name", top.includes("The Outcropping's Turn"), top.slice(0, 120));
+  const where = JSON.stringify(enemies().map((u) => [u.id, u.pos]));
+  await click(byText("Auto-act minions"), 3500);
+  rec("left to themselves they come on", JSON.stringify(enemies().map((u) => [u.id, u.pos])) !== where);
+  rec("nothing that cannot fly or wade is standing in the open sand", view().units.every((u) => code(u.pos.x, u.pos.y) !== "d" || ["dustmephit", "earthel"].includes(u.templ)));
+  // win it
+  for (let g = 0; g < 12 && enemies().length && (view().phase === "players" || view().phase === "dm"); g++)
+    for (const e of enemies()) await dm({ type: "setHp", id: e.id, hp: 0 });
+  await w(900);
+  const h1 = document.querySelector("#overlay h1");
+  rec("winning shows THE OUTCROPPING IS YOURS", view().phase === "delveEnd" && view().delve.result === "victory" && !!h1 && h1.textContent === "THE OUTCROPPING IS YOURS", h1 ? h1.textContent : "");
+  rec("the party took the gemstones with it: the three that lay there and the xorn's", view().log.filter((l) => /claims a /.test(l)).length >= 4, view().log.filter((l) => /claims a /.test(l)).length);
+  const ov = document.getElementById("overlay").textContent;
+  rec("the end screen is about the rock, with no hive adaptations", ov.includes("Nothing else gets up") && !ov.includes("The hive adapts") && !document.querySelector("#overlay input[data-ad]"));
+  await click(document.getElementById("finish"), 900);
+  rec("back at the lobby, and it was not counted as a delve", view().phase === "lobby" && view().delvesCompleted === done0);
+  rec("no script errors on the outcropping", errs.length === 0, errs.slice(0, 3).join(" | "));
+  return out;
+}

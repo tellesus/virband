@@ -224,8 +224,17 @@ export function autoActUnit(g: Game, u: Unit, force = false): GameEvent[] {
       }
     }
 
+    // --- a creature with a hold of its own (the salamander's tail): on whoever it is after, once a turn, when they are in reach and free
+    if (ai === "bruiser" && u.actions > 0 && !grasped) {
+      const gid = TEMPLATES[u.templ].abilities.find((id) => ABILITIES[id].kind === "grasp" && (u.uses[id] ?? 0) > 0);
+      if (gid && !target.status.restrained && inRangeLos(g, u, target, gid)) {
+        grasped = true;
+        if (run.act({ type: "ability", ability: gid, targetUnit: target.id })) continue;
+      }
+    }
+
     // --- boss/caster area attacks
-    if ((ai === "caster" || ai === "boss" || ai === "lich") && u.actions > 0 && !usedAoe) {
+    if ((ai === "caster" || ai === "boss" || ai === "lich" || ai === "bruiser") && u.actions > 0 && !usedAoe) {
       const aoes = TEMPLATES[u.templ].abilities.filter((id) => ["aoe", "aoeSelf"].includes(ABILITIES[id].kind) && (u.uses[ABILITIES[id].param?.group ?? id] ?? 1) > 0);
       let done = false;
       for (const id of aoes) {

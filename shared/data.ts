@@ -514,6 +514,41 @@ const A: AbilityDef[] = [
     id: "hatchlingBite", name: "Snap", icon: "", cost: "action", target: "enemy", range: 1, kind: "attack",
     desc: "", param: { hits: 1, dmg: "1d10+4", type: "piercing", atk: 0, melee: true, bonusDmg: "1d4", bonusType: "fire" },
   },
+  // ---- the Dune Sea: things of earth and fire, met on an outcropping (2026-11-29)
+  {
+    id: "mephitClaws", name: "Claws", icon: "", cost: "action", target: "enemy", range: 1, kind: "attack",
+    desc: "", param: { hits: 1, dmg: "1d8+3", type: "slashing", atk: 0, melee: true },
+  },
+  {
+    id: "xornClaws", name: "Claws and Bite", icon: "", cost: "action", target: "enemy", range: 1, kind: "attack",
+    desc: "", param: { hits: 3, dmg: "1d8+4", type: "slashing", atk: 0, melee: true, eruptBonus: true },
+  },
+  {
+    id: "stoneSlam", name: "Slam", icon: "", cost: "action", target: "enemy", range: 1, kind: "attack",
+    desc: "", param: { hits: 2, dmg: "2d8+7", type: "bludgeoning", atk: 0, melee: true },
+  },
+  {
+    id: "tremor", name: "Tremor", icon: "", cost: "action", target: "none", range: 0, radius: 2, uses: 1, kind: "aoeSelf",
+    desc: "Once a fight: the ground heaves. 3d8 bludgeoning to every hero within 2 (DC 15 for half), and those who fail are knocked prone.",
+    param: { dmg: "3d8", type: "bludgeoning", dc: 15, prone: true },
+  },
+  {
+    id: "magminTouch", name: "Burning Touch", icon: "", cost: "action", target: "enemy", range: 1, kind: "attack",
+    desc: "", param: { hits: 1, dmg: "2d6", type: "fire", atk: 0, melee: true, ignite: true },
+  },
+  {
+    id: "flameTouch", name: "Touch of Flame", icon: "", cost: "action", target: "enemy", range: 1, kind: "attack",
+    desc: "", param: { hits: 2, dmg: "2d6+5", type: "fire", atk: 0, melee: true, ignite: true },
+  },
+  {
+    id: "hotSpear", name: "Hot Spear", icon: "", cost: "action", target: "enemy", range: 2, kind: "attack", needsLos: true,
+    desc: "", param: { hits: 1, dmg: "2d8+6", type: "piercing", atk: 0, melee: true, bonusDmg: "1d6", bonusType: "fire" },
+  },
+  {
+    id: "tailCoil", name: "Tail Coil", icon: "", cost: "action", target: "enemy", range: 1, uses: 2, kind: "grasp",
+    desc: "Twice a fight: its tail goes round one hero beside it. 2d6 fire, and restrained through their next turn (DC 15: no hold). An ally beside them can spend an action to pull them free.",
+    param: { dmg: "2d6", type: "fire", dc: 15, rounds: 2, by: "The salamander's coils", color: "#ff8a3a" },
+  },
   // ---- what relics add to a hero's bar (growth.ts)
   {
     id: "relicHide", name: "Dusk Cloak", icon: "🌘", cost: "bonus", target: "none", range: 0, uses: 1, kind: "hide",
@@ -698,6 +733,41 @@ const T: UnitTemplate[] = [
     abilities: ["hatchlingBite"], tags: ["beast", "sandswim"], resist: { fire: 0.5 }, ai: "melee",
     desc: "One head, the length of a horse, and already at home in the sand. It comes up beside the hull and over the rail.",
   },
+  // The Dune Sea: things of the planes of earth and fire, met on an outcropping (SITES.outcrop) and nowhere else.
+  // Earth: at home in rock and sand, so the open sand does not take them (`sandswim`). Fire: immune to fire, hurt
+  // half as much again by cold, and smothered by the open sand like anything else.
+  {
+    templ: "dustmephit", cr: 1, name: "Dust Mephit", side: "enemy", hp: 26, def: 13, speed: 7, save: 2, atk: 7, cost: 2,
+    abilities: ["mephitClaws"], tags: ["earthborn", "flying"], resist: { poison: 0 }, ai: "melee",
+    deathBurst: { radius: 1, dc: 13, blind: true, what: "bursts into a cloud of grit" },
+    desc: "A winged imp of grit and bad temper. Flies, so the open sand is nothing to it. When it dies it bursts into dust: every hero beside it is blinded through their next turn (4 worse to hit) unless they save, DC 13.",
+  },
+  {
+    templ: "xorn", cr: 5, name: "Xorn", side: "enemy", hp: 85, def: 18, speed: 5, save: 5, atk: 10, cost: 5,
+    abilities: ["xornClaws", "burrow"], tags: ["earthborn", "burrower", "gemgut"], resist: { poison: 0 }, ai: "burrower",
+    desc: "Three arms, three eyes, and a mouth on top that eats gemstones. It sinks into the rock and comes up under someone, with three blows. One that the DM placed leaves a gem where it dies. Under the ground it keeps to the rock; on its feet the open sand takes it like anything else.",
+  },
+  {
+    templ: "earthel", cr: 7, name: "Earth Elemental", side: "enemy", hp: 150, def: 17, speed: 5, save: 6, atk: 10, cost: 6,
+    abilities: ["stoneSlam", "tremor"], tags: ["earthborn", "heavy", "sandswim"], resist: { poison: 0 }, ai: "bruiser",
+    desc: "The outcropping, standing up. Two slams a turn, and once a fight a Tremor that puts everyone near it on the ground. Too heavy to be thrown far, and the open sand does not take it: it wades.",
+  },
+  {
+    templ: "magmin", cr: 1, name: "Magmin", side: "enemy", hp: 24, def: 14, speed: 6, save: 2, atk: 7, cost: 2,
+    abilities: ["magminTouch"], tags: ["fireborn"], resist: { fire: 0, cold: 1.5 }, ai: "melee",
+    deathBurst: { radius: 1, dc: 13, dmg: "2d6", type: "fire", what: "goes up like a dropped lamp" },
+    desc: "A squat thing of cooling slag with fire in the cracks. Its touch sets a hero alight (burning for two rounds). When it dies it bursts: 2d6 fire to every hero beside it, DC 13 for half.",
+  },
+  {
+    templ: "fireel", cr: 7, name: "Fire Elemental", side: "enemy", hp: 110, def: 15, speed: 8, save: 6, atk: 10, cost: 6,
+    abilities: ["flameTouch"], tags: ["fireborn", "scalding"], resist: { fire: 0, cold: 1.5 }, ai: "melee",
+    desc: "A walking fire, and fast. Two touches a turn, each of which sets a hero alight. Whoever strikes it hand to hand is burned for 1d6 each blow. Fire does nothing to it; cold hurts it half as much again; the open sand smothers it.",
+  },
+  {
+    templ: "salamander", cr: 6, name: "Salamander", side: "enemy", hp: 95, def: 16, speed: 6, save: 6, atk: 10, cost: 5,
+    abilities: ["hotSpear", "tailCoil"], tags: ["fireborn"], resist: { fire: 0, cold: 1.5 }, ai: "bruiser",
+    desc: "A serpent of the fire plane with a man's arms and a spear kept red hot (reach 2). Twice a fight its tail coils round a hero and holds them fast.",
+  },
   // Bosses
   {
     templ: "pitfiend", cr: 15, name: "Maw of Sanspire", side: "enemy", hp: 430, def: 21, speed: 7, save: 12, atk: 15, cost: 0,
@@ -788,7 +858,9 @@ export const BOSSES = ["pitfiend", "matriarch", "lich", "warden"];
  */
 export interface SiteDef {
   room: string; // the room's name; no two places share one (the client picks the look from it)
-  look: "deck"; // which ground the client paints
+  look: "deck" | "rock"; // which ground the client paints: ships' decks, or bare rock
+  /** This many gemstones lie about when the fight is built (an outcropping is worth landing on). */
+  gems?: number;
   rosterName: string;
   roster: string[]; // what the DM can buy here
   /** Stands in the room when it is built: free, never bought, one only. Not in the roster. */
@@ -851,6 +923,28 @@ export const SITES: Record<string, SiteDef> = {
     },
     button: "Something in the sand!",
     blurb: "One fight against a fire hydra, with the Felis Margarita lying alone in open sand. It swims in the sand and comes over the rail; it grows its heads back unless it is hit with cold.",
+  },
+  outcrop: {
+    room: "A Nameless Outcropping",
+    look: "rock",
+    rosterName: "Out of the rock and the fire",
+    roster: ["dustmephit", "xorn", "earthel", "magmin", "salamander", "fireel"],
+    intro: "The Felis Margarita ties up to bare rock, and the party goes down the gangway. There are gems in the stone, plain to see. Then the ground shifts underfoot, and something in the cracks begins to glow.",
+    budget: 12, // these come at the party on foot across open rock, one kind of attack each: they need the numbers
+    gems: 3,
+    place: "Place on the rock. The open sand takes whatever cannot fly or wade it.",
+    boarding: "a fissure in the rock",
+    banner: "THE ROCK WAKES", turn: "The Outcropping's Turn", moving: "The rock wakes…",
+    won: "The last of them is rubble and cooling slag. The outcropping is quiet, and what lies in it is the party's.",
+    lost: "The party has fallen. The outcropping keeps what it has.",
+    titles: { won: "THE OUTCROPPING IS YOURS", fled: "BACK TO THE SHIP", lost: "LEFT ON THE ROCK" },
+    notes: {
+      won: "Nothing else gets up. The party prises what it can out of the stone and goes back up the gangway before the sand covers the place again.",
+      fled: "Up the gangway, lines cast off, wheels turning. The party keeps what it took; the rest stays in the rock.",
+      lost: "The party is beaten on bare rock. Half the coin from this fight is lost with it.",
+    },
+    button: "Go ashore",
+    blurb: "One fight on a rocky outcropping in the Dune Sea, against things of earth and fire that come up out of it. Gems lie in the stone for whoever is left to pick them up, and pools of open sand lie in it too.",
   },
 };
 /** Everything that lives on the surface only: what the rosters hold, and the places' own bosses. */

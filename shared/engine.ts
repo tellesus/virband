@@ -353,6 +353,7 @@ export function stepCost(g: Game, u: Unit, x: number, y: number): number {
   if (u.burrowed) {
     if (t.t === "wall" || t.t === "climb") return Infinity;
     if (hasTag(u, "sandswim") && t.t !== "dune") return Infinity; // what dives in the open sand stays in it: there is a hull in the way
+    if (t.t === "dune" && !sandSafe(u)) return Infinity; // and what goes through rock keeps to the rock
     return 1;
   }
   const fly = isFlyer(u);
@@ -739,6 +740,28 @@ function kill(g: Game, src: Unit | null, u: Unit) {
     if (!left) silenceDevice(g);
     return;
   }
+  if (!sunk) {
+    // A xorn the DM placed is full of what it ate: one gem, where it fell.
+    if (hasTag(u, "gemgut") && u.purse && !r.items.some((i) => samePos(i.pos, u.pos)) && tileAt(g, u.pos)?.t !== "dune") {
+      r.items.push({ id: newId(g, "it"), pos: { ...u.pos }, kind: "gem", gem: pick(g, GEM_TYPES) });
+      log(g, `A gemstone rolls out of what is left of the ${u.name}.`);
+    }
+    // Some things go off when they die (a dust mephit, a magmin): whoever of the party is beside them takes it.
+    const db = TEMPLATES[u.templ].deathBurst;
+    if (db) {
+      emit({ t: "burst", pos: u.pos, color: db.type === "fire" ? "#ff7a3a" : "#c9b38a", radius: db.radius, boom: db.type === "fire" });
+      log(g, `The ${u.name} ${db.what}.`);
+      const roll = db.dmg ? rollDice(g, db.dmg) : 0;
+      for (const v of g.units.filter((x) => x.side === "hero" && x.templ !== "echo" && alive(x) && dist(x.pos, u.pos) <= db.radius)) {
+        const saved = saveRoll(g, v, db.dc);
+        if (roll) damage(g, null, v, saved ? Math.floor(roll / 2) : roll, db.type ?? "fire", { label: `The ${u.name}'s last burst` });
+        if (db.blind && alive(v)) {
+          if (saved) emit({ t: "text", pos: v.pos, msg: "Shields their eyes", color: "#ccc" });
+          else { v.status.blinded = 2; emit({ t: "text", pos: v.pos, msg: "Blinded", color: "#c9b38a" }); log(g, `${v.name} is blinded by the grit through their next turn (4 worse to hit).`); }
+        }
+      }
+    }
+  }
   if (hasTag(u, "vir") || hasTag(u, "demon")) {
     // Vapor + remains.
     r.fx.push({ id: newId(g, "fx"), kind: "vapor", pos: { ...u.pos }, turns: 2 });
@@ -954,6 +977,7 @@ export function hitBonus(g: Game, u: Unit, target: Unit): number {
   if (u.status.blessed) b += 3;
   if (u.status.rallied) b += 2;
   if (u.status.frightened) b -= 4;
+  if (u.status.blinded) b -= 4; // (grit in the eyes: a dust mephit's last breath)
   if (u.taunt && u.status.challenged && target.id !== u.taunt) b -= 4;
   return b;
 }
@@ -1136,7 +1160,11 @@ export interface AttackParam {
   guide?: boolean;
   pull?: number; // on a hit, drag the target this many tiles toward the attacker
   allActions?: boolean; // costs every attack left this turn (Eldritch Blast), not one
+  ignite?: boolean; // a hit sets the target alight (burning for two rounds)
 }
+
+/** What it costs to strike a thing of fire hand to hand, each blow that lands. */
+export const SCALD = "1d6";
 
 /** Whatever was under the ground comes up where it is. */
 function erupt(u: Unit) {
@@ -1257,6 +1285,15 @@ function attackAbility(g: Game, u: Unit, def: AbilityDef, target: Unit): string 
       applyGemRider(g, u, target, u.imbue);
     }
     if (p.corrode && alive(target)) target.status.corroded = 2;
+    if (p.ignite && alive(target)) {
+      if (!target.status.burning) emit({ t: "text", pos: target.pos, msg: "Set alight", color: "#ff8a3a" });
+      target.status.burning = 2;
+    }
+    // A thing of fire burns whoever lays a blade on it (not an echo's blow, which is nobody's hand).
+    if (p.melee && !p.fromEcho && hasTag(target, "scalding") && alive(u)) {
+      damage(g, null, u, rollDice(g, SCALD), "fire", { label: `${target.name}'s heat` });
+      if (!alive(u)) break;
+    }
     if (p.guide && alive(target)) {
       target.status.guided = 2;
       emit({ t: "text", pos: target.pos, msg: "Lit up", color: "#fff3a8" });
@@ -1742,6 +1779,7 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
         const saved = saveRoll(g, v, p.dc);
         damage(g, u, v, saved ? Math.floor(roll / 2) : roll, p.type);
         if (p.fright && !saved && alive(v) && !auraProtected(g, v)) v.status.frightened = 2;
+        if (p.prone && !saved && alive(v)) { v.status.prone = 1; v.moveLeft = 0; emit({ t: "text", pos: v.pos, msg: "Knocked prone", color: "#ffd" }); }
       }
       break;
     }
@@ -2244,9 +2282,9 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
       const p = def.param;
       u.hidden = false;
       emit({ t: "cast", id: u.id, ability: def.id, from: { ...u.pos }, to: { ...tgtUnit.pos }, books: 0, ranged: true, type: p.type });
-      emit({ t: "burst", pos: tgtUnit.pos, color: "#b58ae8", radius: 1 });
+      emit({ t: "burst", pos: tgtUnit.pos, color: p.color ?? "#b58ae8", radius: 1 });
       damage(g, u, tgtUnit, rollDice(g, p.dmg), p.type);
-      if (alive(tgtUnit)) hold(g, tgtUnit, p.dc, p.rounds, "The dead hands");
+      if (alive(tgtUnit)) hold(g, tgtUnit, p.dc, p.rounds, p.by ?? "The dead hands");
       break;
     }
     case "recall": {
@@ -2649,6 +2687,24 @@ function seedTreasure(g: Game) {
   }
 }
 
+/** An outcropping worth landing on: gemstones lying in the rock, well away from where the party comes ashore and from each other. */
+function seedGems(g: Game, n: number) {
+  const r = g.room!;
+  const open: Pos[] = [];
+  for (let y = 1; y < r.h - 1; y++)
+    for (let x = 1; x < r.w - 1; x++) {
+      const p = { x, y };
+      if (tileAt(g, p)?.t !== "sand" || r.start.some((s) => dist(s, p) < 8) || r.mouths.some((m) => dist(m, p) < 2)) continue;
+      open.push(p);
+    }
+  for (let i = 0; i < n && open.length; i++) {
+    let pos: Pos | undefined;
+    for (let tries = 0; tries < 30 && !pos; tries++) { const c = open[Math.floor(rand(g) * open.length)]; if (!r.items.some((it) => dist(it.pos, c) < 5)) pos = c; }
+    if (!pos) break;
+    r.items.push({ id: newId(g, "it"), pos, kind: "gem", gem: pick(g, GEM_TYPES) });
+  }
+}
+
 function buildRoom(g: Game, fresh: boolean) {
   const d = g.delve!;
   const kind = d.kinds[d.index];
@@ -2693,6 +2749,7 @@ function buildRoom(g: Game, fresh: boolean) {
     log(g, mapHex(g)?.kind === "heart" ? `${b.name} guards the Primordium Heart.` : `${b.name} guards a primordium node here.`);
     if (mapHex(g)?.kind === "heart") placeDevice(g);
   }
+  if (d.site && SITES[d.site]?.gems) seedGems(g, SITES[d.site].gems!);
   const siteBoss = d.site ? SITES[d.site]?.boss : undefined;
   if (siteBoss) {
     // a surface place with a boss of its own: it is there when the room is built, free, and the only one

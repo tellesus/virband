@@ -1,6 +1,6 @@
 import type { Pos } from "../shared/types";
 import type { View, ViewUnit } from "../shared/view";
-import { GEM_INFO, DAMAGE_COLORS, TEMPLATES, BOSS_ROOM_NAMES, SITE_ROOM_NAMES, ROSTER, HYDRA, heroColor } from "../shared/data";
+import { GEM_INFO, DAMAGE_COLORS, TEMPLATES, BOSS_ROOM_NAMES, SITE_ROOM_NAMES, SITES, siteOfRoom, ROSTER, HYDRA, heroColor } from "../shared/data";
 import { sfx } from "./sfx";
 
 // ------------------------------------------------------------------ small helpers
@@ -99,21 +99,26 @@ const PARTICLE_COLORS: Record<string, string[]> = {
   lightning: ["#fff9b0", "#ffffff", "#b0d8ff"], psychic: ["#ff9ae0", "#d070ff"],
 };
 const ICHOR = ["#b8e04a", "#8fc030", "#dff08a", "#5f8a1e"];
+const BLOOD = ["#c8302a", "#8a1814", "#e05a4a"];
 /**
  * What a creature is, for how it sounds and what flies off it when it is hit. The hive's own bleed ichor and make wet
  * insect noises; people (the sand pirates) walk in boots and bleed red; a beast of the Dune Sea (the fire hydra and
  * its young) bleeds dark red with embers in it and makes no insect noise at all.
  */
-type Kin = "hive" | "folk" | "beast";
+type Kin = "hive" | "folk" | "beast" | "stone" | "flame";
 export function kinOf(templ: string | undefined): Kin {
   const tg = TEMPLATES[templ ?? ""]?.tags ?? [];
-  return tg.includes("vir") ? "hive" : tg.includes("pirate") ? "folk" : tg.includes("sandswim") ? "beast" : "hive";
+  // (stone: things of the plane of earth, which chip and crumble; flame: things of the plane of fire, which gutter out)
+  return tg.includes("vir") ? "hive" : tg.includes("pirate") ? "folk" : tg.includes("earthborn") ? "stone" : tg.includes("fireborn") ? "flame" : tg.includes("sandswim") ? "beast" : "hive";
 }
 const EMBER_BLOOD = ["#8a1c10", "#c8401a", "#ff9a3a", "#3a0c06"];
+const STONE_CHIPS = ["#8a7a62", "#5a4e3e", "#b8a888", "#3a322a"];
+const FLAME_SPARKS = ["#ffe9b0", "#ffb040", "#ff6a2a", "#fff6d8"];
+/** What flies off each kind when it is hit or dies. */
+const KIN_GORE: Record<Kin, string[]> = { hive: ICHOR, folk: BLOOD, beast: EMBER_BLOOD, stone: STONE_CHIPS, flame: FLAME_SPARKS };
 /** The light under a drawn token and the colour of its last burst, for what is not of the hive. */
-const KIN_HUE: Record<Kin, string> = { hive: "140,255,80", folk: "20,10,4", beast: "255,130,40" };
-const KIN_BURST: Record<Kin, string> = { hive: "#9be04a", folk: "#e8c98a", beast: "#ff9a3a" };
-const BLOOD = ["#c8302a", "#8a1814", "#e05a4a"];
+const KIN_HUE: Record<Kin, string> = { hive: "140,255,80", folk: "20,10,4", beast: "255,130,40", stone: "190,160,110", flame: "255,120,30" };
+const KIN_BURST: Record<Kin, string> = { hive: "#9be04a", folk: "#e8c98a", beast: "#ff9a3a", stone: "#c9b38a", flame: "#ff8a3a" };
 
 export function playEvents(events: any[], units: ViewUnit[]) {
   let cursor = 0;
@@ -145,7 +150,7 @@ export function playEvents(events: any[], units: ViewUnit[]) {
         for (let i = 1; i < e.path.length; i++) R.fx.push({ kind: "dust", x: e.path[i].x, y: e.path[i].y, start: at + i * per, dur: 400 });
         // movement is heard only with recordings: boot steps for heroes, one wet scuttle for the Vir
         if (!e.slide && sideOf(e.id) === "enemy" && kin(e.id) === "hive") sfxAt("skitter", at + per);
-        else if (!e.slide && sideOf(e.id) === "enemy" && kin(e.id) === "beast") { /* it slides through sand: no feet to hear */ }
+        else if (!e.slide && sideOf(e.id) === "enemy" && ["beast", "stone", "flame"].includes(kin(e.id))) { /* it slides through sand, grinds or drifts: no boots, no scuttle */ }
         else if (!e.slide) for (let i = 1; i < e.path.length && i <= 8; i += 2) sfxAt("step", at + i * per);
         cursor += dur * 0.55;
         break;
@@ -180,6 +185,8 @@ export function playEvents(events: any[], units: ViewUnit[]) {
         }
         sfxAt(e.heal ? "heal" : e.ability === "revolvers" || e.ability === "captainPistol" ? "revolver" : gun && e.ability !== "archer" ? "rifle" : e.ability === "archer" || e.ability === "harpoon" ? "arrow" : e.ability === "thrownKnife" ? "whiff" : e.aoe ? "whoosh" : e.books ? "pages" : e.ranged ? "cast"
           : sideOf(e.id) === "enemy" && kin(e.id) === "beast" ? "bite"
+          : sideOf(e.id) === "enemy" && kin(e.id) === "stone" ? "thud"
+          : sideOf(e.id) === "enemy" && kin(e.id) === "flame" ? "whoosh"
           : sideOf(e.id) === "enemy" && !folk(e.id) && !["blade2", "cleave3"].includes(e.ability) ? "claw" : "slash", at,
           e.ability === "fireBreath" ? ["fireBreath", "hellfire"] : e.ability); // only the Vir with blades ring like steel (the hydra's breath borrows the fiend's fire until it has its own)
         cursor += e.melee ? 170 : gun ? 110 : e.aoe ? 330 : 260;
@@ -195,11 +202,11 @@ export function playEvents(events: any[], units: ViewUnit[]) {
         later(at, () => {
           // gore flies away from the blow; elemental damage adds its own sparks
           const k = enemy ? kin(e.id) : "folk";
-          spray(e.pos.x, e.pos.y, heavy ? 22 : 11, k === "hive" ? ICHOR : k === "beast" ? EMBER_BLOOD : BLOOD, { dir: aimed ? d0 : undefined, spread: 1.5, speed: heavy ? 6 : 4, life: 520, size: 0.075, grav: 6, up: 1.5 });
+          spray(e.pos.x, e.pos.y, heavy ? 22 : 11, KIN_GORE[k], { dir: aimed ? d0 : undefined, spread: 1.5, speed: heavy ? 6 : 4, life: 520, size: 0.075, grav: k === "flame" ? -1 : 6, up: 1.5, glow: k === "flame" });
           const pc = PARTICLE_COLORS[e.type];
           if (pc) spray(e.pos.x, e.pos.y, heavy ? 16 : 9, pc, { speed: 3.5, life: 460, size: 0.06, glow: true, up: e.type === "fire" ? 2.2 : 0.4, grav: e.type === "fire" ? -2 : 0 });
           else spray(e.pos.x, e.pos.y, 6, ["#fff", "#f4ecd6"], { dir: aimed ? d0 + Math.PI : undefined, spread: 2, speed: 5, life: 160, size: 0.045, glow: true });
-          if (e.amount >= 12) stain(e.pos.x + (aimed ? Math.cos(d0) * 0.35 : 0), e.pos.y + (aimed ? Math.sin(d0) * 0.35 : 0), heavy ? 0.36 : 0.22, enemy && kin(e.id) === "hive" ? "#6f9a24" : "#7a1612");
+          if (e.amount >= 12) stain(e.pos.x + (aimed ? Math.cos(d0) * 0.35 : 0), e.pos.y + (aimed ? Math.sin(d0) * 0.35 : 0), heavy ? 0.36 : 0.22, !enemy ? "#7a1612" : kin(e.id) === "hive" ? "#6f9a24" : kin(e.id) === "stone" ? "#4a4034" : kin(e.id) === "flame" ? "#1a1410" : "#7a1612");
         });
         if (aimed) R.nudge.set(e.id, { dx: Math.cos(d0) * (heavy ? 0.24 : 0.14), dy: Math.sin(d0) * (heavy ? 0.24 : 0.14), start: at, dur: 220 });
         R.fx.push({ kind: "impact", x: e.pos.x, y: e.pos.y, start: at, dur: heavy ? 260 : 180, color: col, r: heavy ? 0.75 : 0.5 });
@@ -287,6 +294,8 @@ export function playEvents(events: any[], units: ViewUnit[]) {
           sfxAt("spawn", at, "spawn-lich");
         } else if (kinOf(e.templ) === "folk") sfx("step", ["spawn-" + e.templ, "spawn-pirate"]); // people arrive on their feet, not out of wet ground
         else if (kinOf(e.templ) === "beast") sfx("erupt", ["spawn-" + e.templ, "spawn-beast"]); // it comes up out of the sand
+        else if (kinOf(e.templ) === "stone") sfx("erupt", ["spawn-" + e.templ, "spawn-stone"]); // the rock opens
+        else if (kinOf(e.templ) === "flame") sfx("whoosh", ["spawn-" + e.templ, "spawn-flame"]); // fire out of a crack
         else
         sfx("spawn");
         cursor += 80;
@@ -314,7 +323,9 @@ export function playEvents(events: any[], units: ViewUnit[]) {
               return;
             }
             if (dk !== "hive") { // not of the hive: it bleeds, and a beast of the fire sands goes out in embers
-              spray(e.pos.x, e.pos.y, e.big ? 70 : 22, dk === "beast" ? EMBER_BLOOD : BLOOD, { speed: e.big ? 8 : 4, life: 800, size: e.big ? 0.11 : 0.08, grav: 7, up: 2.2 });
+              spray(e.pos.x, e.pos.y, e.big ? 70 : 22, KIN_GORE[dk], { speed: e.big ? 8 : 4, life: 800, size: e.big ? 0.11 : dk === "stone" ? 0.11 : 0.08, grav: dk === "flame" ? -1 : 7, up: 2.2, glow: dk === "flame" });
+              if (dk === "stone") { stain(e.pos.x, e.pos.y, 0.5, "#4a4034"); for (let i = 0; i < 4; i++) stain(e.pos.x + rnd(-0.6, 0.6), e.pos.y + rnd(-0.6, 0.6), rnd(0.1, 0.2), "#5a4e3e"); return; } // a heap of rubble
+              if (dk === "flame") { stain(e.pos.x, e.pos.y, 0.45, "#1a1410"); return; } // a scorch mark
               if (dk === "beast") spray(e.pos.x, e.pos.y, e.big ? 60 : 12, ["#ffd27a", "#ff8a3a", "#ff5a2a"], { speed: e.big ? 5 : 2.5, life: 1100, size: 0.06, glow: true, up: 2.4, grav: -2 });
               stain(e.pos.x, e.pos.y, e.big ? 1.3 : 0.45, "#5a120c");
               return;
@@ -340,6 +351,8 @@ export function playEvents(events: any[], units: ViewUnit[]) {
         else if (e.collapse) sfxAt("death", at, ["lichcollapse", "death-undead"]); // the lich coming apart is not his death
         else if (dk === "folk") sfxAt("thud", at, ["death-" + e.templ, "death-pirate"]); // (the shared death cry is an insect's)
         else if (dk === "beast") sfxAt(e.big ? "boom" : "thud", at, e.big ? ["death-" + e.templ, "death-pitfiend"] : ["death-" + e.templ, "death-beast"]); // (the fiend's roar stands in for the hydra's until it has its own)
+        else if (dk === "stone") sfxAt("thud", at, ["death-" + e.templ, "death-stone", "collapse"]); // stone giving way (the cave-in recording, until it has its own)
+        else if (dk === "flame") sfxAt("whoosh", at, ["death-" + e.templ, "death-flame"]); // a fire going out
         else sfxAt(e.big ? "bossdeath" : e.templ === "echo" ? "tele" : "death", at,
           e.templ === "echo" ? undefined : ["death-" + e.templ, "death-" + (DEATH_FAMILY[e.templ] ?? e.templ)]);
         cursor += e.big ? 500 : 140;
@@ -1322,6 +1335,33 @@ export function drawToken(ctx: CanvasRenderingContext2D, templ: string, cx: numb
       ctx.stroke();
       break;
     }
+    case "dustmephit": case "xorn": case "earthel": {
+      // stone and grit: a winged scrap of dust, a barrel with a mouth on top, a heap of boulders with eyes
+      const col = templ === "dustmephit" ? "#c9b38a" : templ === "xorn" ? "#6a5642" : "#8a7458";
+      ctx.fillStyle = col; ctx.strokeStyle = "#1a140c"; ctx.lineWidth = 1.5;
+      if (templ === "dustmephit") {
+        for (const sd of [-1, 1]) { ctx.beginPath(); ctx.moveTo(sd * s * 0.06, -s * 0.05); ctx.lineTo(sd * s * 0.36, -s * 0.26 + Math.sin(t / 140 + o.ph) * s * 0.04); ctx.lineTo(sd * s * 0.24, s * 0.06); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+        circ(ctx, 0, 0, s * 0.14, col, "#1a140c", 1.5);
+      } else {
+        const k = templ === "earthel" ? 1.25 : 1;
+        ctx.beginPath(); ctx.moveTo(-s * 0.2 * k, s * 0.28); ctx.lineTo(-s * 0.24 * k, -s * 0.05); ctx.lineTo(-s * 0.1 * k, -s * 0.24 * k); ctx.lineTo(s * 0.12 * k, -s * 0.24 * k); ctx.lineTo(s * 0.24 * k, -s * 0.02); ctx.lineTo(s * 0.2 * k, s * 0.28); ctx.closePath(); ctx.fill(); ctx.stroke();
+        if (templ === "xorn") { ctx.fillStyle = "#1a0c08"; ctx.beginPath(); ctx.ellipse(0, -s * 0.2, s * 0.1, s * 0.05, 0, 0, TAU); ctx.fill(); }
+      }
+      circ(ctx, -s * 0.05, -s * 0.03, s * 0.022, "#ffd27a"); circ(ctx, s * 0.05, -s * 0.03, s * 0.022, "#ffd27a");
+      break;
+    }
+    case "magmin": case "fireel": case "salamander": {
+      // fire: a tongue of flame that flickers, taller for the elemental; the salamander has a coil and a spear
+      const k = templ === "fireel" ? 1.3 : templ === "magmin" ? 0.8 : 1, fl = Math.sin(t / 110 + o.ph * 5) * 0.04;
+      if (templ === "salamander") { ctx.strokeStyle = "#a83a1a"; ctx.lineWidth = s * 0.09; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(-s * 0.05, s * 0.1); ctx.quadraticCurveTo(-s * 0.34, s * 0.34, s * 0.2, s * 0.28); ctx.stroke(); }
+      for (const [c, w] of [["#c8401a", 1], ["#ff8a3a", 0.72], ["#ffe27a", 0.4]] as [string, number][]) {
+        ctx.fillStyle = templ === "magmin" && w === 1 ? "#2a1a14" : c;
+        ctx.beginPath(); ctx.moveTo(-s * 0.2 * k * w, s * 0.26); ctx.quadraticCurveTo(-s * 0.26 * k * w, -s * 0.02, (fl - 0.02) * s, -s * 0.34 * k * w); ctx.quadraticCurveTo(s * 0.26 * k * w, -s * 0.02, s * 0.2 * k * w, s * 0.26); ctx.closePath(); ctx.fill();
+      }
+      circ(ctx, -s * 0.05, -s * 0.02, s * 0.02, "#fff"); circ(ctx, s * 0.05, -s * 0.02, s * 0.02, "#fff");
+      if (templ === "salamander") { ctx.strokeStyle = "#3a2a1a"; ctx.lineWidth = s * 0.03; ctx.beginPath(); ctx.moveTo(face * s * 0.24, s * 0.3); ctx.lineTo(face * s * 0.24, -s * 0.36); ctx.stroke(); circ(ctx, face * s * 0.24, -s * 0.36, s * 0.03, "#ffb040"); }
+      break;
+    }
     case "hydra": case "hatchling": {
       // a coiled body the colour of hot iron, and necks that sway: five for the parent, one for its young
       const big = templ === "hydra", n = big ? 5 : 1, k = big ? 1.5 : 1;
@@ -1374,6 +1414,7 @@ function drawSurfaceBase(b: CanvasRenderingContext2D, room: NonNullable<View["ro
       b.stroke();
     }
   }
+  if (SITES[siteOfRoom(room.name) ?? ""]?.look === "rock") { drawRockBase(b, room, ts, fillPic); return; }
   // 2. the decks: a shadow on the sand, then planks, then the hull line
   const deck = new Path2D();
   for (let y = 0; y < room.h; y++) for (let x = 0; x < room.w; x++) if (at(x, y) !== "d") deck.rect(x * ts, y * ts, ts, ts);
@@ -1444,6 +1485,91 @@ function drawSurfaceBase(b: CanvasRenderingContext2D, room: NonNullable<View["ro
     }
 }
 
+/**
+ * An outcropping: bare rock standing a little proud of the Dune Sea, with its edge worn and the sand drifted up
+ * against it; boulders as dark stone, loose scree, and the fissures things come up through glowing from below.
+ * Pictures from the art folder when they are there (floor_rock.jpg, wall_rock.jpg); otherwise drawn.
+ */
+function drawRockBase(b: CanvasRenderingContext2D, room: NonNullable<View["room"]>, ts: number, fillPic: (pic: HTMLImageElement, across: number) => void) {
+  const tiles = room.tiles, W = room.w * ts, H = room.h * ts;
+  const at = (x: number, y: number) => (x < 0 || y < 0 || x >= room.w || y >= room.h ? "d" : tiles[y * room.w + x]);
+  // the rock's outline, with its corners knocked off wherever sand lies on both sides of one
+  const rock = new Path2D();
+  const cut = ts * 0.3;
+  for (let y = 0; y < room.h; y++) for (let x = 0; x < room.w; x++) {
+    if (at(x, y) === "d") continue;
+    const px = x * ts, py = y * ts;
+    const n = at(x, y - 1) === "d", s = at(x, y + 1) === "d", w = at(x - 1, y) === "d", e = at(x + 1, y) === "d";
+    rock.moveTo(px + (n && w ? cut : 0), py);
+    rock.lineTo(px + ts - (n && e ? cut : 0), py);
+    if (n && e) rock.lineTo(px + ts, py + cut);
+    rock.lineTo(px + ts, py + ts - (s && e ? cut : 0));
+    if (s && e) rock.lineTo(px + ts - cut, py + ts);
+    rock.lineTo(px + (s && w ? cut : 0), py + ts);
+    if (s && w) rock.lineTo(px, py + ts - cut);
+    rock.lineTo(px, py + (n && w ? cut : 0));
+    rock.closePath();
+  }
+  b.save();
+  try { b.filter = `blur(${Math.max(2, ts * 0.3)}px)`; } catch {}
+  b.translate(ts * 0.16, ts * 0.22); b.fillStyle = "rgba(40,22,6,0.65)"; b.fill(rock); // its shadow on the sand
+  b.restore(); b.filter = "none";
+  b.save(); b.clip(rock);
+  const ground = ART.get("floor_rock");
+  if (ground) fillPic(ground, 6);
+  else {
+    b.fillStyle = "#7a6a56"; b.fillRect(0, 0, W, H);
+    for (let y = 0; y < room.h; y++) for (let x = 0; x < room.w; x++) { // mottled slabs and a crack here and there
+      b.fillStyle = ["rgba(0,0,0,0.10)", "rgba(255,240,210,0.06)", "rgba(0,0,0,0.04)", "rgba(60,40,20,0.10)"][Math.floor(hash(x, y, 21) * 4)];
+      b.fillRect(x * ts, y * ts, ts, ts);
+      if (hash(x, y, 22) > 0.72) { b.strokeStyle = "rgba(20,12,6,0.45)"; b.lineWidth = Math.max(1, ts * 0.03); b.beginPath(); b.moveTo(x * ts + ts * hash(x, y, 23), y * ts); b.lineTo(x * ts + ts * hash(x, y, 24), y * ts + ts); b.stroke(); }
+    }
+  }
+  b.fillStyle = "rgba(38,26,16,0.34)"; b.fillRect(0, 0, W, H); // darker than the sand round it, so the shore reads at a glance
+  b.restore();
+  b.lineJoin = "round";
+  b.strokeStyle = "#1c120a"; b.lineWidth = Math.max(3, ts * 0.14); b.stroke(rock);
+  b.strokeStyle = "rgba(232,201,138,0.5)"; b.lineWidth = Math.max(1, ts * 0.04); b.stroke(rock); // sand drifted against the edge
+  const stone = ART.get("wall_rock");
+  for (let y = 0; y < room.h; y++)
+    for (let x = 0; x < room.w; x++) {
+      const c = tiles[y * room.w + x], px = x * ts, py = y * ts, h = hash(x, y, 61);
+      if (c === "d") continue;
+      if (c === "w" || c === "c") { // a boulder: a rounded lump of darker stone with a shadow
+        const m = ts * 0.06, rr = ts * 0.26;
+        const lump = new Path2D();
+        lump.roundRect(px + m, py + m, ts - m * 2, ts - m * 2, [rr * (0.7 + h * 0.6), rr * (1.3 - h * 0.6), rr * (0.8 + hash(x, y, 62) * 0.5), rr * (1.2 - hash(x, y, 62) * 0.5)]);
+        b.fillStyle = "rgba(0,0,0,0.5)"; b.save(); b.translate(ts * 0.07, ts * 0.1); b.fill(lump); b.restore();
+        b.save(); b.clip(lump);
+        if (stone) fillPic(stone, 3);
+        else { const g = b.createLinearGradient(px, py, px + ts, py + ts); g.addColorStop(0, "#5a5048"); g.addColorStop(1, "#2a2420"); b.fillStyle = g; b.fillRect(px, py, ts, ts); }
+        const sh = b.createLinearGradient(px, py, px + ts, py + ts); sh.addColorStop(0, "rgba(255,240,210,0.16)"); sh.addColorStop(1, "rgba(0,0,0,0.4)");
+        b.fillStyle = sh; b.fillRect(px, py, ts, ts);
+        b.restore();
+        b.strokeStyle = "#120c08"; b.lineWidth = Math.max(1.5, ts * 0.06); b.stroke(lump);
+        continue;
+      }
+      b.strokeStyle = "rgba(0,0,0,0.2)"; b.lineWidth = 1; b.strokeRect(px + 0.5, py + 0.5, ts - 1, ts - 1); // tactical grid
+      if (c === "r") { // scree: loose stones (2 to cross)
+        for (let i = 0; i < 6; i++) {
+          const sx = px + ts * (0.18 + 0.64 * hash(x, y, 70 + i)), sy = py + ts * (0.2 + 0.6 * hash(x, y, 80 + i)), sr = ts * (0.07 + 0.07 * hash(x, y, 90 + i));
+          b.fillStyle = "rgba(0,0,0,0.4)"; b.beginPath(); b.ellipse(sx + sr * 0.3, sy + sr * 0.4, sr, sr * 0.75, 0, 0, TAU); b.fill();
+          b.fillStyle = ["#6a5e50", "#544a3e", "#7a6e5e"][i % 3]; b.beginPath(); b.ellipse(sx, sy, sr, sr * 0.75, hash(x, y, 95 + i) * 3, 0, TAU); b.fill();
+          b.strokeStyle = "#1c140e"; b.lineWidth = 1; b.stroke();
+        }
+      } else if (c === "m") { // a fissure: a crack with fire a long way down
+        const gl = b.createRadialGradient(px + ts / 2, py + ts / 2, 1, px + ts / 2, py + ts / 2, ts * 0.75);
+        gl.addColorStop(0, "rgba(255,130,40,0.55)"); gl.addColorStop(1, "rgba(255,130,40,0)");
+        b.fillStyle = gl; b.fillRect(px - ts * 0.3, py - ts * 0.3, ts * 1.6, ts * 1.6);
+        const crack = new Path2D();
+        crack.moveTo(px + ts * 0.08, py + ts * 0.42); crack.lineTo(px + ts * 0.34, py + ts * 0.3); crack.lineTo(px + ts * 0.55, py + ts * 0.42); crack.lineTo(px + ts * 0.92, py + ts * 0.3);
+        crack.lineTo(px + ts * 0.7, py + ts * 0.62); crack.lineTo(px + ts * 0.46, py + ts * 0.58); crack.lineTo(px + ts * 0.2, py + ts * 0.72); crack.closePath();
+        b.fillStyle = "#0a0503"; b.fill(crack);
+        b.strokeStyle = "#ff8a3a"; b.lineWidth = Math.max(1.5, ts * 0.05); b.stroke(crack);
+      }
+    }
+}
+
 // ------------------------------------------------------------------ main draw
 export interface Ui {
   sel?: string | null;
@@ -1493,7 +1619,7 @@ function knownBox(room: NonNullable<View["room"]>) {
 export const PROGRAM_COL = ["#ffb347", "#6fd8ff"];
 const STATUS_COL: Record<string, string> = {
   burning: "#ff7a3a", slowed: "#7fd0ff", restrained: "#d9a8ff", frightened: "#ff8ad8", corroded: "#9be04a", guided: "#fff3a8",
-  blessed: "#ffe066", haste: "#fff07a", frostbitten: "#9bdcff", prone: "#aaa", challenged: "#ffd25a", sunk: "#c9a060", revealed: "#8ee", rooted: "#8fe060",
+  blessed: "#ffe066", haste: "#fff07a", frostbitten: "#9bdcff", blinded: "#c9b38a", prone: "#aaa", challenged: "#ffd25a", sunk: "#c9a060", revealed: "#8ee", rooted: "#8fe060",
 };
 
 export function draw(cv: HTMLCanvasElement, view: View | null, ui: Ui, t: number, dpr: number) {

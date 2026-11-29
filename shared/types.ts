@@ -323,6 +323,8 @@ export interface UnitTemplate {
   /** Other shapes this hero can take. A form swaps the ability bar and may change speed, defense, attacks and tags. */
   forms?: Record<string, UnitForm>;
   // ---- monsters
+  /** What happens to the heroes near it when it dies: a burst of `dmg` (save for half), and/or blinded on a failed save. */
+  deathBurst?: { radius: number; dc: number; dmg?: string; type?: string; blind?: boolean; what: string };
   cr?: number; // challenge rating, for the treasure it carries (see TREASURE in data.ts)
 }
 

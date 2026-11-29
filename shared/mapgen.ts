@@ -52,6 +52,12 @@ function flood(tiles: Tile[], w: number, h: number, sx: number, sy: number): Set
  * "hydra": she lies alone. The hydra's lair is the sand off her bow; there are no mouths (what swims comes up anywhere).
  */
 export function generateSite(site: string, seed: number, kind: RoomKind): Room {
+  if (SITES[site]?.look === "rock") {
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const r = tryOutcrop(site, seed + attempt * 7919, kind);
+      if (r) return { ...r, seed };
+    }
+  }
   const rnd = mulberry(seed);
   const tiles: Tile[] = [];
   for (let i = 0; i < W * H; i++) tiles.push({ t: "dune", v: Math.floor(rnd() * 256) });
@@ -91,6 +97,73 @@ export function generateSite(site: string, seed: number, kind: RoomKind): Room {
     items: [], traps: [], fx: [], start, mouths, kind,
     name: SITES[site]?.room ?? "The Dune Sea",
     seed, open: true, site, ...(lair ? { lair } : {}),
+  };
+}
+
+/**
+ * A rocky outcropping in the Dune Sea: a rough oval of bare rock with open sand all round it and two or three pools of
+ * open sand inside it, boulders for cover, loose scree, and three fissures (the room's "mouths": where more can come
+ * up once the fight is on). The party lands on its west side, off the ship's gangway. Returns null when the shape
+ * came out wrong (a fissure cut off, too little rock), and the caller tries the next seed.
+ */
+function tryOutcrop(site: string, seed: number, kind: RoomKind): Room | null {
+  const rnd = mulberry(seed);
+  const tiles: Tile[] = [];
+  for (let i = 0; i < W * H; i++) tiles.push({ t: "dune", v: Math.floor(rnd() * 256) });
+  const at = (x: number, y: number) => tiles[y * W + x];
+  const ph = [rnd() * 6.283, rnd() * 6.283, rnd() * 6.283];
+  for (let y = 1; y < H - 1; y++)
+    for (let x = 1; x < W - 1; x++) {
+      const dx = (x - 14.5) / 13.5, dy = (y - 9) / 8;
+      const ang = Math.atan2(dy, dx);
+      const edge = 0.97 + 0.1 * Math.sin(ang * 3 + ph[0]) + 0.07 * Math.sin(ang * 5 + ph[1]) + 0.05 * Math.sin(ang * 9 + ph[2]);
+      if (Math.hypot(dx, dy) < edge) at(x, y).t = "sand";
+    }
+  // the landing, where the gangway comes down
+  for (let x = 1; x <= 3; x++) for (let y = 8; y <= 10; y++) at(x, y).t = "sand";
+  const start: Pos[] = [{ x: 2, y: 9 }, { x: 1, y: 8 }, { x: 1, y: 10 }, { x: 3, y: 8 }];
+  const far = (x: number, y: number, n: number) => start.every((s) => Math.max(Math.abs(s.x - x), Math.abs(s.y - y)) >= n);
+  // pools of open sand in the rock
+  const pools = 2 + Math.floor(rnd() * 2);
+  for (let i = 0; i < pools; i++) {
+    const cx = 8 + rnd() * 15, cy = 4 + rnd() * 10, rad = 1.2 + rnd() * 0.9;
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) if (Math.hypot(x - cx, (y - cy) * 1.15) < rad && far(x, y, 5)) at(x, y).t = "dune";
+  }
+  const rock = () => { for (let i = 0; i < 60; i++) { const x = 5 + Math.floor(rnd() * 23), y = 1 + Math.floor(rnd() * (H - 2)); if (at(x, y).t === "sand" && far(x, y, 4)) return { x, y }; } return null; };
+  // boulders, sometimes two tiles of them
+  for (let i = 0; i < 7; i++) {
+    const p = rock();
+    if (!p) continue;
+    at(p.x, p.y).t = "wall";
+    if (rnd() < 0.5) { const q = { x: p.x + (rnd() < 0.5 ? 1 : 0), y: p.y + 1 }; if (q.y < H - 1 && at(q.x, q.y).t === "sand" && far(q.x, q.y, 4)) at(q.x, q.y).t = "wall"; }
+  }
+  for (let i = 0; i < 9; i++) { const p = rock(); if (p) at(p.x, p.y).t = "rubble"; }
+  // three fissures, well apart, in the far two thirds of the rock
+  const mouths: Pos[] = [];
+  for (let i = 0; i < 300 && mouths.length < 3; i++) {
+    const x = 11 + Math.floor(rnd() * 16), y = 2 + Math.floor(rnd() * (H - 4));
+    if (at(x, y).t !== "sand") continue;
+    if (mouths.some((m) => Math.max(Math.abs(m.x - x), Math.abs(m.y - y)) < 6)) continue;
+    mouths.push({ x, y });
+  }
+  if (mouths.length < 3) return null;
+  for (const m of mouths) at(m.x, m.y).t = "mouth";
+  // whatever rock the party cannot walk to is not part of this outcropping
+  const seen = flood(tiles, W, H, start[0].x, start[0].y);
+  for (let i = 0; i < W * H; i++) if (!seen.has(i) && tiles[i].t !== "dune" && tiles[i].t !== "wall") tiles[i].t = "dune";
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    if (at(x, y).t !== "wall") continue;
+    let touches = false;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const nx = x + dx, ny = y + dy; if (nx >= 0 && ny >= 0 && nx < W && ny < H && seen.has(ny * W + nx)) touches = true; }
+    if (!touches) at(x, y).t = "dune";
+  }
+  if (mouths.some((m) => !seen.has(m.y * W + m.x)) || start.some((s) => !seen.has(s.y * W + s.x)) || seen.size < 170) return null;
+  return {
+    w: W, h: H, tiles,
+    explored: new Array(W * H).fill(true),
+    items: [], traps: [], fx: [], start, mouths, kind,
+    name: SITES[site]?.room ?? "An Outcropping",
+    seed, open: true, site,
   };
 }
 

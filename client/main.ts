@@ -789,7 +789,7 @@ function abilityTip(def: AbilityDef): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 /** A status as people read it: "restrained 2", or for a Vir in the earth spirit's grip (no count of rounds) "held". */
-const statusText = (k: string, n: number, sep = " ") => (k === "restrained" && n > 50 ? "held by the earth spirit" : k === "frostbitten" ? "stumps frozen" : `${k}${sep}${sep === "(" ? n + ")" : n}`);
+const statusText = (k: string, n: number, sep = " ") => (k === "restrained" && n > 50 ? "held by the earth spirit" : k === "frostbitten" ? "stumps frozen" : k === "blinded" ? `blinded${sep}${sep === "(" ? n + ")" : n}: 4 worse to hit` : `${k}${sep}${sep === "(" ? n + ")" : n}`);
 /** The hover card of an ability button: what it costs, how far it reaches, what it does, and why it is greyed out. */
 function abilityCard(def: AbilityDef, u: ViewUnit | null, err: string | null, hotkey = ""): string {
   const ul = u ? usesLeft(u, def) : null;
@@ -1380,6 +1380,11 @@ function updateTip() {
     const climbers = view.units.filter((o) => o.side === "hero" && o.templ !== "echo" && (TEMPLATES[o.templ].tags.includes("climber") || Object.values(TEMPLATES[o.templ].forms ?? {}).some((f) => f.tags?.includes("climber"))))
       .map((o) => o.name + (TEMPLATES[o.templ].tags.includes("climber") ? "" : " in beast shape"));
     const names: Record<string, string> = { s: "Sand", w: "Rock", c: `Tall wall with bone rungs. Only a climber can get onto it${climbers.length ? " (" + climbers.join(", ") + ")" : " (nobody in this party)"}. Up there a climber has the high ground: +2 to hit and +2 defense, and nothing on the floor can follow. It blocks sight like any wall.`, r: "Rubble (costs 2)", q: "Quicksand (ends movement)", a: "Acid (2d6 damage)", p: "Pit (shove victims fall)", m: "Vir tunnel mouth", "?": "Unexplored" };
+    const sdef = view.delve?.site ? SITES[view.delve.site] : undefined;
+    if (sdef) Object.assign(names, sdef.look === "rock"
+      ? { s: "Bare rock", w: "A boulder: it blocks the way and the view", r: "Scree (costs 2)" }
+      : { s: "Deck", w: "Brass and iron: it blocks the way and the view", r: "Cargo (costs 2)" },
+      { m: `Where more can arrive once the fight is on: ${sdef.boarding}`, d: "Open sand. Nothing on foot can stand on it: a monster that goes in is gone, and a hero is hauled straight back, 6d6 damage, prone. What flies crosses it." });
     h = `<span class="sub">${names[c] ?? ""}</span>`;
   }
   // a tile the Warden has marked: what lands there, and when
