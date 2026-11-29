@@ -791,11 +791,15 @@ function abilityCard(def: AbilityDef, u: ViewUnit | null, err: string | null, ho
   const ul = u ? usesLeft(u, def) : null;
   const bits: string[] = [];
   bits.push(def.kind === "program" ? `instruction: one of ${PROGRAM_SLOTS} a turn, runs when the hive's next turn begins` : def.param?.allActions ? "all your attacks" : def.cost === "action" ? (u && kitOf(u).actions > 1 && def.kind === "attack" ? "one attack" : "action") : def.cost === "bonus" ? "bonus action" : def.cost === "free" ? "free, once a turn" : "costs nothing");
-  if (def.uses) bits.push(ul !== null ? `${ul} of ${def.uses} left this ${def.perDelve ? "delve" : "room"}` : `${def.uses} a ${def.perDelve ? "delve" : "room"}`);
+  const key = def.param?.group ?? def.id;
+  const more = (u?.gear ?? []).reduce((n, x) => n + (x.uses?.[key] ?? 0), 0); // extra uses from a boon
+  if (def.uses) bits.push(ul !== null ? `${ul} of ${def.uses + more} left this ${def.perDelve ? "delve" : "room"}` : `${def.uses + more} a ${def.perDelve ? "delve" : "room"}`);
+  // (a button a relic itself adds already says so in its own text)
+  const gains = (u?.gear ?? []).filter((x) => x.abilities?.includes(def.id) && !u?.granted?.includes(def.id)).map((x) => `<div class="tgain ${x.kind}">${x.kind === "boon" ? "✦ Boon" : "◈ Relic"}: <b>${escHtml(x.name)}</b>. ${escHtml(x.text)}</div>`).join("");
   if (def.range && def.range < 30) bits.push((def.target === "none" || def.target === "self" ? "within " : "range ") + def.range);
   if (def.radius) bits.push(def.radius === 1 ? "3×3 area" : `area radius ${def.radius}`);
   if (def.needsLos) bits.push("needs line of sight");
-  return `<b>${def.name}</b>${hotkey ? ` <span class="tkey">${hotkey}</span>` : ""}<div class="tmeta">${bits.join(" · ")}</div><div>${escHtml(abilityTip(def))}</div>` +
+  return `<b>${def.name}</b>${hotkey ? ` <span class="tkey">${hotkey}</span>` : ""}<div class="tmeta">${bits.join(" · ")}</div><div>${escHtml(abilityTip(def))}</div>` + gains +
     (err ? `<div class="twhy">Not now: ${escHtml(err)}.</div>` : "");
 }
 const tipAttr = (html: string) => ` data-tip="${escHtml(html)}"`;
@@ -892,12 +896,13 @@ function heroCard(u: ViewUnit) {
   const downChip = !u.down ? "" : u.fallen ? chip("fallen: " + reviveBy, "#e06050") : chip("down: any healing gets them up, this round or next", "#ffd25a");
   const shape = u.form ? chip((kitOf(u).form?.name ?? u.form) + (u.mounted ? ", riding Bill (flying)" : ""), "#bfe8a0") : "";
   const turn = (view!.phase === "players" ? (u.done ? chip("done", "#8fd14f") : u.down ? "" : chip("ready", "#ffd25a")) : "") + downChip;
+  const gear = (u.gear ?? []).map((x) => `<span class="chip ${x.kind}"${tipAttr(`<b>${escHtml(x.name)}</b><div class="tmeta">${x.kind === "boon" ? "a boon" : "a relic"}</div><div>${escHtml(x.text)}</div>`)}>${x.kind === "relic" ? "◈" : "✦"} ${escHtml(x.name)}</span>`).join("");
   return `<div class="card hero ${sel === u.id ? "sel" : ""} ${u.down ? "down" : ""}" data-id="${u.id}">
     <div class="hrow"><canvas width="92" height="92" data-token="${u.templ}" data-look="${lookOf(u)}"></canvas>
       <div style="flex:1"><div class="nm" style="color:${HERO_COLOR[u.templ]}">${u.name}</div>
       <div class="sub">${u.hp}/${u.maxHp} HP · DEF ${u.def} ${u.down ? (u.fallen ? "· FALLEN" : "· DOWN") : ""}</div>
       <div class="bar ally"><i style="width:${pct}%"></i></div></div></div>
-    <div class="chips">${turn}${open}${shape}${hots}${u.imbue ? chip("sword: " + GEM_INFO[u.imbue as GemType].name, GEM_INFO[u.imbue as GemType].color) : ""}${stat}${uses}</div></div>`;
+    <div class="chips">${turn}${open}${shape}${hots}${u.imbue ? chip("sword: " + GEM_INFO[u.imbue as GemType].name, GEM_INFO[u.imbue as GemType].color) : ""}${stat}${uses}${gear}</div></div>`;
 }
 
 function renderLeft() {
@@ -1129,6 +1134,9 @@ function ledgerText(): string {
   let t = `VIR HIVE DELVE REPORT — ${v.delve?.result?.toUpperCase() ?? ""}\nRooms cleared: ${v.ledger.roomsCleared}/${v.delve?.rooms}\n`;
   t += `Loot: ${v.ledger.gold.toLocaleString("en-US")} gold, ${v.ledger.reagents} Vir reagents, gems: ` + GEM_TYPES.filter((g) => v.ledger.gems[g]).map((g) => `${v.ledger.gems[g]} ${GEM_INFO[g].name}`).join(", ") + "\n";
   for (const [k, s] of hs) t += `${TEMPLATES[k].name}: ${s.damage} dmg, ${s.kills} kills, ${s.heals} healing, ${s.crits} crits, downed ${s.downs}x\n`;
+  const gr = v.map?.growth;
+  if (gr?.relics.length) t += "Relics found on this map:\n" + gr.relics.map((r) => `- ${r.name} (${r.rarity}, carried by ${r.holder ? TEMPLATES[r.holder].name : "nobody yet"}): ${r.tabletop}\n`).join("");
+  if (gr && Object.values(gr.boons).some((b) => b.length)) t += "Boons taken:\n" + Object.entries(gr.boons).filter(([, b]) => b.length).map(([k, b]) => `- ${TEMPLATES[k].name}: ${b.map((x) => `${x.name} (${x.text})`).join("; ")}\n`).join("");
   return t;
 }
 
@@ -1284,6 +1292,7 @@ function renderOverlay() {
     let h = `<div class="modal" style="${backdrop ? "background:linear-gradient(#1a1110e0,#0b0706ec);backdrop-filter:blur(3px)" : ""}"><h1 style="font-size:38px;${headInk}">${title}</h1>`;
     h += `<div class="sub" ${heart ? `style="font-size:17px;line-height:1.5;color:#eadcc0"` : ""}>${onMap ? mapNote : `Rooms cleared ${v.ledger.roomsCleared}/${v.delve?.rooms}. ${win ? "A primordium node lies within reach." : retreat ? "The party left the hive early, with everything it carried." : "Half the delve's gold and reagents were lost in the retreat."}`}</div>`;
     h += `<h2>Spoils</h2><div>🪙 ${v.ledger.gold.toLocaleString("en-US")} gold · 🧪 ${v.ledger.reagents} reagents · ` + GEM_TYPES.filter((g) => v.ledger.gems[g]).map((g) => `<span style="color:${GEM_INFO[g].color}">◆</span> ${v.ledger.gems[g]} ${GEM_INFO[g].name}`).join(" ") + `</div>`;
+    if (v.ledger.lines?.length) h += `<div class="lines">${v.ledger.lines.map((l) => `<div>${/relic|boon/.test(l) ? `<span style="color:#c9b4ff">◈</span> ` : ""}${escHtml(l)}</div>`).join("")}</div>`;
     h += `<h2>Heroes</h2><table><tr><th></th><th>damage</th><th>kills</th><th>healing</th><th>crits</th><th>harvested</th><th>downed</th><th>taken</th></tr>` +
       Object.entries(v.ledger.heroStats).filter(([k]) => TEMPLATES[k] && v.units.some((u) => u.id === k)) /* only the heroes who were in this fight */.map(([k, s]) => `<tr><td style="color:${HERO_COLOR[k]}">${TEMPLATES[k].name}</td><td>${s.damage}</td><td>${s.kills}</td><td>${s.heals}</td><td>${s.crits}</td><td>${s.harvested}</td><td>${s.downs}</td><td>${s.damageTaken}</td></tr>`).join("") + `</table>`;
     if (me.role === "dm") {

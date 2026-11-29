@@ -1142,3 +1142,185 @@ export async function runBorc() {
   rec("no script errors", errs.length === 0, errs.slice(0, 3).join(" | "));
   return out;
 }
+
+// runGrowth(): boons and relics (the first slice of the campaign layer, 2026-11-29) through the real buttons: the DM's
+// switch while charting, a relic found in a cache and handed round, a node claimed, a boon picked for every hero, and
+// what all of it looks like in the next fight.
+// Run in the DM tab at a fresh lobby; it ends in the lobby:  await (await import('/clickbot.js')).runGrowth()
+export async function runGrowth() {
+  const V = window.__virband;
+  const w = (ms) => new Promise((r) => setTimeout(r, ms));
+  const out = [];
+  const errs = [];
+  window.addEventListener("error", (e) => errs.push(e.message));
+  const rec = (name, ok, note = "") => out.push({ name, ok: !!ok, note: String(note ?? "") });
+  const view = () => V.view;
+  const map = () => V.view.map;
+  const gr = () => V.view.map.growth;
+  const dm = async (a) => { V.send({ type: "dm", action: a }); await w(180); };
+  const byText = (txt, root = document) => [...root.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(txt));
+  const askBtn = (txt) => [...document.querySelectorAll("#ask button")].find((b) => b.textContent.trim().startsWith(txt));
+  const hexEl = (id) => document.querySelector(`#mSvg [data-hex="${id}"]`);
+  const ptr = (el, type) => el.dispatchEvent(new PointerEvent(type, { bubbles: true }));
+  const tap = async (id) => { const el = hexEl(id); ptr(el, "pointerdown"); ptr(el, "pointerup"); await w(260); };
+  const drag = async (a, b) => { ptr(hexEl(a), "pointerdown"); ptr(hexEl(b), "pointerup"); await w(420); };
+  const nb = (id) => map().paths.filter((p) => p.a === id || p.b === id).map((p) => (p.a === id ? p.b : p.a));
+  const path = (a, b) => map().paths.find((p) => (p.a === a && p.b === b) || (p.a === b && p.b === a));
+  const kind = (id) => map().hexes[id].kind;
+  const relicHexes = () => map().hexes.filter((h) => h.loot && h.loot.relic);
+  const panel = () => document.getElementById("mPanel");
+  const head = () => document.getElementById("mHead").textContent;
+  const enemies = () => view().units.filter((u) => u.side === "enemy");
+  const PARTY = ["knife", "fahar", "zaxon", "zidrani"];
+  const spawnOne = async () => {
+    const h = view().units.find((u) => u.side === "hero");
+    const r = view().room;
+    for (let d = 3; d < 9; d++) for (let dy = -d; dy <= d; dy++) for (let dx = -d; dx <= d; dx++) {
+      const x = h.pos.x + dx, y = h.pos.y + dy;
+      if (x < 1 || y < 1 || x >= r.w - 1 || y >= r.h - 1 || r.tiles[y * r.w + x] !== "s" || view().units.some((u) => u.pos.x === x && u.pos.y === y)) continue;
+      const n = view().units.length;
+      await dm({ type: "spawn", templ: "maggotling", pos: { x, y } });
+      if (view().units.length > n) return true;
+    }
+    return false;
+  };
+  /** Win whatever is being fought, room by room, with the DM striking everything dead. */
+  const winFight = async () => {
+    for (let room = 0; room < 6 && view().phase !== "delveEnd"; room++) {
+      if (view().phase === "setup") {
+        if (!enemies().length) await spawnOne();
+        const bc = byText("Begin combat");
+        if (bc) bc.click();
+        await w(700);
+      }
+      for (let g = 0; g < 14 && enemies().length && (view().phase === "players" || view().phase === "dm"); g++)
+        for (const e of enemies()) await dm({ type: "setHp", id: e.id, hp: 0 });
+      await w(500);
+      if (view().phase === "cleared") { const n = document.getElementById("next"); if (n) n.click(); await w(900); }
+    }
+  };
+  const click = async (el, ms = 450) => { if (el) el.click(); await w(ms); };
+
+  if (view().phase !== "lobby") return [{ name: "start", ok: false, note: "Needs a fresh lobby (phase is " + view().phase + ")." }];
+  for (const el of document.querySelectorAll(".hcard")) { if (!el.classList.contains("mine")) { el.click(); await w(200); } }
+  await click(document.getElementById("mapNew"), 800);
+
+  // ---- the switch, while charting
+  const box = () => document.getElementById("mGrowth");
+  rec("a new map has boons and relics off, and a switch for the DM", view().phase === "map" && !!box() && !box().checked && !gr() && relicHexes().length === 0);
+  rec("...and nothing about them on the screen", !panel().textContent.includes("Relics") && !head().includes("Boons"));
+  await click(box());
+  rec("ticking it switches them on", !!gr() && gr().on === true && box().checked && relicHexes().length === 3, relicHexes().length);
+  rec("the DM sees which caches hold a relic, on the map", [...document.querySelectorAll("#mSvg title")].filter((t) => t.textContent.startsWith("Holds a relic")).length === 3);
+  await tap(relicHexes()[0].id);
+  rec("...and in the hex's panel, with what it does", /and a relic:/.test(panel().textContent));
+  await click(byText("Roll a different map"), 700);
+  rec("rolling a different map keeps the switch on", !!gr() && box().checked && relicHexes().length === 3);
+  await click(box());
+  rec("unticking it takes the relics away again", !gr() && relicHexes().length === 0 && !box().checked);
+  await click(box());
+
+  // a route of three open steps from the entrance: a relic cache, a node, a nest
+  const findChain = () => {
+    const e0 = map().at;
+    for (const e1 of nb(e0)) for (const e2 of nb(e1)) for (const e3 of nb(e2)) {
+      if (new Set([e0, e1, e2, e3]).size < 4 || [e1, e2, e3].includes(0)) continue;
+      if ([path(e0, e1), path(e1, e2), path(e2, e3)].every((p) => p.open)) return [e0, e1, e2, e3];
+    }
+    return null;
+  };
+  let chain = findChain();
+  for (let i = 0; i < 25 && !chain; i++) { await click(byText("Roll a different map"), 500); chain = findChain(); }
+  if (!chain) { rec("found a test route", false, "no open route after 25 rolls"); return out; }
+  const [, e1, e2, e3] = chain;
+  const setKind = async (id, k) => {
+    await tap(id);
+    const sel = document.getElementById("mKind");
+    sel.value = k; sel.dispatchEvent(new Event("change", { bubbles: true })); await w(350);
+  };
+  await setKind(e2, "delve"); await setKind(e3, "fight");
+  if (!(map().hexes[e1].loot && map().hexes[e1].loot.relic)) {
+    if (kind(e1) === "cache") await setKind(e1, "lore"); // (so the drag below is what brings the relic)
+    const src = relicHexes().find((h) => ![e1, e2, e3].includes(h.id));
+    await drag(src.id, e1);
+  }
+  rec("a relic cache can be dragged where the DM wants it, relic and all", kind(e1) === "cache" && !!map().hexes[e1].loot.relic && relicHexes().length === 3, `${kind(e1)}, ${relicHexes().length} relic caches`);
+  const cacheRelic = map().hexes[e1].loot.relic;
+
+  await click(byText("Begin the expedition"), 300);
+  rec("Begin says boons and relics are on, and that this is fixed", /Boons and relics are ON for this map/.test(document.getElementById("ask").textContent));
+  await click(askBtn("Begin the expedition"), 500);
+  rec("the expedition begins with them on, and the switch is gone", map().started && !!gr() && !box());
+  rec("the head counts boons and relics", /Boons\s*0\s*·\s*Relics\s*0/.test(head()), head());
+  rec("the panel has a Relics part that says where they are found", /None found yet/.test(panel().textContent));
+
+  // ---- a relic in a cache
+  await tap(e1); await click(document.getElementById("mGo"), 700);
+  rec("walking into the cache finds the relic", map().at === e1 && gr().relics.length === 1 && gr().relics[0].id === cacheRelic && !gr().relics[0].holder, JSON.stringify(gr().relics));
+  const r0 = gr().relics[0];
+  const logText = () => document.getElementById("mLog").textContent;
+  rec("the journal names it and says what it does", logText().includes(r0.name) && logText().includes(r0.text));
+  const card = () => panel().querySelector(".mrelic");
+  rec("it sits in the pack with a button for each hero", !!card() && card().textContent.includes(r0.name) && card().textContent.includes(r0.text) && card().querySelectorAll("[data-give]").length === 4);
+  await click(card().querySelector('[data-give][data-to="zaxon"]'));
+  const chips = (id) => { const c = panel().querySelector(`[data-seat="${id}"]`); return c ? [...c.querySelectorAll(".mgains .chip")] : []; };
+  rec("a click hands it to a hero: it shows under their name", gr().relics[0].holder === "zaxon" && chips("zaxon").length === 1 && chips("zaxon")[0].textContent.includes(r0.name) && chips("zaxon")[0].title.includes(r0.text) && !card());
+  const seatBefore = JSON.stringify(view().lobby.taken);
+  await click(chips("zaxon")[0]);
+  rec("clicking it there puts it back in the pack (and does not touch the seat)", !gr().relics[0].holder && !!card() && JSON.stringify(view().lobby.taken) === seatBefore);
+  await click(card().querySelector('[data-give][data-to="fahar"]'));
+  rec("...and it can go to someone else", gr().relics[0].holder === "fahar" && chips("fahar").length === 1);
+  rec("the DM can copy the relic list for the table", !!document.getElementById("mRelicCopy"));
+
+  // ---- a node: a relic in the hoard and a boon each
+  await tap(e2); await click(document.getElementById("mGo"), 700);
+  await click(document.getElementById("mEnter"), 900);
+  rec("the node is a delve of several rooms", view().phase === "setup" && view().mapHex === "delve" && view().delve.rooms >= 3);
+  const fa = view().units.find((u) => u.id === "fahar");
+  rec("the relic is on its hero in the fight", !!fa && !!fa.gear && fa.gear.length === 1 && fa.gear[0].kind === "relic" && !!document.querySelector('#left .card.hero[data-id="fahar"] .chip.relic'), JSON.stringify(fa && fa.gear));
+  await winFight();
+  const ov = () => document.getElementById("overlay").textContent;
+  const h1 = () => { const x = document.querySelector("#overlay h1"); return x ? x.textContent : ""; };
+  rec("the node is claimed", view().phase === "delveEnd" && view().delve.result === "victory" && h1() === "A NODE IS CLAIMED", h1());
+  rec("the end screen says a relic lay in the hoard, and that every hero chooses a boon", /hoard lies a relic:/.test(ov()) && /each hero chooses a boon/.test(ov()));
+  await click(document.getElementById("finish"), 900);
+  rec("back on the map: a second relic, and every hero owed a pick", view().phase === "map" && gr().relics.length === 2 && PARTY.every((id) => gr().owed[id] === 1 && gr().offers[id].length === 3), JSON.stringify(gr().owed));
+  rec("the banner says who has a boon to choose", /boon to choose/.test(document.getElementById("mBanner").textContent), document.getElementById("mBanner").textContent);
+  rec("the head counts the round, and tells the DM what it earned the hive", /Boons\s*1\s*·\s*Relics\s*2/.test(head()) && /\+2 budget a room/.test(head()), head());
+  const offerBtns = (id) => [...panel().querySelectorAll(`.boonpick[data-hero="${id}"]`)];
+  rec("each hero has three boons on offer, each saying what it does", PARTY.every((id) => offerBtns(id).length === 3 && offerBtns(id).every((b) => !b.disabled && b.querySelector("span").textContent.length > 8)));
+  const pickBtn = offerBtns("knife")[0], pickId = pickBtn.dataset.boon, pickName = pickBtn.dataset.name;
+  await click(pickBtn, 250);
+  const ask = () => document.getElementById("ask");
+  rec("picking asks first, and says it cannot be changed", ask().className === "show" && ask().textContent.includes(pickName) && /cannot be changed/.test(ask().textContent));
+  await click(askBtn("Not yet"), 250);
+  rec("Not yet leaves the offer standing", gr().owed.knife === 1 && offerBtns("knife").length === 3);
+  await click(offerBtns("knife")[0], 250);
+  await click(askBtn("Take"), 500);
+  rec("taking it: the boon shows under the hero and the offer is gone", gr().boons.knife.length === 1 && gr().boons.knife[0].id === pickId && !gr().owed.knife && offerBtns("knife").length === 0 && chips("knife").some((c) => c.textContent.includes(pickName)), chips("knife").map((c) => c.textContent).join());
+  rec("the journal says what was taken", logText().includes("Knife Handle takes a boon: " + pickName));
+  for (const id of ["fahar", "zaxon", "zidrani"]) { await click(offerBtns(id)[0], 200); await click(askBtn("Take"), 400); }
+  rec("everyone has picked", PARTY.every((id) => gr().boons[id].length === 1) && Object.keys(gr().owed).length === 0 && !panel().querySelector(".mboon") && !/boon to choose/.test(document.getElementById("mBanner").textContent));
+
+  // ---- the next fight
+  await tap(e3); await click(document.getElementById("mGo"), 900);
+  if (view().phase === "map") await click(document.getElementById("mEnter"), 900);
+  const kn = view().units.find((u) => u.id === "knife");
+  rec("in the next fight each hero carries their boon", view().phase === "setup" && PARTY.every((id) => { const u = view().units.find((x) => x.id === id); return !!u && !!u.gear && u.gear.some((x) => x.kind === "boon"); }));
+  const kchip = document.querySelector('#left .card.hero[data-id="knife"] .chip.boon');
+  rec("...and the hero card shows it", !!kchip && kchip.textContent.includes(pickName));
+  const mine = kn.gear.find((x) => x.id === pickId);
+  if (mine && mine.uses) { const k = Object.keys(mine.uses)[0]; rec("...and the extra use is there to spend", kn.uses[k] === mine.uses[k] + 1, `${k}: ${kn.uses[k]}`); }
+  else rec("...and it is listed with what it does", !!mine && mine.text.length > 8, mine ? mine.text : "");
+  await winFight();
+  rec("an ordinary nest hands out no relic and no boon", view().phase === "delveEnd" && !/hoard lies a relic/.test(ov()) && !/chooses a boon/.test(ov()));
+  await click(document.getElementById("finish"), 900);
+  rec("...so nothing new is owed", view().phase === "map" && gr().relics.length === 2 && Object.keys(gr().owed).length === 0 && gr().rounds === 1);
+
+  // ---- away
+  await click(document.getElementById("mDiscard"), 250);
+  await click(askBtn("Throw it away"), 700);
+  rec("the map is thrown away and the lobby is back", view().phase === "lobby" && !map());
+  rec("no script errors with boons and relics", errs.length === 0, errs.slice(0, 3).join(" | "));
+  return out;
+}

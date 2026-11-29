@@ -115,6 +115,20 @@ Place either from **Bosses (free)** in the palette, or let a boss room draw one.
       every ability of theirs has a button picture and a recording. Do the tokens read at a glance on the board? Is the Warden's start of
       combat (horn, roar, orders) too much noise at once?
 
+## Boons and relics (new 2026-11-29, first-pass numbers and placeholder names; nobody has played them)
+Chart a new map and tick **Boons and relics** before Begin (your current map was begun without them and stays that way).
+- [ ] Is it clear to the players, without you explaining, that a claimed node means "everyone picks a boon"? Did anyone miss theirs?
+- [ ] Were the three boons on offer a real choice, or was one always the obvious pick? Which did each player take?
+- [ ] Any boon too strong at the table? My guesses for the ones to watch: Careful Fire (Fireball that spares friends), Second Surge,
+      Second Stick, Second Sunrise (with "every fight" that is two Sunbeams a hex).
+- [ ] Any boon nobody would take? (Bots do not tell me this.)
+- [ ] Relics: did the table hand them round sensibly, and was "in the pack it does nothing" understood? Is three to a hero right?
+- [ ] Three relic caches plus one per node boss gives about five or six relics by the Heart. Too many, too few?
+- [ ] The Heart's hoard holds a relic the party can no longer use on this map. Fine as a trophy for the table, or pointless?
+- [ ] DM: +2 budget a room per round of boons. Did the hive keep up with the party, fall behind, or pull ahead?
+- [ ] The lich's shard comes back at a camp (like the gift), not every fight. Right call?
+- [ ] "Copy relics for the table" and the tabletop summary: is the rarity and the one line per relic what you want to paste?
+
 ## Hero checks (each player tests their own kit)
 - [ ] **Knife Handle:** drop an echo, swap with it, attack from it; feed a gem to the sword; resurrection fires once when downed.
 - [ ] **Fahar:** rifle at long range, revolvers up close, stealth works.

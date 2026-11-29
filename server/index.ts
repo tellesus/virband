@@ -11,7 +11,7 @@ import {
 import type { DmAction } from "../shared/engine";
 import {
   mapBegin, mapCamp, mapClearPath, mapClose, mapDiscard, mapEnter, mapLoreOutcome, mapMove, mapOpen, mapSetKind, mapSetLore,
-  mapSwap, mapTonic, newMap, lockedParty,
+  mapSwap, mapTonic, newMap, lockedParty, mapBoon, mapRelic, mapSetGrowth,
 } from "../shared/overworld";
 import type { MapResult } from "../shared/overworld";
 import { DEFAULT_LORE } from "../shared/lore";
@@ -426,6 +426,28 @@ function handle(c: Client, msg: any) {
       broadcast(events);
       return;
     }
+    // ---- boons and relics (a map charted with them): the table decides, not the DM
+    case "mapBoon":
+    case "mapRelic": {
+      if (c.role !== "dm" && !(c.role === "player" && mineOf(c).length)) return reply("Pick a hero first.");
+      if (game.phase !== "map") return reply("The map isn't open.");
+      if (msg.type === "mapBoon") {
+        // A boon is its hero's own choice: whoever plays them picks. A hero nobody is playing tonight can be chosen
+        // for by anyone at the table; one the DM is running is the DM's to choose for.
+        const s = seats[String(msg.hero)];
+        const mine = !!s && s.clientId === c.id;
+        const free = !s || (isDmSeat(s) && c.role === "dm");
+        if (!mine && !free) return reply(`That is ${isDmSeat(s) ? "the DM" : s!.name}'s choice to make.`);
+      }
+      snapshot();
+      const r: MapResult = msg.type === "mapBoon" ? mapBoon(game, String(msg.hero), String(msg.boon))
+        : mapRelic(game, msg.index | 0, typeof msg.hero === "string" && msg.hero ? msg.hero : null);
+      if (!r.ok) { history.pop(); return reply(r.error); }
+      events.push(...r.events);
+      saveCampaign();
+      broadcast(events);
+      return;
+    }
     default:
       break;
   }
@@ -437,6 +459,7 @@ function handle(c: Client, msg: any) {
     case "mapSwap":
     case "mapSetKind":
     case "mapSetLore":
+    case "mapGrowth":
     case "mapBegin":
     case "mapLore":
     case "mapClose":
@@ -444,7 +467,8 @@ function handle(c: Client, msg: any) {
     case "mapDiscard": {
       snapshot();
       const r: MapResult =
-        msg.type === "mapNew" ? newMap(game, crypto.randomBytes(4).readUInt32LE(0), loreCards())
+        msg.type === "mapNew" ? newMap(game, crypto.randomBytes(4).readUInt32LE(0), loreCards(), typeof msg.growth === "boolean" ? msg.growth : !!(game.phase === "map" && game.campaign.map && !game.campaign.map.started && game.campaign.map.growth))
+        : msg.type === "mapGrowth" ? mapSetGrowth(game, !!msg.on)
         : msg.type === "mapSwap" ? mapSwap(game, msg.a | 0, msg.b | 0)
         : msg.type === "mapSetKind" ? mapSetKind(game, msg.hex | 0, msg.kind, loreCards())
         : msg.type === "mapSetLore" ? mapSetLore(game, msg.hex | 0, msg.card ?? {})

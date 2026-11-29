@@ -4,6 +4,7 @@ import type { View, ViewHex, ViewMap } from "../shared/view";
 import type { LoreCard, MapPath, PathKind } from "../shared/types";
 import { HEX_INFO, PATH_INFO, LORE_OUTCOMES, pathOpeners } from "../shared/mapinfo";
 import { MERCENARIES, PARTY_MAX, ROSTER, TEMPLATES } from "../shared/data";
+import { relicById } from "../shared/growth";
 import { artUrl, HERO_COLOR, drawToken } from "./render";
 import { sfx } from "./sfx";
 
@@ -72,6 +73,15 @@ const isCombat = (h: ViewHex) => h.kind === "fight" || h.kind === "delve" || h.k
 const pathOf = (m: ViewMap, a: number, b: number) => m.paths.find((p) => (p.a === a && p.b === b) || (p.a === b && p.b === a));
 const canAct = () => me.role === "dm" || (me.role === "player" && deps.mine().length > 0);
 const seated = () => Object.keys(view?.lobby?.taken ?? {});
+/** May this client choose a boon for that hero? Whoever plays them; a hero nobody plays tonight, anyone at the table. */
+function mayPick(hero: string): boolean {
+  const by = view?.lobby?.taken?.[hero];
+  if (me.role === "dm") return !by || by === "DM";
+  return me.role === "player" && deps.mine().length > 0 && (deps.mine().includes(hero) || !by);
+}
+/** A boon or relic as a small tag: the name, with what it does on hover. */
+const gainChip = (x: { kind: string; name: string; text: string }, extra = "") =>
+  `<span class="chip ${x.kind === "relic" ? "relic" : "boon"}" title="${esc(x.name)}: ${esc(x.text)}"${extra}>${x.kind === "relic" ? "◈" : "✦"} ${esc(x.name)}</span>`;
 
 // ------------------------------------------------------------ events (sound and small effects)
 export function playMapEvents(events: any[]) {
@@ -105,6 +115,17 @@ export function playMapEvents(events: any[]) {
       case "stir": sfx("spawn", "map-stir"); break;
       case "lore": setTimeout(() => sfx("pages", "map-lore"), 700); break;
       case "begin": sfx("banner", "map-begin"); break;
+      case "relic": // found in a cache: said a beat after the gold
+        floats.push({ hex: e.hex, text: "a relic: " + String(e.name ?? ""), color: "#c9b4ff", until: now + 5200 });
+        setTimeout(() => sfx("loot", "map-relic"), 1500);
+        break;
+      case "boon": {
+        const at = view?.map?.at;
+        if (at !== undefined) floats.push({ hex: at, text: `${TEMPLATES[e.hero]?.name ?? ""}: ${String(e.name ?? "")}`, color: (e.hero && HERO_COLOR[e.hero]) || "#ffd98a", until: now + 3600 });
+        sfx("banner", "map-boon");
+        break;
+      }
+      case "relicGive": sfx("click", "map-relic"); break;
       case "ping": // "look at this hex", from a player or the DM
         floats = floats.filter((f) => !(f.ping && f.hex === e.hex));
         floats.push({ hex: e.hex, text: "▼ " + String(e.by ?? ""), color: (e.hero && HERO_COLOR[e.hero]) || "#ffe9a0", until: now + 3400, ping: now });
@@ -245,6 +266,8 @@ function drawSvg(m: ViewMap) {
     else hs += `<text class="glyph" y="${heart ? 15 : 12}" text-anchor="middle" font-size="${heart ? 44 : 34}" fill="${look.rim}">${look.glyph}</text>`;
     hs += `<polygon class="rim" points="${hexPoints(r)}" stroke="${look.rim}"/>`;
     if (h.cleared && h.kind !== "entrance") hs += `<g class="tick" transform="translate(${r - 12},${-r + 14})"><circle r="10" fill="#10220c" stroke="#9ad84f" stroke-width="2"/><path d="M-5 0 l3.5 4 l6.5 -8" fill="none" stroke="#c8f08a" stroke-width="2.6" stroke-linecap="round"/></g>`;
+    // the DM sees which caches hold a relic (players never get a hex's loot)
+    if (h.loot?.relic && m.growth && !h.cleared) hs += `<g transform="translate(${-r + 13},${-r + 14})"><title>Holds a relic: ${esc(relicById(h.loot.relic)?.name ?? "")}</title><circle r="9.5" fill="#1a1230" stroke="#c9b4ff" stroke-width="2"/><text y="4.5" text-anchor="middle" font-size="12" fill="#c9b4ff">◈</text></g>`;
     // (the Heart's lines are kept short: its lower neighbours sit close under it)
     const sub = heart && sealed ? `sealed ${m.nodes}/${m.nodesNeeded}` : h.rooms && !h.cleared ? `${h.rooms} room${h.rooms > 1 ? "s" : ""}` : "";
     hs += `<text class="label" y="${r + 15}" text-anchor="middle">${esc(h.kind === "unknown" ? "?" : heart ? "The Heart" : info.name)}</text>`;
@@ -282,6 +305,7 @@ function drawHead(v: View, m: ViewMap) {
   h += `<div class="pill" title="Claim ${m.nodesNeeded} primordium nodes to unseal the Heart.">Nodes ${nodes} ${m.nodes}/${m.nodesNeeded}</div>`;
   h += `<div class="pill" title="Time runs fast in the hive. Every rest, every defeat and every path forced the slow way lets it breed another generation, and each one makes every later room harder.">Hive generations <b>${m.clock}</b>${me.role === "dm" && m.clock ? ` <span class="sub">(+${m.clock} budget a room)</span>` : ""}</div>`;
   h += `<div class="pill">🪙 ${inv.gold.toLocaleString("en-US")} &nbsp; 🧪 ${inv.reagents}</div>`;
+  if (m.growth) h += `<div class="pill" title="Boons and relics are in play on this map. Each primordium node the party claims teaches every hero a boon of their choice, and the hive answers a party that grows: every round of boons makes every later room harder. Relics lie in caches and in boss hoards; a hero carries three at most.">Boons <b>${m.growth.rounds}</b> · Relics <b>${m.growth.relics.length}</b>${me.role === "dm" && m.growth.budget ? ` <span class="sub">(+${m.growth.budget} budget a room)</span>` : ""}</div>`;
   h += `<span style="flex:1"></span>`;
   if (me.role === "dm") h += `<button class="btn small" id="mUndo" title="Take back the last thing done on the map.">Undo</button><button class="btn small" id="mAway" title="Back to the lobby. The map is kept exactly as it is.">Put the map away</button>`;
   if (h === lastHead) return;
@@ -300,6 +324,11 @@ function bannerText(m: ViewMap): string {
     ? "<b>Arrange the map.</b> Drag one hex onto another to swap what they hold, or click a hex to change it. The players see only fog. Begin when it looks right."
     : "The DM is charting the hive… <b>Pick your hero on the right.</b> Whoever is seated when the expedition begins is the party for the whole campaign.";
   if (m.lore !== null) return "Something is here. Listen.";
+  const picks = Object.keys(m.growth?.owed ?? {}).filter(mayPick);
+  if (picks.length) {
+    const names = picks.map((id) => TEMPLATES[id].name);
+    return `<b>${names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1] + " have" : names[0] + " has"} a boon to choose.</b> Pick one on the right, under the hero.`;
+  }
   if (isCombat(here) && !here.cleared) return `<b>${HEX_INFO[here.kind].name}.</b> The way on is held against you: win here, or go back the way you came.`;
   if (!canAct()) return "Pick a hero on the right to join the party.";
   return "<b>Where to?</b> Glowing hexes can be reached from here. Click one, then click it again to go.";
@@ -330,7 +359,7 @@ function drawPanel(v: View, m: ViewMap) {
   s += `<div class="nm" style="font-size:17px;color:${look.rim}">${esc(h.kind === "lore" && h.lore ? h.lore.title : info.name)}</div>`;
   s += `<div class="sub" style="margin:3px 0 6px">${esc(info.blurb)}</div>`;
   if (h.cleared && h.kind !== "entrance") s += `<div class="chips"><span class="chip" style="color:#c8f08a;border-color:#4a7a2e">done</span></div>`;
-  if (dm && h.loot && !h.cleared) s += `<div class="sub">Holds ${h.loot.gold.toLocaleString("en-US")} gold${h.loot.reagents ? `, ${h.loot.reagents} reagent${h.loot.reagents > 1 ? "s" : ""}` : ""}${h.loot.gem ? `, a ${h.loot.gem}` : ""}.</div>`;
+  if (dm && h.loot && !h.cleared) s += `<div class="sub">Holds ${h.loot.gold.toLocaleString("en-US")} gold${h.loot.reagents ? `, ${h.loot.reagents} reagent${h.loot.reagents > 1 ? "s" : ""}` : ""}${h.loot.gem ? `, a ${h.loot.gem}` : ""}${h.loot.relic && m.growth ? `, and a relic: <b style="color:#c9b4ff">${esc(relicById(h.loot.relic)?.name ?? "?")}</b> (${esc(relicById(h.loot.relic)?.text ?? "")})` : ""}.</div>`;
   if (m.started && !m.won && m.lore === null) {
     if (here) {
       if (isCombat(h) && !h.cleared) {
@@ -397,8 +426,10 @@ function drawPanel(v: View, m: ViewMap) {
     const hurt = hp.hp < hp.maxHp;
     s += `<div class="card mhero ${mine ? "sel" : ""} ${by ? "" : "open"}" data-seat="${id}"${shut ? ` style="opacity:.55"` : ""} title="${esc(t.desc)}"><div class="hrow">${face}<div style="flex:1;min-width:0"><div class="nm" style="color:${HERO_COLOR[id]}">${t.name}</div><div class="sub">${seat}</div>` +
       `<div class="bar ally"><i style="width:${Math.round((hp.hp / hp.maxHp) * 100)}%"></i></div><div class="sub">${hp.hp} / ${hp.maxHp}${t.tags.includes("godgift") ? (m.resurrectUsed ? " · gift spent" : " · gift ready") : ""}</div></div>` +
-      (hurt && v.inventory.reagents > 0 && m.started && !m.won && canAct() ? `<button class="btn small" data-tonic="${id}" title="Spend a reagent: +35 HP">🧪 tonic</button>` : "") + `</div></div>`;
+      (hurt && v.inventory.reagents > 0 && m.started && !m.won && canAct() ? `<button class="btn small" data-tonic="${id}" title="Spend a reagent: +35 HP">🧪 tonic</button>` : "") + `</div>` + gainsRow(m, id) + `</div>`;
+    s += offerBlock(m, id);
   }
+  s += relicsBlock(m, list);
   if (me.role === "player") {
     // one player can run several heroes, or the whole party
     // (with no fixed party yet this takes the free main characters first, and stops when four are picked)
@@ -408,13 +439,14 @@ function drawPanel(v: View, m: ViewMap) {
   }
   if (m.started && !m.won) {
     const gift = list.find((id) => TEMPLATES[id].tags.includes("godgift"));
-    const anyHurt = list.some((id) => m.heroes[id] && m.heroes[id].hp < m.heroes[id].maxHp) || (!!gift && m.resurrectUsed);
+    const anyHurt = list.some((id) => m.heroes[id] && m.heroes[id].hp < m.heroes[id].maxHp) || (!!gift && m.resurrectUsed) || !!m.growth?.spent.length;
     s += `<button class="btn" id="mCamp" style="width:100%" ${canAct() && anyHurt && m.lore === null ? "" : "disabled"} title="Everyone back to full${gift ? `, and ${TEMPLATES[gift].name}'s gift returns` : ""}. But time runs fast in here: the hive breeds another generation while you sleep, and every later room is harder for it.">Make camp: full rest (+1 hive generation)</button>`;
   }
   // ---- DM controls
   if (dm) {
     s += `<h3>Dungeon Master</h3>`;
-    if (!m.started) s += `<button class="btn go big" id="mBegin">Begin the expedition</button><button class="btn" id="mReroll" style="width:100%;margin-top:6px">Roll a different map</button>`;
+    if (!m.started) s += `<label class="chk mgrow" title="Off: the map plays exactly as it always has. On: each claimed primordium node teaches every hero a boon (their pick of three), three caches and every boss hoard hold a relic, and the hive gets +2 budget a room for every round of boons. It cannot be changed once the expedition has begun."><input type="checkbox" id="mGrowth" ${m.growth ? "checked" : ""}/><span><b>Boons and relics</b><br/><span class="sub">${m.growth ? "On for this map. Caches marked ◈ hold a relic." : "Off: the hive map as it has always been."}</span></span></label>` +
+      `<button class="btn go big" id="mBegin">Begin the expedition</button><button class="btn" id="mReroll" style="width:100%;margin-top:6px">Roll a different map</button>`;
     s += `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">` +
       (Object.keys(taken).length ? `<button class="btn small" id="mSeats" title="Empties every seat, yours included. Everyone picks a hero again. The map is not touched.">Reset all seats</button>` : "") +
       `<button class="btn small danger" id="mDiscard">Throw this map away…</button></div>`;
@@ -435,11 +467,26 @@ function drawPanel(v: View, m: ViewMap) {
     if (!p.length) return deps.toast("Nobody has picked a hero yet. Whoever is seated when the expedition begins is the party. Click a hero to hold a seat yourself.");
     deps.ask("Begin with this party?", `${p.map((id) => TEMPLATES[id].name).join(", ")}. ` +
       (p.length < PARTY_MAX ? `That is ${p.length} of ${PARTY_MAX}. Rooms are balanced for four, so a smaller party will have a hard time. ` : "") +
-      "The party is fixed for the whole campaign: nobody can be swapped in or out once the expedition has begun, and the whole party goes into every fight. Players keep their seats from here on (you can still free one). A hero whose player is missing can be run by you or by another player.", [
+      "The party is fixed for the whole campaign: nobody can be swapped in or out once the expedition has begun, and the whole party goes into every fight. Players keep their seats from here on (you can still free one). A hero whose player is missing can be run by you or by another player. " +
+      (m.growth ? "Boons and relics are ON for this map, and that is fixed too." : "Boons and relics are off for this map, and that is fixed too."), [
       { label: "Begin the expedition", fn: () => deps.send({ type: "mapBegin" }) }, { label: "Not yet" },
     ]);
   });
   b("mReroll", () => { selHex = null; swapFrom = null; deps.send({ type: "mapNew" }); });
+  const grow = document.getElementById("mGrowth") as HTMLInputElement | null;
+  if (grow) grow.onchange = () => deps.send({ type: "mapGrowth", on: grow.checked });
+  el.querySelectorAll<HTMLElement>("[data-boon]").forEach((x) => (x.onclick = () => {
+    const hero = x.dataset.hero!, name = x.dataset.name!;
+    deps.ask(`${TEMPLATES[hero].name}: take ${name}?`, `${x.dataset.text} A boon cannot be changed once it is taken.`, [
+      { label: "Take " + name, fn: () => deps.send({ type: "mapBoon", hero, boon: x.dataset.boon }) }, { label: "Not yet" },
+    ]);
+  }));
+  el.querySelectorAll<HTMLElement>("[data-give]").forEach((x) => (x.onclick = (e) => { e.stopPropagation(); deps.send({ type: "mapRelic", index: Number(x.dataset.give), hero: x.dataset.to || null }); }));
+  b("mRelicCopy", () => {
+    const lines = (m.growth?.relics ?? []).map((r) => `${r.name} (${r.rarity}, carried by ${r.holder ? TEMPLATES[r.holder].name : "nobody yet"}): ${r.tabletop}`);
+    navigator.clipboard?.writeText("VIR HIVE: RELICS FOUND\n" + lines.join("\n"));
+    deps.toast("Copied: each relic, its rarity, who carries it, and what it would do at the table.");
+  });
   b("mSwap", () => { swapFrom = swapFrom === h.id ? null : h.id; lastPanel = ""; lastSvg = ""; renderMap(view!, me); });
   b("mSeats", () => deps.resetSeats(taken, away));
   b("mTakeAll", () => deps.send({ type: "pickHero", all: true }));
@@ -471,6 +518,45 @@ function drawPanel(v: View, m: ViewMap) {
     b("mLLib", () => { if (!card().title) return deps.toast("Give the card a title first."); deps.send({ type: "loreSave", card: card() }); });
     b("mLNew", () => { lt.value = ""; lx.value = ""; ld.value = ""; lt.focus(); });
   }
+}
+
+/** Under a hero's card: the boons they have taken and the relics they carry. A relic can be clicked back into the pack. */
+function gainsRow(m: ViewMap, id: string): string {
+  const gr = m.growth;
+  if (!gr) return "";
+  const boons = gr.boons[id] ?? [], relics = gr.relics.filter((r) => r.holder === id);
+  if (!boons.length && !relics.length) return "";
+  const can = canAct() && m.started;
+  return `<div class="chips mgains">${boons.map((b) => gainChip(b)).join("")}${relics.map((r) => gainChip({ ...r, text: r.text + (can ? " Click to put it back in the pack." : "") }, can ? ` data-give="${r.index}" data-to=""` : "")).join("")}</div>`;
+}
+
+/** A hero who is owed a pick: the three boons on offer, as buttons for whoever may choose and as plain text for the rest. */
+function offerBlock(m: ViewMap, id: string): string {
+  const gr = m.growth, offer = gr?.offers[id];
+  if (!gr || !offer?.length) return "";
+  const can = mayPick(id), n = gr.owed[id] ?? 1, name = TEMPLATES[id].name;
+  let s = `<div class="mboon" style="border-color:${HERO_COLOR[id]}"><div class="sub"><b style="color:${HERO_COLOR[id]}">${esc(name)} chooses a boon</b>${n > 1 ? ` (${n} to choose, one at a time)` : ""}${can ? "" : ` <i>(${view?.lobby?.taken?.[id] === "DM" ? "the DM's" : esc(view?.lobby?.taken?.[id] ?? "their player") + "'s"} pick)</i>`}</div>`;
+  // someone else's pick: one line saying what they are choosing between, not three dead buttons
+  if (!can) return s + `<div class="sub">${offer.map((b) => `<span title="${esc(b.text)}">${esc(b.name)}</span>`).join(" · ")}</div></div>`;
+  for (const b of offer) s += `<button class="btn boonpick" ${can ? "" : "disabled"} data-boon="${b.id}" data-hero="${id}" data-name="${esc(b.name)}" data-text="${esc(b.text)}"><b>${esc(b.name)}</b><span>${esc(b.text)}</span></button>`;
+  return s + `</div>`;
+}
+
+/** The relics found so far that nobody carries yet, with a button for each hero who has room. */
+function relicsBlock(m: ViewMap, party: string[]): string {
+  const gr = m.growth;
+  if (!gr || !m.started) return "";
+  const pack = gr.relics.filter((r) => !r.holder);
+  const load = (id: string) => gr.relics.filter((r) => r.holder === id).length;
+  let s = `<h3>Relics <span class="sub" style="text-transform:none;letter-spacing:0">${gr.relics.length ? `${gr.relics.length} found · ${gr.cap} to a hero` : ""}</span></h3>`;
+  if (!gr.relics.length) return s + `<div class="sub" style="margin:-2px 0 8px">None found yet. Some caches hold one, and so does every boss's hoard. A hero carries ${gr.cap} at most.</div>`;
+  if (!pack.length) s += `<div class="sub" style="margin:-2px 0 6px">Every relic is carried. Click one under a hero to put it back in the pack.</div>`;
+  for (const r of pack) {
+    s += `<div class="card mrelic"><div class="nm">◈ ${esc(r.name)}</div><div class="sub">${esc(r.text)}</div><div class="sub" style="opacity:.75">From ${esc(r.from)}. In the pack: it does nothing until someone carries it.</div><div class="give">` +
+      party.map((id) => `<button class="btn small" data-give="${r.index}" data-to="${id}" ${canAct() && load(id) < gr.cap ? "" : "disabled"} title="${load(id) >= gr.cap ? `${TEMPLATES[id].name} already carries ${gr.cap}.` : `${TEMPLATES[id].name} carries ${load(id)} of ${gr.cap}.`}" style="color:${HERO_COLOR[id]}">${esc(TEMPLATES[id].name.split(" ")[0])}</button>`).join("") + `</div></div>`;
+  }
+  if (me.role === "dm") s += `<button class="btn small" id="mRelicCopy" style="margin-bottom:6px" title="Copies every relic found, its rarity, who carries it, and a line on what it would do at your table.">Copy relics for the table</button>`;
+  return s;
 }
 
 function drawLore(m: ViewMap) {

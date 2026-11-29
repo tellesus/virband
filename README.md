@@ -111,6 +111,35 @@ and `MAP_RULES` in `shared/engine.ts` (breather, defeat, budget per generation a
 in `shared/engine.ts` (rounds between surges, healing, spawns) and the three conduit entries in `shared/data.ts` (their HP).
 Bots take 10 to 16 rooms (11 or 12 on average) going straight for the Heart and 18 clearing everything; how long a room takes at your table is the unknown.
 
+## Boons and relics (the first piece of the campaign layer)
+A switch the DM sets while charting a hive map: **Boons and relics**, in the Dungeon Master part of the map's panel. It is
+off unless ticked, and a map without it plays exactly as it always has. It cannot be changed once the expedition has begun.
+A map that was already begun before this existed stays as it is; chart a new one to try it.
+
+- **Boons.** Each time the party claims a primordium node, every hero of the party is owed one boon: their pick of three
+  (two of their own, one anyone can take). The offer sits under the hero's name on the map and stays the same until they
+  choose. Whoever plays the hero picks; a hero nobody is playing tonight can be picked for by anyone at the table, and one
+  the DM is running is the DM's to pick for. A boon cannot be changed once taken. Every hero has three of their own
+  (a second Action Surge, a rifle that crits on 17+, a Fireball that spares friends, and so on) and there are four general
+  ones (+20 HP, +1 defense, +1 speed, +1 saves).
+- **Relics.** Three caches on the map hold a minor relic (the DM sees which, marked ◈, and can drag them about while
+  arranging), and every node boss's hoard and the Heart's holds one: the lich's or the Warden's own relic the first time,
+  otherwise a strong one. A found relic goes in the pack and does nothing until someone carries it. Anyone at the table
+  hands it to a hero with a click, three to a hero; click it under a hero to put it back.
+- **The hive answers.** Every round of boons gives the DM +2 budget in every later room, by itself.
+- **Where it shows.** Under each hero on the map; on the hero's card in a fight (hover for what it does); on the button
+  of any ability it changes; in the journal when it is gained; on the end-of-fight screen. "Copy tabletop summary" lists
+  the relics found (with a rarity and a line on what each would do at your table) and the boons taken, and the DM has
+  "Copy relics for the table" on the map.
+- **The lich's shard** (get back up once after falling) works once between camps, like Knife Handle's gift, and a camp
+  can be made for it alone.
+
+Every name, text and number is in `shared/growth.ts`: `BOONS`, `RELICS` and `GROWTH_RULES` (relics to a hero, relic
+caches a map, budget per round of boons). The names are placeholders; the ids beside them are what a save holds, so
+rename freely but leave the ids. A boon or relic can only change things the rules already read: `mods` (numbers and the
+switches listed in `MOD_NOTES`), extra `uses` of an ability, `tags`, `resist`, or abilities it `grant`s. A new kind
+of effect is a new line in `MOD_NOTES` and one place in `shared/engine.ts` that reads it.
+
 ## How a room plays
 - **Setup:** the DM spends the room's budget (spawns, hidden traps, terrain), then **Begin combat**. Every room already has
   two or three small treasures lying about. The DM can add more for free, and each one *raises* the budget (gold +1, reagent +2, gem +3):
@@ -292,10 +321,15 @@ see `packBite`, `elementalSeize` and `elementalTurn` in `shared/engine.ts`.
 - `npx tsx scripts/balancetest.ts` checks the balance rules one by one (attacks, heal window and revive, sneak attack, traps, budget, treasure, brood ceiling).
 - `npx tsx scripts/soundaudit.ts` lists what still has no recording in `sounds/`: abilities, monsters' deaths and roars, and every sound the code asks for by name.
 - `npx tsx scripts/borctest.ts` checks Borc rule by rule (trickles, the tree, Roots, Sunbeam, Recycle, once-a-delve) and has bots play delves with him.
+- `npx tsx scripts/growthtest.ts` checks boons and relics: every boon and relic one by one in a bare room, the whole flow on a map, and that
+  a map charted without them is unchanged. `maptest.ts` also plays its bot expeditions a second time with them switched on.
 - `npx tsx scripts/bosstest.ts` checks the lich and the Warden rule by rule and has bots fight each boss alone; with `COMPARE=1` it also
   prints how the four bosses compare in a full room.
 - The lich's rules are under "the lich and his phylactery" in `shared/engine.ts`; the Warden's under "the Clockwork Warden" there, with the
   shapes of its instructions in `shared/program.ts` (shared with the DM's screen, so the preview is what the server locks). A new boss
   goes in `BOSSES` in `shared/data.ts`; give it an `ai` branch in `shared/ai.ts` so the bots and Auto-act selected can play it.
-- Click-bots (`scripts/clickbot.js`, run from the DM tab at a fresh lobby): `runBosses`, `runDelve`, `runAbandon`, `runMap`, `runMerc`, `runBorc`, `run`.
+- Click-bots (`scripts/clickbot.js`, run from the DM tab at a fresh lobby): `runBosses`, `runDelve`, `runAbandon`, `runMap`, `runGrowth`, `runMerc`, `runBorc`, `run`.
 - Rules engine is `shared/engine.ts`; abilities and enemies are data in `shared/data.ts`.
+- The project is a local git repository (2026-11-29, nothing is uploaded anywhere). `saves/`, `backups/`, `dist/` and `node_modules/` are
+  left out of it. `git log --oneline` lists the snapshots; most source files have LF line endings and a few (this file, `client/render.ts`,
+  `scripts/botlib.ts`) have CRLF, so an editing script should keep whatever a file has.
