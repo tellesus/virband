@@ -56,6 +56,28 @@ Asked whether the party should fight anything out on the Dune Sea, given the Vir
 
 > They should fight other things out in the dune sea. Fire Hydras, sand pirates, that kind of thing
 
+### Vir outside the hive, the hive's ground, and elementals (his message of 2026-11-29)
+
+Sent after seeing a first list of surface enemies (sand pirates, a fire hydra):
+
+> You can make new pictures based on what i gave you. There are vir elsewhere in the world but they are more primitive and like the unfurled champions, without as much variety. Still, the vir have been doing experiments for a long time, the hive is just the most successful, so vir infested undead might show up outside the hive. But the vir who are from the hive specifically do not leave it (yet).
+> The lich and the warden should stay in the hive.
+> The hive itself is on a permanent stable area, so there is none of the strange dune sea sand there.
+>
+> One of the things  you can add are earth elementals and other things from the elemental plane of earth, and fire elementals and things from the elemental plane of fire.
+>
+> I wouldn't worry about the crew of the ship for now, we'll do that in later passes (maybe)
+
+What follows from that for the game:
+- Outside the hive there can be primitive Vir (of the unfurled champion's sort, little variety) and Vir-infested undead.
+  The hive's own Vir, with all their kinds, stay inside it, "(yet)".
+- The lich and the Clockwork Warden are bosses of the hive only.
+- The sinking sand of the Dune Sea is never part of a hive room.
+- Surface creatures so far, by his word: sand pirates, fire hydras, earth elementals and other things of the plane of
+  earth, fire elementals and other things of the plane of fire.
+- The ship's crew of four is left for a later pass.
+- New pictures may be painted from the ones he sent (the ship, the map's look).
+
 ## What the map shows (read off the picture, not told)
 
 Where things lie, as drawn. Places with a name on the map and no note above are listed so they can be asked about; what
