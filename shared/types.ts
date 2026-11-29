@@ -1,0 +1,333 @@
+// Shared type definitions for Virband (rules engine, server, client).
+
+export type Pos = { x: number; y: number };
+
+export type Terrain =
+  | "sand" // normal floor
+  | "wall"
+  | "climb" // tall wall, only climbers may stand on it
+  | "rubble" // costs 2 to enter
+  | "quicksand" // entering ends movement; sunk next turn
+  | "acid" // damages on entry / start of turn
+  | "pit" // impassable; shoved units fall
+  | "mouth"; // Vir tunnel mouth (teleport network + free spawn point)
+
+export interface Tile {
+  t: Terrain;
+  v: number; // visual variant (0..255)
+}
+
+export type GemType = "ruby" | "sapphire" | "topaz" | "emerald" | "jet";
+export const GEM_TYPES: GemType[] = ["ruby", "sapphire", "topaz", "emerald", "jet"];
+
+export type TrapKind = "barbs" | "spores" | "collapse";
+export type ItemKind = "gem" | "reagent" | "gold" | "remains";
+
+export interface Item {
+  id: string;
+  pos: Pos;
+  kind: ItemKind;
+  gem?: GemType;
+  amount?: number;
+  ttl?: number; // remains vanish after this many rounds
+}
+
+export interface Trap {
+  id: string;
+  pos: Pos;
+  kind: TrapKind;
+  revealed: boolean;
+}
+
+export interface Fx {
+  id: string;
+  kind: "vapor" | "acidpool" | "sporecloud" | "growth" | "pack" | "elemental"; // the last three are a hero's spells (Muddle)
+  pos: Pos;
+  turns: number;
+  by?: string; // the unit that made it, so what it does is counted as theirs
+  bit?: string[]; // a spirit pack or elemental: the units it has already gone for this round (once each a round)
+  held?: string; // an elemental: the unit it has in its grip
+}
+
+export interface Room {
+  w: number;
+  h: number;
+  tiles: Tile[]; // flat, index = y*w+x
+  explored: boolean[];
+  items: Item[];
+  traps: Trap[];
+  fx: Fx[];
+  start: Pos[]; // hero start tiles
+  mouths: Pos[];
+  kind: RoomKind;
+  name: string;
+  seed: number;
+  /** The Heart's last room only: the device that beams stolen time. `last` is the round of the latest surge. */
+  device?: { every: number; last?: number; silent?: boolean };
+}
+
+export type RoomKind = "skirmish" | "ambush" | "elite" | "boss";
+
+export type Side = "hero" | "enemy";
+
+export interface Unit {
+  id: string;
+  side: Side;
+  templ: string;
+  name: string;
+  pos: Pos;
+  hp: number;
+  maxHp: number;
+  def: number;
+  speed: number;
+  save: number;
+  atk: number;
+  moveLeft: number;
+  actions: number;
+  bonus: number;
+  free: number; // free "swap" style actions
+  done: boolean;
+  status: Record<string, number>; // status -> rounds left
+  uses: Record<string, number>; // ability id -> uses left
+  resist: Record<string, number>; // damage type -> multiplier
+  tags: string[];
+  hidden?: boolean;
+  burrowed?: boolean;
+  down?: boolean;
+  downAt?: number; // the round a hero went down: ordinary healing only raises them in that round or the next
+  manual?: boolean; // DM controls, skipped by auto-act
+  scanned?: boolean; // Lore revealed full stats
+  imbue?: GemType;
+  smite?: boolean;
+  sneaked?: boolean; // sneak attack used this turn
+  owner?: string; // echo owner id
+  taunt?: string; // unit id this enemy must target
+  tauntAttackPenalty?: boolean;
+  spawned?: number; // number of tunnelers spawned (brute cap)
+  isObject?: boolean;
+  ambush?: boolean; // placed hidden by DM
+  form?: string; // a shape other than the unit's own (a key of its template's `forms`), e.g. Muddle's "monkey"
+  mounted?: boolean; // carried by a flying mount (Muddle on Bill): the unit has the "flying" tag while this is set
+  purse?: boolean; // carries coin: placed by the DM, or a boss. What the hive hatches or summons mid-fight carries nothing.
+  hots?: Hot[]; // healing still to come, a little each round (Borc's Rejuvenation and Regrowth)
+  rootBy?: string; // the hero whose Entangling Roots hold this unit (while its "rooted" status lasts)
+  // ---- a phylactery (its `owner` is its lich's id)
+  husk?: Unit; // the lich while he is collapsed: kept whole, so he reforms as the same creature with the same spells spent
+  reform?: number; // the round in which he reforms beside it, when the hive's turn begins
+  // ---- the Clockwork Warden
+  program?: Instr[]; // what it will run when the hive's turn next begins, in order
+}
+
+/** A heal over time on a unit: `amt` at the end of each round, for `turns` more rounds. One per ability; recasting refreshes it. */
+export interface Hot {
+  id: string; // the ability that left it
+  amt: number;
+  turns: number;
+  by?: string; // who cast it, so the healing is counted as theirs
+}
+
+/** One queued instruction of the Clockwork Warden: an ability of kind "program", locked to the tiles it will hit. */
+export interface Instr {
+  id: string; // the ability
+  tiles: Pos[];
+  dir?: number; // Beam and March: 0 east, 1 south, 2 west, 3 north
+  end?: Pos; // March: where it means to stop
+  hidden?: boolean; // the players see "???" (the infestation has its gears)
+  hpAt?: number; // Repair: its health when queued, to tell whether it was interrupted
+}
+
+export type Phase = "lobby" | "map" | "setup" | "players" | "dm" | "cleared" | "delveEnd";
+
+// The overworld ------------------------------------------------------------
+// A small map of hexes joined by paths. The party starts on the rim and works inward to the Heart.
+export type HexKind = "entrance" | "cache" | "fight" | "lore" | "delve" | "heart";
+/** What bars a path. Each has one hero who deals with it for free; anyone else can force it, which costs time. */
+export type PathKind = "open" | "gate" | "rubble" | "dark" | "climb";
+
+export interface LoreCard {
+  id?: string;
+  title: string;
+  text: string; // read by everyone when the party arrives
+  dm: string; // notes only the DM sees
+}
+
+export interface MapHex {
+  id: number;
+  q: number; // axial coordinates, the Heart is 0,0
+  r: number;
+  ring: number; // 0 = the Heart, higher = further out
+  kind: HexKind;
+  seed: number;
+  revealed: boolean; // the party knows what is here
+  cleared: boolean; // dealt with: looted, heard, or won
+  lore?: LoreCard;
+  loot?: { gold: number; reagents: number; gem?: GemType };
+}
+
+export interface MapPath {
+  a: number;
+  b: number;
+  kind: PathKind;
+  open: boolean; // false while an obstacle still bars it
+}
+
+export interface Overworld {
+  seed: number;
+  hexes: MapHex[];
+  paths: MapPath[];
+  at: number; // the hex the party stands on
+  prev: number; // the hex it came from (the only way out of an unbeaten hex)
+  started: boolean; // false while the DM is still arranging it
+  nodes: number; // primordium nodes claimed
+  nodesNeeded: number; // how many unseal the Heart
+  clock: number; // hive generations: time runs fast here, and every one makes later rooms richer for the DM
+  /** Who is on this expedition (four at most), fixed when it begins. Missing on maps begun before mercenaries existed: those are the main four. */
+  party?: string[];
+  heroes: Record<string, { hp: number }>; // wounds carry between hexes
+  resurrectUsed: boolean; // Knife Handle's gift, once per rest
+  lore: number | null; // the lore hex being played out
+  won: boolean;
+}
+
+export interface HeroStats {
+  damage: number;
+  kills: number;
+  heals: number;
+  downs: number;
+  crits: number;
+  harvested: number;
+  damageTaken: number;
+}
+
+export interface Ledger {
+  gems: Record<GemType, number>;
+  reagents: number;
+  gold: number;
+  heroStats: Record<string, HeroStats>;
+  dmgByType: Record<string, number>;
+  roomsCleared: number;
+  killsByTempl: Record<string, number>;
+  flags: Record<string, number>; // behavioural tallies for hive memory
+  lines: string[];
+}
+
+export interface Campaign {
+  version: number;
+  delvesCompleted: number;
+  delvesAttempted: number;
+  adaptations: string[]; // approved adaptation ids
+  inventory: { gems: Record<GemType, number>; reagents: number; gold: number };
+  lifetime: Record<string, HeroStats>;
+  history: { date: string; result: string; rooms: number; summary: string }[];
+  map?: Overworld | null;
+}
+
+export interface Delve {
+  hex?: number; // set when this delve is an encounter on the overworld map
+  bonus?: number; // extra DM budget in every room (deeper hexes, hive generations)
+  boss?: string; // a fixed boss for the last room
+  rooms: number;
+  index: number; // 0-based
+  kinds: RoomKind[];
+  seed: number;
+  resurrectUsed: boolean;
+  pending: string[]; // adaptation suggestions awaiting DM review (ids)
+  result?: "victory" | "defeat" | "retreat";
+}
+
+export interface Game {
+  phase: Phase;
+  round: number;
+  units: Unit[];
+  room: Room | null;
+  delve: Delve | null;
+  rngState: number;
+  nextId: number;
+  budget: number;
+  income: number;
+  log: string[];
+  campaign: Campaign;
+  ledger: Ledger;
+  heroOrder: string[]; // hero ids in play
+}
+
+// Ability definitions -------------------------------------------------------
+export type Cost = "action" | "bonus" | "free" | "none"; // "none" costs nothing (it may still have limited uses)
+export type TargetKind =
+  | "enemy"
+  | "ally"
+  | "allyOrSelf"
+  | "self"
+  | "tile"
+  | "none"
+  | "downedAlly";
+
+export interface AbilityDef {
+  id: string;
+  name: string;
+  icon: string;
+  cost: Cost;
+  target: TargetKind;
+  range: number; // in tiles (chebyshev-ish distance)
+  radius?: number;
+  uses?: number; // per encounter (0/undefined = at-will)
+  perDelve?: boolean; // its uses come back when a delve starts (on the map: each hex's fight), not with each room
+  kind: string; // handler key
+  desc: string;
+  needsLos?: boolean;
+  param?: any;
+}
+
+export interface UnitTemplate {
+  templ: string;
+  name: string;
+  side: Side;
+  hp: number;
+  def: number;
+  speed: number;
+  save: number;
+  atk: number;
+  cost: number;
+  abilities: string[];
+  tags: string[];
+  resist?: Record<string, number>;
+  ai: string;
+  actions?: number;
+  manual?: boolean;
+  desc: string;
+  isObject?: boolean;
+  // ---- heroes
+  color?: string; // name, token rim and map marker
+  threat?: number; // how much the Vir want this one dead: negative draws them (the healer), positive puts them off
+  /** Barred map paths this hero opens for free, each with the line the journal shows when they do. */
+  talents?: Partial<Record<PathKind, string>>;
+  /** Other shapes this hero can take. A form swaps the ability bar and may change speed, defense, attacks and tags. */
+  forms?: Record<string, UnitForm>;
+  // ---- monsters
+  cr?: number; // challenge rating, for the treasure it carries (see TREASURE in data.ts)
+}
+
+export interface UnitForm {
+  name: string;
+  abilities: string[];
+  actions?: number;
+  speed?: number;
+  def?: number;
+  tags?: string[]; // added to the unit's own while in this form
+  healMult?: number; // healing this unit casts while in this form is multiplied by this (Borc as a tree)
+  desc: string;
+}
+
+// Actions the clients can send ---------------------------------------------
+export type Action =
+  | { type: "move"; unit: string; to: Pos }
+  | { type: "ability"; unit: string; ability: string; target?: Pos; targetUnit?: string; opt?: string }
+  | { type: "endTurn"; unit: string }
+  | { type: "harvest"; unit: string; item: string }
+  | { type: "useReagent"; unit: string; target?: string }
+  | { type: "freeAlly"; unit: string; target: string }; // pull a restrained ally beside you loose (one action)
+
+export interface GameEvent {
+  t: string; // move | hit | miss | cast | heal | spawn | death | text | shake | proj | burst | status | down | revive | loot | tele
+  [k: string]: any;
+}

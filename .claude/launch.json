@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "virband",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["tsx", "server/index.ts"],
+      "port": 3000
+    },
+    {
+      "name": "virband-test",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["tsx", "server/index.ts", "--port=3001", "--saves=saves-test", "--lore=saves-test/lore.json"],
+      "port": 3001
+    }
+  ]
+}

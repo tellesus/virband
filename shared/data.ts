@@ -1,0 +1,811 @@
+import type { AbilityDef, GemType, UnitTemplate, TrapKind, PathKind } from "./types";
+
+// ---------------------------------------------------------------- gems
+export const GEM_INFO: Record<
+  GemType,
+  { name: string; color: string; type: string; dice: string; blurb: string }
+> = {
+  ruby: { name: "Ruby", color: "#e2483d", type: "fire", dice: "2d8", blurb: "Fire. Target burns for 2 rounds." },
+  sapphire: { name: "Sapphire", color: "#4aa3ff", type: "cold", dice: "2d6", blurb: "Cold. Target is slowed." },
+  topaz: { name: "Topaz", color: "#f5c542", type: "lightning", dice: "2d6", blurb: "Lightning. Arcs to a neighbour." },
+  emerald: { name: "Emerald", color: "#5fd36b", type: "acid", dice: "2d6", blurb: "Acid. Target armor is corroded." },
+  jet: { name: "Jet", color: "#a070d8", type: "necrotic", dice: "2d6", blurb: "Necrotic. Sword drinks 10 life." },
+};
+
+export const DAMAGE_COLORS: Record<string, string> = {
+  slashing: "#e8e0d0",
+  piercing: "#e8e0d0",
+  bludgeoning: "#e8e0d0",
+  fire: "#ff7a3a",
+  cold: "#7fd0ff",
+  lightning: "#ffe95a",
+  acid: "#9be04a",
+  poison: "#6fbf4a",
+  necrotic: "#b58ae8",
+  radiant: "#fff3a8",
+  force: "#d9a8ff",
+  psychic: "#ff8ad8",
+};
+
+// ---------------------------------------------------------------- abilities
+const A: AbilityDef[] = [
+  // ---- Knife Handle
+  {
+    id: "sword", name: "Mimic Blade", icon: "⚔", cost: "action", target: "enemy", range: 1, kind: "attack",
+    desc: "One heavy strike with the gem-hungry mimic sword. You get three attacks a turn, each at any enemy in reach.",
+    param: { hits: 1, dmg: "2d8+9", type: "slashing", atk: 0, melee: true, imbue: true },
+  },
+  {
+    id: "echoStrike", name: "Echo Strike", icon: "👤", cost: "action", target: "enemy", range: 1, kind: "attack",
+    desc: "Your echo swings at an enemy next to IT, using your sword. Uses one of your three attacks.",
+    param: { hits: 1, dmg: "2d8+9", type: "slashing", atk: 0, melee: true, imbue: true, fromEcho: true },
+  },
+  {
+    id: "surge", name: "Action Surge", icon: "⚔", cost: "none", target: "none", range: 0, uses: 1, kind: "surge",
+    desc: "Once per room, costing nothing: three more attacks this turn.",
+  },
+  {
+    id: "echoPlace", name: "Conjure Echo", icon: "◌", cost: "bonus", target: "tile", range: 8, kind: "echoPlace",
+    desc: "Place your echo up to 8 tiles away (bonus action). After that, click the echo to command it: moving it is free, and it can strike enemies next to it.",
+  },
+  {
+    id: "swap", name: "Swap Places", icon: "⇄", cost: "free", target: "none", range: 0, kind: "swap",
+    desc: "Instantly trade places with your echo.",
+  },
+  {
+    id: "feed", name: "Feed Gem", icon: "💎", cost: "bonus", target: "none", range: 0, kind: "feed",
+    desc: "Feed a gem to your sword. It gains that element for the rest of the room.",
+  },
+  {
+    id: "shove", name: "Titan Shove", icon: "✋", cost: "action", target: "enemy", range: 1, kind: "shove",
+    desc: "Belt-of-giants strength. Hurl a foe up to 4 tiles away. Walls, pits and acid hurt. Uses one of your three attacks.",
+  },
+  // ---- Fahar
+  {
+    id: "rifle", name: "Fel Shot", icon: "🔫", cost: "action", target: "enemy", range: 16, kind: "attack", needsLos: true,
+    desc: "Devastating rifle shot. Crits on 18+ and crits hit for triple dice. Extra vs demons. Sneak attack: once a turn +5d6 if you fire from hiding, a friend stands beside the target, or the target is prone, restrained or frightened.",
+    param: { hits: 1, dmg: "5d10+10", type: "piercing", atk: 2, ranged: true, critMin: 18, critMult: 3, demonBonus: "3d6" },
+  },
+  {
+    id: "revolvers", name: "Twin Revolvers", icon: "⁂", cost: "action", target: "enemy", range: 7, kind: "attack", needsLos: true,
+    desc: "Four fast shots from your dual revolvers. If the target drops, the remaining shots go to the nearest other enemy in range (never an egg sac: those only get shot if you aim at one). Sneak attack applies once.",
+    param: { hits: 4, dmg: "1d10+7", type: "piercing", atk: 0, ranged: true, critMin: 19, demonBonus: "1d6" },
+  },
+  {
+    id: "tripShot", name: "Trip Shot", icon: "↯", cost: "action", target: "enemy", range: 14, uses: 4, kind: "attack", needsLos: true,
+    desc: "Rifle shot + 1d8. Target is knocked prone (loses its movement). Uses a maneuver die.",
+    param: { hits: 1, dmg: "5d10+10", type: "piercing", atk: 2, ranged: true, critMin: 18, critMult: 3, demonBonus: "3d6", extra: "1d8", maneuver: "trip", group: "maneuver" },
+  },
+  {
+    id: "menaceShot", name: "Menacing Shot", icon: "☠", cost: "action", target: "enemy", range: 14, uses: 4, kind: "attack", needsLos: true,
+    desc: "Rifle shot + 1d8. Target is frightened (-4 to attack) for 2 rounds. Uses a maneuver die.",
+    param: { hits: 1, dmg: "5d10+10", type: "piercing", atk: 2, ranged: true, critMin: 18, critMult: 3, demonBonus: "3d6", extra: "1d8", maneuver: "menace", group: "maneuver" },
+  },
+  {
+    id: "precision", name: "Precision Shot", icon: "◎", cost: "action", target: "enemy", range: 16, uses: 4, kind: "attack", needsLos: true,
+    desc: "Rifle shot with +6 to hit and +1d8. Uses a maneuver die.",
+    param: { hits: 1, dmg: "5d10+10", type: "piercing", atk: 8, ranged: true, critMin: 18, critMult: 3, demonBonus: "3d6", extra: "1d8", maneuver: "precision", group: "maneuver" },
+  },
+  {
+    id: "hide", name: "Slip Away", icon: "🕶", cost: "bonus", target: "none", range: 0, kind: "hide",
+    desc: "Vanish from sight. Enemies only notice you at point blank. A shot from hiding always gets sneak attack (+5d6).",
+  },
+  {
+    id: "disarm", name: "Deft Hands", icon: "🔧", cost: "bonus", target: "tile", range: 2, kind: "disarm",
+    desc: "Disarm a trap, or make one tile of acid, quicksand, spores or vapor safe, within 2 tiles. Fahar also spots hidden traps within 2 tiles and will not walk onto one.",
+  },
+  {
+    id: "dash", name: "Cunning Dash", icon: "»", cost: "bonus", target: "none", range: 0, kind: "dash", uses: 2,
+    desc: "Bonus action, twice a room: extra movement equal to your speed, and you keep your shot.",
+  },
+  {
+    id: "dynamite", name: "Dynamite", icon: "🧨", cost: "action", target: "tile", range: 8, radius: 1, uses: 1, kind: "aoe", needsLos: true,
+    desc: "Once a room: throw a stick of dynamite up to 8 tiles. 6d8 fire to everything in a 3×3 area, DC 17 for half. Hurts friends too, bursts egg sacs, and blows rubble flat.",
+    param: { dmg: "6d8", type: "fire", dc: 17, boom: true, clearRubble: true },
+  },
+  // ---- every hero
+  {
+    id: "dashAll", name: "Dash", icon: "»", cost: "action", target: "none", range: 0, kind: "dashAll",
+    desc: "Give up every attack you have left this turn (you need at least one) to move again, up to your speed.",
+    param: { allActions: true },
+  },
+  // ---- Zaxon
+  {
+    id: "frostbrand", name: "Frostbrand", icon: "❄", cost: "action", target: "enemy", range: 1, kind: "attack",
+    desc: "One crushing strike with the frost-wreathed blade. You get two attacks a turn (three while hasted), each at any enemy in reach. Smite can ride along.",
+    param: { hits: 1, dmg: "3d8+9", type: "slashing", atk: 0, melee: true, bonusDmg: "1d8", bonusType: "cold", smiteable: true },
+  },
+  {
+    // His one level of warlock, with no invocations behind it: the thing he does when he cannot reach anybody.
+    id: "eldritchBlast", name: "Eldritch Blast", icon: "✺", cost: "action", target: "enemy", range: 12, kind: "attack", needsLos: true,
+    desc: "Your one ranged option, and a modest one: three beams of 1d10 force at up to 12 tiles. It takes every attack you have left this turn (you need at least one). If the target drops, the remaining beams go to the next enemy. No smite, no frost.",
+    param: { hits: 3, dmg: "1d10", type: "force", atk: 0, ranged: true, allActions: true },
+  },
+  {
+    id: "haste", name: "Hasten", icon: "⚡", cost: "bonus", target: "self", range: 0, uses: 1, kind: "haste",
+    desc: "For 3 rounds: a third attack each turn, +4 speed, +2 defense.",
+  },
+  {
+    id: "smite", name: "Divine Smite", icon: "✦", cost: "bonus", target: "self", range: 0, uses: 3, kind: "smite",
+    desc: "Your next melee hit adds 4d8 radiant (more vs Vir and undead).",
+  },
+  {
+    id: "challenge", name: "Iron Challenge", icon: "⛨", cost: "bonus", target: "none", range: 6, uses: 2, kind: "challenge",
+    desc: "Every foe within 6 tiles that can see you must target you or suffer -4 to hit, for 2 rounds (hover the button to see the area).",
+  },
+  // ---- Zidrani
+  {
+    id: "pagecut", name: "Page Cut", icon: "📖", cost: "action", target: "enemy", range: 11, kind: "attack", needsLos: true,
+    desc: "Razor-edged phantom pages slice a foe.",
+    param: { hits: 1, dmg: "4d8+7", type: "force", atk: 0, ranged: true, books: 4 },
+  },
+  {
+    id: "guidingBolt", name: "Guiding Bolt", icon: "✴", cost: "action", target: "enemy", range: 14, uses: 3, kind: "attack", needsLos: true,
+    desc: "A lance of radiant light: 7d6 radiant. The target is left glowing for 2 rounds, so the next attack against it gets +5 to hit, and Fahar gets his sneak attack on it.",
+    param: { hits: 1, dmg: "7d6", type: "radiant", atk: 2, ranged: true, books: 3, guide: true },
+  },
+  {
+    id: "fireball", name: "Tome-Fireball", icon: "🔥", cost: "action", target: "tile", range: 14, radius: 2, uses: 3, kind: "aoe", needsLos: true,
+    desc: "The books ignite and detonate. 8d6 fire in a radius, DC 18 for half. Hurts friends too.",
+    param: { dmg: "8d6", type: "fire", dc: 18, books: 6 },
+  },
+  {
+    id: "bindingPages", name: "Binding Pages", icon: "⛓", cost: "action", target: "enemy", range: 10, uses: 2, kind: "bind", needsLos: true,
+    desc: "Pages wrap a foe within 10 tiles. It saves against DC 18 or is restrained for 2 rounds: it cannot move on the hive's next two turns, it is 2 easier to hit, and Fahar gets his sneak attack on it. You are told at once which it was (\"Restrained!\" or \"Resisted\"), and a held Vir wears violet bands marked HELD until it gets loose.",
+    param: { dc: 18, books: 5 },
+  },
+  {
+    id: "lore", name: "Scholar's Insight", icon: "👁", cost: "bonus", target: "none", range: 10, kind: "lore",
+    desc: "Bonus action, no target: the books flare open and read everything within 10 tiles of you, through walls (hover the button to see the area). Every Vir in it shows its exact HP, defense, weaknesses and abilities when you hover it, for the rest of the room; burrowed and ambushing Vir in it are flushed into view for 2 rounds. Hidden traps within 6 tiles are revealed.",
+    param: { trapRange: 6 },
+  },
+  {
+    id: "healWord", name: "Healing Page", icon: "✚", cost: "bonus", target: "allyOrSelf", range: 10, uses: 4, kind: "heal", needsLos: true,
+    desc: "Heal one ally within 10 tiles that you can see for 3d8+12. If that ally is down, it gets them back on their feet, provided they fell this round or last round.",
+    param: { dice: "3d8+12", books: 2 },
+  },
+  {
+    id: "massHeal", name: "Mass Healing Chapter", icon: "❦", cost: "action", target: "none", range: 7, uses: 1, kind: "massHeal",
+    desc: "Every ally within 7 tiles of you heals 6d8, and so do you (hover the button to see the area). A downed ally inside those 7 tiles gets back on their feet as well, but only if they fell this round or last round. It does nothing for anyone farther away, and nothing for the long fallen: that takes Last Page.",
+    param: { dice: "6d8", books: 8 },
+  },
+  {
+    id: "revive", name: "Last Page", icon: "✝", cost: "action", target: "downedAlly", range: 2, uses: 1, kind: "revive",
+    desc: "Once per room: raise a fallen ally within 2 tiles at 40% health, however long they have been down.",
+    param: { pct: 0.4, books: 8 },
+  },
+  {
+    id: "bless", name: "Blessed Margin", icon: "✎", cost: "action", target: "none", range: 10, uses: 2, kind: "bless",
+    desc: "You and every ally within 10 tiles of you gain +3 to attack and +3 to saves for 3 rounds (hover the button to see the area).",
+    param: { books: 6 },
+  },
+
+  // ---- Muddle (mercenary): gnome druid. He has no sheet behind him yet, so every number here is a first pass.
+  {
+    id: "thornWhip", name: "Thorn Whip", icon: "🌿", cost: "action", target: "enemy", range: 6, kind: "attack", needsLos: true,
+    desc: "A vine of thorns lashes out from the staff: 3d6+6 piercing, and on a hit the target is dragged 2 tiles toward you, through whatever lies in between. Drag a foe to within reach of your spirit pack and it is bitten on the spot. Brutes come 1 tile; bosses do not budge.",
+    param: { hits: 1, dmg: "3d6+6", type: "piercing", atk: 1, ranged: true, pull: 2 },
+  },
+  {
+    // Conjure Animals as the 2024 rules have it: not separate beasts but one pack of spirits that savages whatever
+    // comes near. The damage is a die above the book's 3d10 on purpose. All the pack's numbers are in this entry.
+    id: "conjurePack", name: "Conjure Animals", icon: "🐺", cost: "action", target: "tile", range: 10, radius: 1, uses: 2, kind: "pack", needsLos: true,
+    desc: "Twice a room: call a pack of spirit animals, your friends from the woods, to a tile within 10. It stays for the whole room, and a second casting is a second pack. Any Vir within 1 tile of a pack when it arrives, that comes within 1 tile of it, or that ends the hive's turn there takes 4d10 slashing (DC 16 for half), once a round from each pack. A pack never bites the party, and it ignores egg sacs and machines. The packs fade if you go down.",
+    param: { dmg: "4d10", type: "slashing", dc: 16, reach: 1 },
+  },
+  {
+    id: "sendPack", name: "Send the Pack", icon: "🐾", cost: "bonus", target: "tile", range: 10, radius: 1, kind: "packMove", needsLos: true,
+    desc: "Bonus action, in either shape: send a spirit pack to any tile within 10 that you can see. With two packs out, the one nearer that tile goes. It bites every Vir within 1 tile of where it lands that it has not already bitten this round.",
+  },
+  {
+    // Conjure Elemental as the 2024 rules have it: a spirit that stays where it is called and holds one creature fast.
+    // The dice are the book's (8d8, then 4d8 a turn); a save for half on the first grab is ours. All its numbers are here.
+    id: "conjureElemental", name: "Conjure Elemental", icon: "⛰", cost: "action", target: "tile", range: 8, radius: 1, uses: 1, kind: "elemental", needsLos: true,
+    desc: "Once a room: an earth spirit heaves up out of the floor on a tile within 8 and stays there for the whole room. It seizes one Vir within 1 tile, the nearest: 8d8 bludgeoning and restrained in its grip (DC 16: half damage, and it slips away). Each time the hive's turn begins, the Vir it holds strains to break out (DC 16): if it fails it is crushed for 4d8 and stays held. With its hands empty the spirit goes for the next Vir that comes within 1 tile, or one beside it when the hive's turn begins. One Vir at a time, and one try at each Vir a round. It never touches the party, ignores egg sacs and machines, and crumbles if you go down.",
+    param: { dmg: "8d8", hold: "4d8", type: "bludgeoning", dc: 16, reach: 1 },
+  },
+  {
+    id: "plantGrowth", name: "Plant Growth", icon: "☘", cost: "action", target: "tile", range: 10, radius: 3, uses: 1, kind: "zone", needsLos: true,
+    desc: "Once a room: everything within 3 tiles chokes with roots and creepers for 4 rounds. The Vir pay 3 movement for every tile of it. It parts for the party. Flyers and burrowed worms ignore it.",
+    param: { fx: "growth", turns: 4 },
+  },
+  {
+    id: "remedy", name: "Forest Remedy", icon: "🍃", cost: "bonus", target: "allyOrSelf", range: 8, uses: 3, kind: "heal", needsLos: true,
+    desc: "Moss, berries and a kind word: heal an ally 2d8+8. Gets a downed ally back on their feet if they fell this round or last round. Works in either shape.",
+    param: { dice: "2d8+8", books: 0 },
+  },
+  {
+    id: "wildShape", name: "Wild Shape", icon: "🐒", cost: "bonus", target: "none", range: 0, uses: 2, kind: "shape",
+    desc: "Twice a room: become a spider monkey. Faster (speed 7), harder to hit (DEF 17), two lance attacks a turn, and a climber: tall walls and quicksand are no trouble, and on a tall wall you have the high ground (+2 to hit, +2 defense), on Bill's back too. The staff becomes a monkey-sized lance. No new spells while you are a monkey (you can still send a pack you have already called, and the earth spirit stays), but you can call Bill the Bird to ride.",
+    param: { form: "monkey" },
+  },
+  {
+    id: "monkeyLance", name: "Monkey Lance", icon: "➹", cost: "action", target: "enemy", range: 2, kind: "attack", needsLos: true,
+    desc: "The staff, shrunk to a lance: 1d10+6 piercing plus 1d8 more piercing from the staff's magic, with 2 tiles of reach. Two of these a turn.",
+    param: { hits: 1, dmg: "1d10+6", type: "piercing", atk: 1, melee: true, bonusDmg: "1d8", bonusType: "piercing" },
+  },
+  {
+    id: "callBill", name: "Call Bill", icon: "🦅", cost: "free", target: "none", range: 0, kind: "mount",
+    desc: "Free: whistle up Bill the Bird, a falcon big enough to carry a monkey. While you ride him you fly: over pits, rubble, quicksand, acid and traps, 3 tiles faster, and Falcon Dive opens up. Bill leaves when you change back or go down.",
+    param: { name: "Bill", speed: 3 },
+  },
+  {
+    id: "falconDive", name: "Falcon Dive", icon: "⤵", cost: "action", target: "enemy", range: 8, uses: 2, kind: "dive", needsLos: true,
+    desc: "Twice a room, riding Bill: stoop on an enemy up to 8 tiles away. You land beside it and the lance arrives first: 3d10+6 piercing, and a hit knocks it prone. Costs one of your two attacks and no movement.",
+    param: { hits: 1, dmg: "3d10+6", type: "piercing", atk: 2, melee: true, maneuver: "trip" },
+  },
+  {
+    id: "revert", name: "Gnome Again", icon: "🧙", cost: "bonus", target: "none", range: 0, kind: "shape",
+    desc: "Bonus action: back to your own shape, with your plant spells. Bill sets you down first (not over a pit).",
+    param: { form: "" },
+  },
+
+  // ---- Borc (mercenary): firbolg druid, more a healer out of a video game than a tabletop druid. No sheet behind him:
+  // every number is a first pass. His heals over time are the `hot` blocks; the tree's bonus is `healMult` on his form.
+  {
+    id: "silverBeam", name: "Silver Beam", icon: "☾", cost: "action", target: "enemy", range: 12, kind: "attack", needsLos: true,
+    desc: "A silvery beam of arcane light comes down on one foe within 12: 2d8 force and 2d8 radiant. No limit. Not while you are a tree.",
+    param: { hits: 1, dmg: "2d8", type: "force", atk: 1, ranged: true, bonusDmg: "2d8", bonusType: "radiant" },
+  },
+  {
+    id: "rejuvenation", name: "Rejuvenation", icon: "❀", cost: "bonus", target: "allyOrSelf", range: 10, uses: 4, kind: "hot", needsLos: true,
+    desc: "Bonus action: an ally within 10 (or you) heals 12 at the end of each round, for 3 rounds. It stacks with Regrowth's trickle; casting it again on the same ally starts its 3 rounds afresh. It cannot get a downed ally up, and it ends if they go down. As a tree: 18 a round.",
+    param: { hot: { amt: 12, turns: 3 } },
+  },
+  {
+    id: "regrowth", name: "Regrowth", icon: "✚", cost: "action", target: "allyOrSelf", range: 10, uses: 3, kind: "heal", needsLos: true,
+    desc: "Heal an ally within 10 (or yourself) for 4d8+12 now, and 6 more at the end of each round for 3 rounds. It gets a downed ally back on their feet if they fell this round or last round. As a tree, half as much again of both.",
+    param: { dice: "4d8+12", books: 0, hot: { amt: 6, turns: 3 } },
+  },
+  {
+    id: "entanglingRoots", name: "Entangling Roots", icon: "❧", cost: "action", target: "enemy", range: 10, uses: 3, kind: "roots", needsLos: true,
+    desc: "Roots burst up under one Vir within 10. It saves against DC 17 or takes 3d8 piercing and is restrained for 2 rounds (cannot move, 2 easier to hit, Fahar gets his sneak attack), and the roots crush it for 3d8 more each time the hive's turn begins while they hold. On a save: half damage and no hold. Works as a tree. Not on egg sacs or machines.",
+    param: { dmg: "3d8", type: "piercing", dc: 17, rounds: 2 },
+  },
+  {
+    id: "treeForm", name: "Tree of Life", icon: "🌳", cost: "bonus", target: "none", range: 0, uses: 2, kind: "shape",
+    desc: "Twice a room: take root as a tree. Every heal you cast is half as much again (and a trickle keeps that bonus after you change back), you are harder to hurt (DEF 17), and Tranquility opens up. But you are slow (speed 3) and cannot cast Silver Beam or Sunbeam. Roots, Rejuvenation, Regrowth and Recycle still work.",
+    param: { form: "tree" },
+  },
+  {
+    id: "tranquility", name: "Tranquility", icon: "❁", cost: "action", target: "none", range: 4, uses: 1, kind: "massHeal",
+    desc: "Tree only, once a room: you and every ally within 4 tiles heal 3d8, half as much again for being a tree (hover the button to see the area). A downed ally in reach gets back on their feet if they fell this round or last round.",
+    param: { dice: "3d8", books: 0 },
+  },
+  {
+    id: "borcRevert", name: "Walk Again", icon: "🚶", cost: "bonus", target: "none", range: 0, kind: "shape",
+    desc: "Bonus action: pull up your roots and be yourself again, with Silver Beam and Sunbeam back.",
+    param: { form: "" },
+  },
+  {
+    // Three lanes wide, to the far wall. It burns only the hive: the party stands in it unharmed. The shape is laneTiles in program.ts.
+    id: "sunbeam", name: "Sunbeam", icon: "☀", cost: "action", target: "tile", range: 40, uses: 1, perDelve: true, kind: "sunbeam",
+    desc: "Once a delve: a beam of burning sunlight three tiles wide, from you to the far wall, in one of four directions (click a tile that way). The outline shows what it covers as far as the party has explored; the beam itself carries on through the dark to the wall. Every Vir in it takes 5d8 radiant and 5d8 fire (DC 18 for half). It passes over the party without harm, and it burns egg sacs to ash: nothing hatches. Not while you are a tree.",
+    param: { dmg: "5d8", type: "radiant", dmg2: "5d8", type2: "fire", dc: 18, half: 1 },
+  },
+  {
+    id: "recycle", name: "Recycle", icon: "♻", cost: "bonus", target: "none", range: 0, uses: 1, perDelve: true, kind: "recycle",
+    desc: "Once a delve, a bonus action: roll 1d6. That many of the reagents the party is holding (or all of them, if it holds fewer) each stretch into two, so the pack gains that many tonics. They count as reagents in the delve's report. Needs at least one reagent in the pack.",
+    param: { dice: "1d6" },
+  },
+
+  // ---- Enemy abilities
+  {
+    id: "bite", name: "Gnash", icon: "", cost: "action", target: "enemy", range: 1, kind: "attack",
+    desc: "", param: { hits: 1, dmg: "1d8+4", type: "piercing", atk: 0, melee: true },
+  },
+  {
+    id: "blade2", name: "Soap-Blade", icon: "", cost: "action", target: "enemy", range: 1, kind: "attack",
+    desc: "", param: { hits: 2, dmg: "1d10+6", type: "slashing", atk: 0, melee: true },
+  },
+  {
+    id: "acidSpit", name: "Acid Spit", icon: "", cost: "action", target: "enemy", range: 9, kind: "attack", needsLos: true,
+    desc: "", param: { hits: 1, dmg: "2d8+5", type: "acid", atk: 0, ranged: true, pool: true },
+  },
+  {
+    id: "erupt", name: "Erupt", icon: "", cost: "action", target: "enemy", range: 1, kind: "attack",
+    desc: "", param: { hits: 1, dmg: "2d8+5", type: "piercing", atk: 0, melee: true, maneuver: "trip", eruptBonus: true },
+  },
+  {
+    id: "burrow", name: "Burrow", icon: "", cost: "bonus", target: "none", range: 0, kind: "burrow",
+    desc: "Dive beneath the sand, untargetable, until you erupt.",
+  },
+  {
+    id: "useTunnel", name: "Use Tunnel", icon: "", cost: "bonus", target: "tile", range: 40, kind: "tunnel",
+    desc: "Vir only: step into a tunnel mouth and emerge from another.",
+  },
+  {
+    id: "rotBlessing", name: "Rotten Blessing", icon: "", cost: "action", target: "ally", range: 9, kind: "heal", needsLos: true,
+    desc: "", param: { dice: "3d8+8", books: 0, enemy: true },
+  },
+  {
+    id: "maggotBolt", name: "Maggot Bolt", icon: "", cost: "action", target: "enemy", range: 9, kind: "attack", needsLos: true,
+    desc: "", param: { hits: 1, dmg: "3d8+5", type: "necrotic", atk: 0, ranged: true },
+  },
+  {
+    id: "brood", name: "Brood Call", icon: "", cost: "action", target: "none", range: 0, uses: 2, kind: "summon",
+    desc: "Calls forth maggotlings.", param: { templ: "maggotling", n: 2 },
+  },
+  {
+    id: "rotBurst", name: "Rot Burst", icon: "", cost: "action", target: "tile", range: 10, radius: 2, uses: 3, kind: "aoe", needsLos: true,
+    desc: "", param: { dmg: "6d6", type: "necrotic", dc: 17 },
+  },
+  {
+    id: "larvalBolt", name: "Larval Bolt", icon: "", cost: "action", target: "enemy", range: 9, kind: "attack", needsLos: true,
+    desc: "", param: { hits: 1, dmg: "3d10+4", type: "poison", atk: 1, ranged: true },
+  },
+  {
+    id: "maul", name: "Rending Maul", icon: "", cost: "action", target: "enemy", range: 1, kind: "attack",
+    desc: "", param: { hits: 2, dmg: "2d10+8", type: "bludgeoning", atk: 0, melee: true },
+  },
+  {
+    id: "cleave3", name: "Dissolving Cleave", icon: "", cost: "action", target: "enemy", range: 1, kind: "attack",
+    desc: "", param: { hits: 3, dmg: "2d8+8", type: "slashing", atk: 0, melee: true, corrode: true },
+  },
+  {
+    id: "imp", name: "Vir-Venom Sting", icon: "", cost: "action", target: "enemy", range: 1, kind: "attack",
+    desc: "", param: { hits: 1, dmg: "2d6+6", type: "poison", atk: 0, melee: true },
+  },
+  {
+    id: "archer", name: "Splinter Shot", icon: "", cost: "action", target: "enemy", range: 13, kind: "attack", needsLos: true,
+    desc: "", param: { hits: 1, dmg: "2d8+7", type: "piercing", atk: 0, ranged: true },
+  },
+  // Bosses
+  {
+    id: "fiendClaws", name: "Maggot-Riddled Claws", icon: "", cost: "action", target: "enemy", range: 2, kind: "attack",
+    desc: "", param: { hits: 2, dmg: "3d8+9", type: "slashing", atk: 0, melee: true },
+  },
+  {
+    id: "wail", name: "Maggot Wail", icon: "", cost: "action", target: "none", range: 0, radius: 5, uses: 2, kind: "aoeSelf",
+    desc: "", param: { dmg: "5d8", type: "psychic", dc: 18, fright: true },
+  },
+  {
+    id: "burstOpen", name: "Burst Open", icon: "", cost: "bonus", target: "none", range: 0, uses: 2, kind: "summon",
+    desc: "", param: { templ: "maggotling", n: 3 },
+  },
+  {
+    id: "hellfire", name: "Hellfire Pulse", icon: "", cost: "action", target: "tile", range: 13, radius: 2, uses: 2, kind: "aoe", needsLos: true,
+    desc: "", param: { dmg: "7d6", type: "fire", dc: 18 },
+  },
+  {
+    id: "acidLash", name: "Acid Lash", icon: "", cost: "action", target: "enemy", range: 3, kind: "attack",
+    desc: "", param: { hits: 2, dmg: "3d8+8", type: "acid", atk: 0, melee: true, corrode: true },
+  },
+  {
+    id: "eggBarrage", name: "Egg Barrage", icon: "", cost: "action", target: "none", range: 0, uses: 2, kind: "eggs",
+    desc: "", param: { n: 2 },
+  },
+  // ---- The Infested Lich: a long bar of spells. He cannot be killed while his phylactery stands.
+  {
+    id: "graveBolt", name: "Grave Bolt", icon: "☄", cost: "action", target: "enemy", range: 13, kind: "attack", needsLos: true,
+    desc: "Two bolts of grave-light at one hero: 3d8+7 necrotic each. No limit.",
+    param: { hits: 2, dmg: "3d8+7", type: "necrotic", atk: 0, ranged: true },
+  },
+  {
+    id: "rotBloom", name: "Bloom of Rot", icon: "✺", cost: "action", target: "tile", range: 13, radius: 2, uses: 3, kind: "aoe", needsLos: true,
+    desc: "A bloom of rot bursts on a tile: 8d6 necrotic to every hero within 2 (DC 18 for half). It spares the hive.",
+    param: { dmg: "8d6", type: "necrotic", dc: 18 },
+  },
+  {
+    id: "lifeDrain", name: "Life Drain", icon: "❦", cost: "action", target: "enemy", range: 6, uses: 3, kind: "drain", needsLos: true,
+    desc: "Pulls the life out of one hero within 6: 6d8 necrotic (DC 18 for half), and the lich heals by what it deals.",
+    param: { dmg: "6d8", type: "necrotic", dc: 18 },
+  },
+  {
+    id: "graspingDead", name: "Grasping Dead", icon: "✋", cost: "action", target: "enemy", range: 10, uses: 2, kind: "grasp", needsLos: true,
+    desc: "Dead hands come up through the floor under one hero: 3d8 necrotic, and restrained through their next turn (DC 18: no hold). A restrained hero cannot move and is 2 easier to hit; an ally beside them can spend an action to pull them free.",
+    param: { dmg: "3d8", type: "necrotic", dc: 18, rounds: 2 },
+  },
+  {
+    id: "hollowScream", name: "Hollow Scream", icon: "◉", cost: "action", target: "none", range: 0, radius: 4, uses: 2, kind: "aoeSelf",
+    desc: "A scream from a throat full of grubs: 4d8 psychic to every hero within 4, and frightened for 2 rounds (4 worse to hit) on a failed DC 18 save. Zaxon's aura shields those beside him from the fear.",
+    param: { dmg: "4d8", type: "psychic", dc: 18, fright: true },
+  },
+  {
+    id: "raiseHollow", name: "Raise the Hollow", icon: "⚰", cost: "action", target: "none", range: 0, uses: 2, kind: "summon",
+    desc: "Two Hollow Archers claw up out of the floor within 3 tiles of him. They act from the hive's next turn and carry no gold.",
+    param: { templ: "archer", n: 2 },
+  },
+  {
+    id: "phylacteryCall", name: "Phylactery's Call", icon: "⌖", cost: "bonus", target: "none", range: 0, uses: 2, kind: "recall",
+    desc: "Bonus action: he comes apart into grubs and pours back together beside his phylactery, wherever he was. Use it to get out of a ring of blades, or to stand guard over the jar.",
+  },
+  // ---- The Clockwork Warden: it does nothing at once. Each of these is an instruction: queued now, run when the hive's
+  // next turn begins, on the tiles it was locked to when queued.
+  {
+    id: "progBeam", name: "Beam", icon: "⟶", cost: "action", target: "tile", range: 40, kind: "program",
+    desc: "Instruction. Click any tile east, south, west or north of it: a beam one tile wide runs that way from where it stands until it meets rock (it strikes a tall wall and whoever is up on it, and stops there). When it runs: 10d10 force to every hero on those tiles (DC 17 for half). It spares the hive.",
+    param: { op: "beam", dmg: "10d10", type: "force", dc: 17 },
+  },
+  {
+    id: "progSlam", name: "Slam", icon: "◎", cost: "action", target: "none", range: 0, radius: 2, kind: "program",
+    desc: "Instruction. Every tile within 2 of where it stands, tall walls included. When it runs: 8d8 bludgeoning to every hero there (DC 17 for half), and those who fail are thrown 2 tiles back.",
+    param: { op: "slam", dmg: "8d8", type: "bludgeoning", dc: 17, radius: 2, push: 2 },
+  },
+  {
+    id: "progClamp", name: "Clamp", icon: "⊓", cost: "action", target: "none", range: 2, kind: "program",
+    desc: "Instruction. The 5×5 square around it. When it runs, the nearest hero in the square is seized: 4d8 bludgeoning, and restrained through their next turn (DC 17: no hold). Queue a Beam through them next round. An ally beside a restrained hero can spend an action to pull them free.",
+    param: { op: "clamp", dmg: "4d8", type: "bludgeoning", dc: 17, reach: 2, rounds: 2 },
+  },
+  {
+    id: "progAssemble", name: "Assemble", icon: "⚙", cost: "action", target: "tile", range: 3, uses: 3, kind: "program",
+    desc: "Instruction. Click a tile of open floor within 3. When it runs, a Gear-Grub Drone is built there, and acts on that same turn. If anyone is standing on the tile, nothing is built: the party can block it.",
+    param: { op: "assemble", templ: "drone", range: 3 },
+  },
+  {
+    id: "progMarch", name: "March", icon: "⇶", cost: "action", target: "tile", range: 40, kind: "program",
+    desc: "Instruction. Click a direction: it marches up to 6 tiles in a straight line, stopping at rock, a pit or a machine. When it runs: every hero in its way takes 6d8 bludgeoning (DC 17 for half), is knocked aside, and is knocked prone on a failed save. Vir step aside unhurt. Instructions queued after a March are measured from where the March ends.",
+    param: { op: "march", dmg: "6d8", type: "bludgeoning", dc: 17, tiles: 6 },
+  },
+  {
+    id: "progRepair", name: "Repair", icon: "✚", cost: "action", target: "none", range: 0, uses: 2, kind: "program",
+    desc: "Instruction. When it runs it mends itself for 60, unless the party has dealt it 40 damage or more since this was queued: then the repair is interrupted and nothing happens.",
+    param: { op: "repair", heal: 60, interrupt: 40 },
+  },
+  {
+    id: "progClear", name: "Rewrite", icon: "⌫", cost: "none", target: "none", range: 0, kind: "progClear",
+    desc: "Wipes what you have queued this turn and gives the instructions back, so you can queue again. It does not give back its step: writing a program roots it for the turn.",
+  },
+  {
+    id: "glitchSpray", name: "Maggot Spray", icon: "≋", cost: "bonus", target: "tile", range: 6, radius: 1, kind: "aoe", needsLos: true,
+    desc: "Glitch: only below a third of its health, once a turn, and never announced. The casing splits and sprays: 5d8 acid to every hero in a 3×3 area within 6 (DC 17 for half). Happens at once.",
+    param: { dmg: "5d8", type: "acid", dc: 17, glitch: true },
+  },
+  {
+    id: "glitchBurst", name: "Casing Splits", icon: "❋", cost: "bonus", target: "none", range: 0, uses: 2, kind: "summon",
+    desc: "Glitch: only below a third of its health, once a turn, and never announced. Three maggotlings pour out of its casing at once.",
+    param: { templ: "maggotling", n: 3, glitch: true },
+  },
+  {
+    id: "droneSaw", name: "Saw Arm", icon: "", cost: "action", target: "enemy", range: 1, kind: "attack",
+    desc: "", param: { hits: 1, dmg: "2d8+6", type: "slashing", atk: 0, melee: true },
+  },
+];
+
+export const ABILITIES: Record<string, AbilityDef> = Object.fromEntries(A.map((a) => [a.id, a]));
+
+// ---------------------------------------------------------------- units
+const T: UnitTemplate[] = [
+  // Heroes
+  {
+    templ: "knife", name: "Knife Handle", side: "hero", hp: 165, def: 17, speed: 6, save: 8, atk: 13, cost: 0, actions: 3,
+    abilities: ["sword", "echoStrike", "echoPlace", "swap", "feed", "shove", "surge", "dashAll"], tags: ["hero", "halfelf", "godgift"], ai: "hero",
+    color: "#3fb6a8",
+    talents: { gate: "Knife Handle sets his shoulder to the slab and heaves. The gate screams open." },
+    desc: "Half-elf echo knight. Three attacks a turn, and an Action Surge once a room. His mimic sword eats gems and spits out magic. Carries a demigod's gift: one free resurrection per delve.",
+  },
+  {
+    templ: "fahar", name: "Fahar", side: "hero", hp: 118, def: 17, speed: 7, save: 9, atk: 13, cost: 0,
+    abilities: ["rifle", "revolvers", "tripShot", "menaceShot", "precision", "dynamite", "hide", "dash", "disarm", "dashAll"], tags: ["hero", "human", "sneak", "trapsense"], ai: "hero",
+    color: "#f0d9a0", threat: -1,
+    talents: { rubble: "Fahar packs the rubble with charges, lights the fuse and strolls back round the corner. The tunnel is open." },
+    desc: "Rogue-gunslinger. One rifle shot a turn that hits like a siege weapon, harder still with sneak attack; twin revolvers for close work, and one stick of dynamite a room. Spots and disarms traps.",
+  },
+  {
+    templ: "zaxon", name: "Zaxon", side: "hero", hp: 185, def: 23, speed: 5, save: 10, atk: 13, cost: 0, actions: 2,
+    abilities: ["frostbrand", "haste", "smite", "challenge", "eldritchBlast", "dashAll"], tags: ["hero", "warforged", "aura", "climber"], ai: "hero",
+    resist: { poison: 0.5 },
+    color: "#9aa6b4",
+    talents: { climb: "Zaxon walks down the wall like a spider and anchors a line for the others." },
+    desc: "Warforged blade-paladin. Two attacks a turn, three while hasted. Terrifying armor, and auras that harden his allies. A weak Eldritch Blast for when nothing is in reach. Spider climb: only he can walk onto tall walls (the rock with bone rungs), and up there he has the high ground: +2 to hit and +2 defense, where nothing on the floor can follow him.",
+  },
+  {
+    templ: "zidrani", name: "Zidrani", side: "hero", hp: 108, def: 18, speed: 6, save: 11, atk: 12, cost: 0,
+    abilities: ["pagecut", "guidingBolt", "fireball", "bindingPages", "lore", "healWord", "massHeal", "bless", "revive", "dashAll"], tags: ["hero", "kalashtar", "books"], ai: "hero",
+    color: "#4fd08a", threat: -2,
+    talents: { dark: "Zidrani's Guiding Bolt streaks down the tunnel and hangs there like a star. The way is lit, and she has seen what waits at the far end." },
+    desc: "Kalashtar knowledge cleric. Phantom books orbit her and burst into spells. Her healing gets the freshly downed back up, and her Last Page raises the fallen once a room.",
+  },
+  // Mercenaries
+  {
+    templ: "muddle", name: "Muddle", side: "hero", hp: 120, def: 16, speed: 5, save: 11, atk: 12, cost: 0,
+    abilities: ["thornWhip", "conjurePack", "sendPack", "conjureElemental", "plantGrowth", "remedy", "wildShape", "dashAll"], tags: ["hero", "gnome"], ai: "hero",
+    color: "#5b9cff", threat: -1,
+    talents: { climb: "Muddle shrinks into a spider monkey, skitters down the resin with a rope in his tail, and ties it off at the bottom." },
+    forms: {
+      monkey: {
+        name: "Spider monkey", abilities: ["monkeyLance", "falconDive", "callBill", "sendPack", "remedy", "revert", "dashAll"],
+        actions: 2, speed: 7, def: 17, tags: ["climber"],
+        desc: "Muddle in his favourite shape: a spider monkey with a lance, still wearing the hat. Two attacks a turn, climbs tall walls, and can ride Bill the Bird into the air.",
+      },
+    },
+    desc: "Gnome druid, a mercenary: he lives in the woods with his friends and came for his share of the gold. He calls packs of spirit animals to savage the Vir and steers them round the fight, raises an earth spirit that holds one Vir fast, chokes the floor with Plant Growth, drags foes about with Thorn Whip, and patches up friends the way he does animals. His real trick is Wild Shape: a spider monkey with a lance, riding Bill the Bird.",
+  },
+  {
+    templ: "borc", name: "Borc", side: "hero", hp: 130, def: 15, speed: 6, save: 12, atk: 12, cost: 0,
+    abilities: ["silverBeam", "rejuvenation", "regrowth", "entanglingRoots", "treeForm", "sunbeam", "recycle", "dashAll"], tags: ["hero", "firbolg"], ai: "hero",
+    color: "#f08a3c", threat: -2,
+    talents: { dark: "Borc lifts one big hand. A column of silver light comes down at the far end of the tunnel and stays there, like a moon somebody hung up. The way is lit, and he has seen what waits at the far end." },
+    forms: {
+      tree: {
+        name: "Tree of Life", abilities: ["rejuvenation", "regrowth", "tranquility", "entanglingRoots", "recycle", "borcRevert", "dashAll"],
+        speed: 3, def: 17, healMult: 1.5,
+        desc: "Borc as a tree, still with the hair. Every heal he casts is half as much again and Tranquility opens up, but he is slow and cannot cast Silver Beam or Sunbeam.",
+      },
+    },
+    desc: "Firbolg druid, a mercenary: a gentle giant in robes with a great cloud of green hair, here for his share and to tidy up. He heals better than anyone: Rejuvenation and Regrowth keep mending for rounds after they are cast. He calls a silver beam down on the Vir, roots one fast, and once a delve burns a whole lane clear with Sunbeam. As a Tree of Life he heals harder still and gives up his attacks. And he recycles: once a delve he stretches the party's reagents into more tonics.",
+  },
+  {
+    templ: "echo", name: "Echo", side: "hero", hp: 30, def: 16, speed: 0, save: 5, atk: 0, cost: 0,
+    abilities: [], tags: ["echo"], ai: "none", desc: "A phantom copy of Knife Handle.", isObject: true,
+  },
+  // Vir roster
+  {
+    templ: "maggotling", cr: 0.5, name: "Maggotling", side: "enemy", hp: 22, def: 12, speed: 6, save: 2, atk: 6, cost: 1,
+    abilities: ["bite", "useTunnel"], tags: ["vir"], ai: "melee", desc: "Person-sized maggot. Fast, hungry, and mostly mouth.",
+  },
+  {
+    templ: "soldier", cr: 4, name: "Unfurled Soldier", side: "enemy", hp: 70, def: 16, speed: 5, save: 5, atk: 9, cost: 3,
+    abilities: ["blade2", "useTunnel"], tags: ["vir"], ai: "melee", desc: "The maggot's head has split open and a not-quite-human torso rises, gripping a soapy green blade.",
+  },
+  {
+    templ: "spitter", cr: 3, name: "Acid Spitter", side: "enemy", hp: 48, def: 14, speed: 5, save: 4, atk: 9, cost: 3,
+    abilities: ["acidSpit", "useTunnel"], tags: ["vir"], ai: "ranged", desc: "Lobs globs of corrosive bile that pool on the ground.",
+  },
+  {
+    templ: "burrower", cr: 3, name: "Tunneler Worm", side: "enemy", hp: 52, def: 15, speed: 8, save: 4, atk: 9, cost: 3,
+    abilities: ["erupt", "burrow"], tags: ["vir", "burrower"], ai: "burrower", desc: "Swims beneath the sand, then erupts under a victim's feet.",
+  },
+  {
+    templ: "archer", cr: 3, name: "Hollow Archer", side: "enemy", hp: 45, def: 15, speed: 5, save: 3, atk: 9, cost: 3,
+    abilities: ["archer"], tags: ["vir", "undead"], resist: { poison: 0, necrotic: 0.5 }, ai: "ranged",
+    desc: "A skeleton packed with wriggling maggots, firing bone splinters.",
+  },
+  {
+    templ: "priest", cr: 5, name: "Infested Priest", side: "enemy", hp: 62, def: 14, speed: 5, save: 7, atk: 9, cost: 5,
+    abilities: ["rotBlessing", "maggotBolt", "brood"], tags: ["vir", "undead", "caster"], resist: { necrotic: 0.5, poison: 0 }, ai: "support",
+    desc: "A desiccated cleric whose chest cavity writhes. Mends the Vir and calls the brood.",
+  },
+  {
+    templ: "mage", cr: 6, name: "Maggot-Mage", side: "enemy", hp: 56, def: 13, speed: 5, save: 8, atk: 10, cost: 5,
+    abilities: ["rotBurst", "larvalBolt"], tags: ["vir", "undead", "caster"], resist: { necrotic: 0.5, poison: 0 }, ai: "caster",
+    desc: "A wizard-corpse robed in larvae, hurling blooms of rot.",
+  },
+  {
+    templ: "brute", cr: 8, name: "Infested Brute", side: "enemy", hp: 165, def: 16, speed: 6, save: 6, atk: 10, cost: 6,
+    abilities: ["maul", "useTunnel"], tags: ["vir", "beast", "brute"], ai: "melee",
+    desc: "A great desert beast hollowed out by the hive. When it bleeds, tunnelers pour out.",
+  },
+  {
+    templ: "champion", cr: 9, name: "Unfurled Champion", side: "enemy", hp: 145, def: 19, speed: 6, save: 8, atk: 12, cost: 8,
+    abilities: ["cleave3", "useTunnel"], tags: ["vir", "elite"], ai: "melee", desc: "A veteran of the hive, blade eating at armor.",
+  },
+  {
+    templ: "imp", cr: 3, name: "Summoned Imp", side: "enemy", hp: 45, def: 17, speed: 8, save: 5, atk: 9, cost: 4,
+    abilities: ["imp"], tags: ["demon", "flying"], resist: { fire: 0, poison: 0.5 }, ai: "melee",
+    desc: "A real demon, dragged in by someone who should know better. Fahar's rifle loves these.",
+  },
+  {
+    templ: "eggsac", name: "Egg Sac", side: "enemy", hp: 32, def: 8, speed: 0, save: 0, atk: 0, cost: 2,
+    abilities: [], tags: ["vir", "sac"], ai: "sac", isObject: true,
+    desc: "A pulsing sac. When it ruptures, maggotlings pour out.",
+  },
+  // The device at the Heart: three conduits that pour stolen time into the hive. They are objects: they never act, the
+  // DM cannot buy them, and the fight does not wait for them (a room with only objects left is cleared).
+  {
+    templ: "conduitHaste", name: "Quickening Conduit", side: "enemy", hp: 55, def: 10, speed: 0, save: 0, atk: 0, cost: 0,
+    abilities: [], tags: ["device"], ai: "sac", isObject: true,
+    desc: "Part of the device at the Heart. On every time surge the lesser Vir act as if hasted: one more attack and 4 more movement. Smash it and that stops.",
+  },
+  {
+    templ: "conduitBrood", name: "Hatching Conduit", side: "enemy", hp: 55, def: 10, speed: 0, save: 0, atk: 0, cost: 0,
+    abilities: [], tags: ["device"], ai: "sac", isObject: true,
+    desc: "Part of the device at the Heart. On every time surge all egg sacs hatch at once, two maggotlings crawl out of time beside it, and the hive gains 4 budget. Smash it and that stops.",
+  },
+  {
+    templ: "conduitMend", name: "Mending Conduit", side: "enemy", hp: 55, def: 10, speed: 0, save: 0, atk: 0, cost: 0,
+    abilities: [], tags: ["device"], ai: "sac", isObject: true,
+    desc: "Part of the device at the Heart. On every time surge wounds run backwards: the Matriarch heals 40 and every other Vir 10. Smash it and that stops.",
+  },
+  // Bosses
+  {
+    templ: "pitfiend", cr: 15, name: "Maw of Sanspire", side: "enemy", hp: 430, def: 21, speed: 7, save: 12, atk: 15, cost: 0,
+    abilities: ["fiendClaws", "wail", "burstOpen", "hellfire"], tags: ["vir", "demon", "boss"], resist: { fire: 0, poison: 0.5 },
+    ai: "boss", actions: 2, manual: true,
+    desc: "A fiend the hive has swallowed and rebuilt. Maggots seethe in every wound.",
+  },
+  {
+    templ: "matriarch", cr: 16, name: "Hive Matriarch", side: "enemy", hp: 400, def: 20, speed: 6, save: 12, atk: 15, cost: 0,
+    abilities: ["acidLash", "eggBarrage", "burstOpen", "wail"], tags: ["vir", "boss"], resist: { acid: 0, poison: 0.5 },
+    ai: "boss", actions: 2, manual: true,
+    desc: "The oldest of the Vir in this hive, bloated with brood and unfurled to its full height.",
+  },
+  // The lich is in two pieces. He is the one who fights; the phylactery is the one that has to die. It drops beside
+  // the tile he is placed on. At 0 HP he collapses and reforms next to it two rounds later with half his health; break
+  // the phylactery and he is gone for good, standing or not. While he stands it takes half damage.
+  {
+    templ: "lich", cr: 15, name: "Infested Lich", side: "enemy", hp: 260, def: 19, speed: 6, save: 12, atk: 15, cost: 0,
+    abilities: ["graveBolt", "rotBloom", "lifeDrain", "graspingDead", "hollowScream", "raiseHollow", "phylacteryCall"],
+    tags: ["vir", "undead", "boss", "caster"], resist: { necrotic: 0, poison: 0, cold: 0.5 },
+    ai: "lich", actions: 2, manual: true,
+    desc: "A wizard who would not die, and then the hive found him. His phylactery drops beside the tile you place him on, and it is what has to be destroyed: at 0 HP he collapses and reforms beside it two rounds later with half his health, with whatever spells he had left. Break the phylactery and he is gone for good. While he stands, it takes half damage.",
+  },
+  {
+    templ: "phylactery", name: "Phylactery", side: "enemy", hp: 180, def: 15, speed: 0, save: 6, atk: 0, cost: 0,
+    abilities: [], tags: ["phylactery"], resist: { necrotic: 0.5, poison: 0, psychic: 0 }, ai: "sac", isObject: true,
+    desc: "The lich's soul in a jar of grubs. Break it and he dies for good, standing or not. While he stands it takes half damage; while he lies collapsed it takes all of it. It is not hidden: the party sees it as soon as it is in their sight.",
+  },
+  // The Warden announces what it is going to do. See shared/program.ts and "the Clockwork Warden" in the engine.
+  {
+    templ: "warden", cr: 15, name: "Clockwork Warden", side: "enemy", hp: 520, def: 21, speed: 3, save: 12, atk: 15, cost: 0,
+    abilities: ["progBeam", "progSlam", "progClamp", "progAssemble", "progMarch", "progRepair", "progClear", "glitchSpray", "glitchBurst"],
+    tags: ["vir", "construct", "boss", "program"], resist: { poison: 0, psychic: 0.5 },
+    ai: "warden", actions: 2, manual: true,
+    desc: "A machine of Mechanus, sent through the portal to shut it, with the hive now packed into its casing. It still runs its orders and announces every one. Each turn: it runs the two instructions queued last round, takes a short step (3), then you queue the next two, which everyone sees painted on the floor. Whatever you leave empty it fills in itself. Below two thirds of its health the second instruction is unreadable to the players; below a third it also gets one unannounced Vir action a turn.",
+  },
+  {
+    templ: "drone", cr: 2, name: "Gear-Grub Drone", side: "enemy", hp: 42, def: 16, speed: 5, save: 4, atk: 9, cost: 0,
+    abilities: ["droneSaw"], tags: ["vir", "construct"], resist: { poison: 0.5 }, ai: "melee",
+    desc: "A small machine the Warden bolts together, with a grub at the controls.",
+  },
+];
+
+export const TEMPLATES: Record<string, UnitTemplate> = Object.fromEntries(T.map((t) => [t.templ, t]));
+
+// ---------------------------------------------------------------- who can be played
+/** The main characters: the four the story is about. */
+export const MAIN_HEROES = ["knife", "fahar", "zaxon", "zidrani"];
+/** Mercenaries: hired for a share of the gold. In play they are party members like any other; the difference is lore. */
+export const MERCENARIES: string[] = ["muddle", "borc"];
+/** Everyone who can be played. A party is at most PARTY_MAX of these. */
+export const ROSTER = [...MAIN_HEROES, ...MERCENARIES];
+/** Rooms are balanced for four. Fewer is allowed (and harder); more is not. */
+export const PARTY_MAX = 4;
+export const heroColor = (id: string) => TEMPLATES[id]?.color ?? "#e8dcc0";
+
+/** What a unit can do in the shape it is in right now: its ability bar, attacks a turn, speed and defense. */
+export function kitOf(u: { templ: string; form?: string }) {
+  const t = TEMPLATES[u.templ];
+  const f = u.form ? t?.forms?.[u.form] : undefined;
+  return {
+    abilities: f?.abilities ?? t?.abilities ?? [],
+    actions: f?.actions ?? t?.actions ?? 1,
+    speed: f?.speed ?? t?.speed ?? 0,
+    def: f?.def ?? t?.def ?? 0,
+    tags: [...(t?.tags ?? []), ...(f?.tags ?? [])],
+    form: f,
+  };
+}
+/** Every ability a template has in any of its shapes. */
+export function allAbilities(templ: string): string[] {
+  const t = TEMPLATES[templ];
+  return [...new Set([...(t?.abilities ?? []), ...Object.values(t?.forms ?? {}).flatMap((f) => f.abilities)])];
+}
+
+// Things the DM can spawn, ordered for the palette.
+export const SPAWNABLE = [
+  "maggotling", "soldier", "spitter", "burrower", "archer", "priest", "mage",
+  "brute", "champion", "imp", "eggsac",
+];
+
+export const BOSSES = ["pitfiend", "matriarch", "lich", "warden"];
+
+// ---------------------------------------------------------------- plant zones (a hero's spells on the ground)
+/**
+ * What a tile of each zone does. `cost` is the movement it takes to enter on foot (flyers and burrowed worms ignore
+ * zones); `foesOnly` zones part for the party. How long a zone lasts and how big it is are on the ability that makes it.
+ */
+export const ZONES: Record<string, { name: string; cost: number; foesOnly: boolean; tip: string }> = {
+  growth: {
+    name: "Plant Growth", cost: 3, foesOnly: true,
+    tip: "Plant Growth: the Vir pay 3 movement for every tile of it. It parts for the party. Flyers and burrowed worms ignore it.",
+  },
+};
+
+// ---------------------------------------------------------------- DM budget
+export const TRAP_COSTS: Record<TrapKind, { name: string; cost: number; desc: string }> = {
+  barbs: { name: "Barbed Snare", cost: 2, desc: "Hidden. 3d10 piercing and restrained a round." },
+  spores: { name: "Spore Pod", cost: 2, desc: "Hidden. Bursts into a poison cloud." },
+  collapse: { name: "Tunnel Collapse", cost: 3, desc: "Hidden. 4d8 crushing in radius 1, leaves rubble." },
+};
+/** What the DM reads when hovering a trap in the palette: the whole rule, not the one-line summary. */
+export const TRAP_TIPS: Record<TrapKind, string> = {
+  barbs: "One tile. The hero who steps on it takes 3d10 piercing, stops there, and is restrained for a round (no movement, 2 easier to hit).",
+  spores: "One tile. The hero who steps on it takes 2d6 poison and stops, and a 3×3 spore cloud hangs there for 3 rounds: 2d6 poison at the end of each round to anyone in it who is not Vir.",
+  collapse: "One tile. The roof comes down on the hero who steps on it: 4d8 bludgeoning to everyone within 1 tile, and the tiles around turn to rubble.",
+};
+export const TRAP_RULES = "Traps are hidden from the players until someone steps on one. Only heroes set them off; the Vir walk over them. Fahar notices any within 2 tiles, stops short of it, and can disarm it; Scholar's Insight reveals those within 6 tiles; a flyer passes over. Not on a pit, and one to a tile.";
+
+export const TERRAIN_COSTS: Record<"quicksand" | "acidpool" | "vapor" | "rubble", { name: string; cost: number; desc: string }> = {
+  quicksand: { name: "Quicksand Patch", cost: 2, desc: "Turns one tile of open floor to quicksand. It costs 2 movement to enter, and whoever walks in stops there and is sunk: half movement on its next turn. It catches the Vir as well as heroes. Climbers (Zaxon, Muddle as a monkey) and flyers are not caught. Fahar can pack it firm." },
+  acidpool: { name: "Acid Pool", cost: 2, desc: "Turns one tile of open floor to acid: 2d6 acid to anything that walks into it, and again to anything standing in it when the round ends. It burns the Vir as well as heroes. Flyers pass over it, Titan Shove can throw a foe in, and Fahar can neutralise it." },
+  vapor: { name: "Noxious Vapor", cost: 2, desc: "A 3×3 cloud that hangs for 3 rounds: 1d6 poison at the end of each round to anyone in it who is not Vir. It does not block sight or movement. Fahar can clear a tile of it." },
+  rubble: { name: "Rubble", cost: 1, desc: "One tile of rough ground: it costs 2 movement to cross (flyers 1). It does not block sight. Dynamite blows it flat." },
+};
+
+// ---------------------------------------------------------------- gold (D&D 2024 Dungeon Master's Guide, chapter 7)
+/**
+ * Gold follows the two treasure tables of the 2024 Dungeon Master's Guide, both read by challenge rating:
+ *   "Random Individual Treasure": what one monster carries.   CR 0-4: 3d6 gp · 5-10: 2d8 x 10 gp · 11-16: 2d10 x 10 pp · 17+: 2d8 x 100 pp
+ *   "Random Treasure Hoard":      a hoard.                    CR 0-4: 2d4 x 100 gp · 5-10: 8d10 x 100 gp · 11-16: 8d8 x 1,000 gp · 17+: 6d10 x 10,000 gp
+ * Everything is kept in gold pieces (1 platinum = 10 gold). The book prints the CR 11-16 hoard as "8d8 x 10,000" with
+ * an average of 36,000; the average only fits x 1,000, so that is what is used here.
+ * Checked against online copies of the tables: the hoard rows and the first two individual rows. NOT checked: the two
+ * platinum rows of the individual table (CR 11-16 and 17+), which are from memory. Only bosses use them. Compare with
+ * the book (pages 120-121) and correct the numbers below if they differ.
+ * The party is around level 13, so its own tier is CR 11-16. Each row: the highest CR it covers, dice, sides, multiplier.
+ */
+export const TREASURE = {
+  carried: [{ cr: 4, n: 3, d: 6, x: 1 }, { cr: 10, n: 2, d: 8, x: 10 }, { cr: 16, n: 2, d: 10, x: 100 }, { cr: 99, n: 2, d: 8, x: 1000 }],
+  hoard: [{ cr: 4, n: 2, d: 4, x: 100 }, { cr: 10, n: 8, d: 10, x: 100 }, { cr: 16, n: 8, d: 8, x: 1000 }, { cr: 99, n: 6, d: 10, x: 10000 }],
+  pouchCr: 5, // a pouch on the floor (seeded, or placed by the DM): what a dead delver was carrying, the CR 5-10 individual row
+  cacheCr: [10, 10, 4], // a cache on the hive map is a small hoard, by ring: (the Heart), the inner ring, the rim. Lore gifts of gold use the same row.
+};
+const treasureRow = (kind: "carried" | "hoard", cr: number) => TREASURE[kind].find((r) => cr <= r.cr) ?? TREASURE[kind][TREASURE[kind].length - 1];
+/** Roll a row of a treasure table. `die(sides)` rolls one die, so the caller chooses the source of randomness. */
+export function treasureGold(kind: "carried" | "hoard", cr: number, die: (sides: number) => number): number {
+  const row = treasureRow(kind, cr);
+  let sum = 0;
+  for (let i = 0; i < row.n; i++) sum += die(row.d);
+  return sum * row.x;
+}
+/** The row as the book writes it, for tooltips: "2d8 × 10 gp". */
+export function treasureDice(kind: "carried" | "hoard", cr: number): string {
+  const row = treasureRow(kind, cr);
+  return `${row.n}d${row.d}${row.x > 1 ? " × " + row.x.toLocaleString("en-US") : ""} gp`;
+}
+export const crText = (cr: number) => (cr === 0.5 ? "1/2" : cr === 0.25 ? "1/4" : String(cr));
+
+/** Treasure costs the DM nothing. Placing it ADDS this much budget: more loot for the party, more monsters to earn it. */
+export const TREASURE_COSTS = {
+  gem: { name: "Gemstone", gain: 3 },
+  reagent: { name: "Vir Reagent", gain: 2 },
+  gold: { name: "Gold Pouch", gain: 1 },
+};
+
+// ---------------------------------------------------------------- hive memory
+export interface Adaptation {
+  id: string;
+  name: string;
+  desc: string;
+  why: string;
+  test: (l: any) => boolean; // l = ledger summary
+  resist?: Record<string, number>;
+  defBonus?: number;
+  budgetBonus?: number;
+  healBonus?: number;
+  detect?: number;
+}
+
+export const ADAPTATIONS: Adaptation[] = [
+  {
+    id: "cinder", name: "Cinder-Skinned Brood", why: "The party leaned hard on fire.",
+    desc: "Vir take half damage from fire.", test: (l) => l.pct.fire >= 0.25, resist: { fire: 0.5 },
+  },
+  {
+    id: "frostblood", name: "Antifreeze Ichor", why: "Cold damage kept dropping the brood.",
+    desc: "Vir take half damage from cold.", test: (l) => l.pct.cold >= 0.15, resist: { cold: 0.5 },
+  },
+  {
+    id: "gleam", name: "Lightless Eyes", why: "Radiant light was burning them out.",
+    desc: "Vir take half damage from radiant.", test: (l) => l.pct.radiant >= 0.12, resist: { radiant: 0.5 },
+  },
+  {
+    id: "plating", name: "Chitin Plating", why: "Shots and blades found their mark too easily.",
+    desc: "All Vir gain +1 defense.", test: (l) => l.pct.piercing + l.pct.slashing >= 0.5, defBonus: 1,
+  },
+  {
+    id: "gluttony", name: "Gorge-Brood", why: "The party cut through swarms with ease.",
+    desc: "The DM gains +3 budget in every room.", test: (l) => l.kills >= 18, budgetBonus: 3,
+  },
+  {
+    id: "graveHunger", name: "Grave Hunger", why: "A great deal of healing kept the party standing.",
+    desc: "Vir healing is 50% stronger.", test: (l) => l.heals >= 150, healBonus: 0.5,
+  },
+  {
+    id: "voidSight", name: "Void-Sight", why: "Stealth and vanishing tricks were used.",
+    desc: "Vir notice hidden heroes at 4 tiles instead of 2.", test: (l) => l.flags.hide >= 2, detect: 4,
+  },
+  {
+    id: "forcefast", name: "Warded Skins", why: "Force magic shredded them.",
+    desc: "Vir take half damage from force.", test: (l) => l.pct.force >= 0.2, resist: { force: 0.5 },
+  },
+];
+
+export const ROOM_NAMES = [
+  "The Gaping Larder", "Brood Nursery", "Weeping Warrens", "The Soap-Slick Gallery", "Hollow Reliquary",
+  "Chitin Cathedral", "The Sagging Hall", "Larval Pits", "Maw Gallery", "Bone-Salt Vault",
+  "The Dripping Throat", "Wormwalk", "Spawning Chancel", "The Gnawed Crypt", "Sanspire's Undercroft",
+];
+
+export const BOSS_ROOM_NAMES = ["The Primordium Heart", "Throne of Grubs", "The Last Burrow", "Maw of the Hive"];

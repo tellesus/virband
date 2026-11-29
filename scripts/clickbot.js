@@ -1,0 +1,1144 @@
+// runDelve(): plays a whole 4-room delve through the real buttons: begin combat, clear, descend, boss room,
+// boss ability by hand, victory screen, hive adaptations, back to the lobby.
+// Run in the DM tab at a fresh lobby:  await (await import('/clickbot.js')).runDelve()
+export async function runDelve() {
+  const V = window.__virband;
+  const w = (ms) => new Promise((r) => setTimeout(r, ms));
+  const out = [];
+  const errs = [];
+  window.addEventListener("error", (e) => errs.push(e.message));
+  const rec = (name, ok, note = "") => out.push({ name, ok, note });
+  const view = () => V.view;
+  const dm = async (a) => { V.send({ type: "dm", action: a }); await w(180); };
+  const byText = (txt) => [...document.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(txt));
+  const free = (x, y) => {
+    const r = view().room;
+    if (x < 0 || y < 0 || x >= r.w || y >= r.h) return false;
+    if (r.tiles[y * r.w + x] !== "s") return false;
+    return !view().units.some((u) => u.pos.x === x && u.pos.y === y);
+  };
+  const ring = (p, d) => {
+    const res = [];
+    for (let dy = -d; dy <= d; dy++) for (let dx = -d; dx <= d; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) !== d) continue;
+      if (free(p.x + dx, p.y + dy)) res.push({ x: p.x + dx, y: p.y + dy });
+    }
+    return res;
+  };
+  const enemies = () => view().units.filter((u) => u.side === "enemy");
+  if (view().phase !== "lobby") return [{ name: "start", ok: false, note: "Needs a fresh lobby (phase is " + view().phase + ")." }];
+  const before = view().delvesCompleted;
+  for (const el of document.querySelectorAll(".hcard")) { if (!el.classList.contains("mine")) { el.click(); await w(200); } }
+  document.getElementById("rooms").value = "4";
+  document.getElementById("startDelve").click();
+  await w(900);
+  rec("delve starts with 4 rooms", view().phase === "setup" && view().delve.rooms === 4);
+
+  for (let room = 0; room < 4; room++) {
+    const tag = `room ${room + 1}`;
+    rec(`${tag}: setup phase, 4 heroes placed`, view().phase === "setup" && view().units.filter((u) => u.side === "hero").length === 4, view().room?.name);
+    const last = room === 3;
+    if (last) rec(`${tag}: boss is waiting`, enemies().some((u) => u.tags.includes("boss")), enemies().map((u) => u.name).join(", "));
+    if (!enemies().length || !last) {
+      // place a maggot through the palette: click its button, then a tile
+      const h = view().units.find((u) => u.side === "hero");
+      const spot = [3, 4, 2, 5].map((d) => ring(h.pos, d)[0]).find(Boolean);
+      const pb = byText("Maggotling");
+      if (pb && spot) { pb.click(); await w(120); V.clickTile(spot.x, spot.y); await w(300); window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); }
+      rec(`${tag}: place a maggot from the palette`, enemies().some((u) => u.templ === "maggotling"), V.toast() || "");
+    }
+    byText("Begin combat").click(); await w(700);
+    rec(`${tag}: Begin combat`, view().phase === "players", V.toast() || "");
+
+    if (last) {
+      // let the boss act by hand: end the hero phase, select the boss, press one of its abilities
+      const forceEnd = byText("Force end of hero phase"); if (forceEnd) { forceEnd.click(); await w(500); }
+      rec(`${tag}: Force end of hero phase button`, view().phase === "dm");
+      const boss = enemies().find((u) => u.tags.includes("boss"));
+      if (boss && view().phase === "dm") {
+        V.clickTile(boss.pos.x, boss.pos.y); await w(200);
+        const btns = [...document.querySelectorAll("#bottom .abtn[data-i]")];
+        rec(`${tag}: boss shows an ability bar`, V.sel === boss.id && btns.length > 0, btns.map((b) => b.querySelector(".an")?.textContent).join(", "));
+        const selfBtn = btns.find((b) => !b.disabled && ["none", "self"].includes(V.ABILITIES[V.TEMPLATES[boss.templ].abilities[+b.dataset.i]].target));
+        const mark = () => { const b = view().units.find((u) => u.id === boss.id); return JSON.stringify(view().log.slice(-4)) + view().units.length + JSON.stringify(b?.program ?? "") + JSON.stringify(b?.uses ?? "") + (b ? b.actions + "/" + b.bonus : ""); };
+        const logBefore = mark();
+        if (selfBtn) { selfBtn.click(); await w(600); }
+        rec(`${tag}: boss ability fires when clicked`, !!selfBtn && mark() !== logBefore, selfBtn?.querySelector(".an")?.textContent || "no self-target ability enabled");
+        const end = byText("End hive phase"); if (end) { end.click(); await w(500); }
+        rec(`${tag}: End hive phase`, view().phase === "players" || view().phase === "delveEnd");
+      }
+    }
+    // finish the room quickly: the DM strikes every enemy dead
+    for (let guard = 0; guard < 12 && enemies().length && (view().phase === "players" || view().phase === "dm"); guard++)
+      for (const e of enemies()) await dm({ type: "setHp", id: e.id, hp: 0 });
+    await w(500);
+    if (!last) {
+      rec(`${tag}: cleared screen appears`, view().phase === "cleared" && !!document.getElementById("next"));
+      const n = document.getElementById("next"); if (n) { n.click(); await w(900); }
+      rec(`${tag}: Descend to the next room`, view().phase === "setup" && view().delve.index === room + 1);
+    } else {
+      rec(`${tag}: victory screen appears`, view().phase === "delveEnd" && view().delve.result === "victory" && !!document.getElementById("finish"), view().phase + " / " + view().delve?.result);
+      const fin = document.getElementById("finish"); if (fin) { fin.click(); await w(900); }
+      rec("Return to lobby button", view().phase === "lobby");
+      rec("campaign counts the finished delve", view().delvesCompleted === before + 1, `${before} -> ${view().delvesCompleted}`);
+    }
+  }
+  rec("no script errors during the delve", errs.length === 0, errs.slice(0, 3).join(" | "));
+  return out;
+}
+
+// runAbandon(): the DM's "Abandon delve" button, the in-page question window, and both ways a delve can be called off.
+// Run in the DM tab at a fresh lobby; it ends in the lobby:  await (await import('/clickbot.js')).runAbandon()
+export async function runAbandon() {
+  const V = window.__virband;
+  const w = (ms) => new Promise((r) => setTimeout(r, ms));
+  const out = [];
+  const errs = [];
+  window.addEventListener("error", (e) => errs.push(e.message));
+  const rec = (name, ok, note = "") => out.push({ name, ok: !!ok, note });
+  const view = () => V.view;
+  const dm = async (a) => { V.send({ type: "dm", action: a }); await w(180); };
+  const byText = (txt) => [...document.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(txt));
+  const askShown = () => document.getElementById("ask").className === "show";
+  const askBtn = (txt) => [...document.querySelectorAll("#ask button")].find((b) => b.textContent.trim().startsWith(txt));
+  const free = (x, y) => {
+    const r = view().room;
+    if (x < 0 || y < 0 || x >= r.w || y >= r.h) return false;
+    if (r.tiles[y * r.w + x] !== "s") return false;
+    return !view().units.some((u) => u.pos.x === x && u.pos.y === y);
+  };
+  const next = (p) => {
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy) && free(p.x + dx, p.y + dy)) return { x: p.x + dx, y: p.y + dy };
+    return null;
+  };
+  const start = async () => {
+    for (const el of document.querySelectorAll(".hcard")) { if (!el.classList.contains("mine")) { el.click(); await w(200); } }
+    document.getElementById("rooms").value = "4";
+    document.getElementById("startDelve").click();
+    await w(900);
+  };
+  if (view().phase !== "lobby") return [{ name: "start", ok: false, note: "Needs a fresh lobby (phase is " + view().phase + ")." }];
+  await start();
+  const inv0 = JSON.stringify(view().inventory); // nothing can be picked up before combat begins
+  const done0 = view().delvesCompleted;
+  rec("delve starts", view().phase === "setup");
+
+  // the question window: opens, Escape and Cancel both leave the delve alone
+  const ab = document.getElementById("dmAbandon");
+  rec("Abandon delve button is in the DM panel", !!ab);
+  ab?.click(); await w(150);
+  rec("Abandon opens the question window", askShown() && !!askBtn("Retreat") && !!askBtn("Erase") && !!askBtn("Cancel"));
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); await w(150);
+  rec("Escape closes it, delve untouched", !askShown() && view().phase === "setup");
+  document.getElementById("dmAbandon")?.click(); await w(150);
+  askBtn("Cancel")?.click(); await w(300);
+  rec("Cancel closes it, delve untouched", !askShown() && view().phase === "setup");
+
+  const begin = async () => { // combat needs at least one enemy; put a maggot well away from the party
+    const k = view().units.find((u) => u.side === "hero");
+    let far = null;
+    for (let d = 5; d <= 9 && !far; d++) for (let dy = -d; dy <= d && !far; dy++) if (free(k.pos.x + d, k.pos.y + dy)) far = { x: k.pos.x + d, y: k.pos.y + dy };
+    if (far) await dm({ type: "spawn", templ: "maggotling", pos: far });
+    byText("Begin combat").click(); await w(700);
+  };
+
+  // pick something up, so that erasing has something to roll back
+  await begin();
+  rec("combat begins", view().phase === "players", V.toast() || "");
+  const h = view().units.find((u) => u.side === "hero" && u.templ !== "echo");
+  const spot = next(h.pos);
+  if (spot) { await dm({ type: "treasure", kind: "gold", pos: spot }); V.clickTile(h.pos.x, h.pos.y); await w(150); V.clickTile(spot.x, spot.y); await w(500); }
+  rec("a hero picks up gold", JSON.stringify(view().inventory) !== inv0, `gold ${JSON.parse(inv0).gold} -> ${view().inventory.gold}`);
+  // hotkeys must not reach the game while a question is open (E would end the selected hero's turn)
+  V.clickTile(view().units.find((u) => u.id === h.id).pos.x, view().units.find((u) => u.id === h.id).pos.y); await w(150);
+  document.getElementById("dmAbandon")?.click(); await w(150);
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "e" })); await w(300);
+  rec("hotkeys are ignored while the question is open", askShown() && V.sel === h.id && !view().units.find((u) => u.id === h.id).done);
+  askBtn("Cancel")?.click(); await w(200);
+  byText("Maggotling")?.click(); await w(120); // leave a palette item armed across the jump
+
+  // erase: lobby, campaign as it was, seats kept
+  document.getElementById("dmAbandon")?.click(); await w(150);
+  askBtn("Erase")?.click(); await w(900);
+  rec("Erase: back in the lobby", view().phase === "lobby" && !askShown() && !!document.getElementById("startDelve"), view().phase);
+  rec("Erase: loot rolled back", JSON.stringify(view().inventory) === inv0, `gold ${view().inventory.gold}`);
+  rec("Erase: not counted as a finished delve", view().delvesCompleted === done0);
+  rec("Erase: all four heroes still seated", Object.keys(view().lobby.taken).length === 4);
+
+  // a new delve starts clean
+  await start();
+  rec("a new delve starts after erasing", view().phase === "setup" && view().delve.index === 0);
+  rec("nothing is left armed from the erased delve", !document.querySelector(".pal.on") && !V.armed);
+
+  // Concede through its own question window, then retreat from the cleared screen
+  await begin();
+  byText("Concede room")?.click(); await w(150);
+  rec("Concede opens the question window", askShown() && !!askBtn("Concede room"));
+  askBtn("Concede room")?.click(); await w(800);
+  rec("Concede room: cleared screen", view().phase === "cleared" && !!document.getElementById("next"), view().phase);
+  document.getElementById("abandon2")?.click(); await w(150);
+  rec("Abandon is offered on the cleared screen", askShown());
+  askBtn("Retreat")?.click(); await w(900);
+  const head = document.querySelector("#overlay .modal h1")?.textContent ?? "";
+  rec("Retreat: summary screen", view().phase === "delveEnd" && view().delve.result === "retreat" && head.includes("WITHDRAWS"), `${view().phase} / ${view().delve?.result} / ${head}`);
+  rec("Retreat: not counted as a win", view().delvesCompleted === done0);
+  rec("Retreat: one room on the record", view().ledger.roomsCleared === 1);
+  document.getElementById("finish")?.click(); await w(900);
+  rec("Return to lobby after a retreat", view().phase === "lobby");
+
+  // Reset campaign asks first, and Cancel leaves it alone
+  document.getElementById("resetCamp")?.click(); await w(150);
+  rec("Reset campaign opens the question window", askShown() && !!askBtn("Erase campaign"));
+  askBtn("Cancel")?.click(); await w(200);
+  rec("Reset campaign: Cancel keeps the campaign", !askShown() && view().phase === "lobby");
+  rec("no script errors", errs.length === 0, errs.slice(0, 3).join(" | "));
+  return out;
+}
+
+// Click-bot: drives the REAL user interface (DOM button clicks + canvas clicks at real pixel positions)
+// through every hero ability, and reports which ones visibly did something.
+// Run it in the DM tab on a fresh server (lobby):  await (await import('/clickbot.js')).run()
+export async function run() {
+  const V = window.__virband;
+  const w = (ms) => new Promise((r) => setTimeout(r, ms));
+  const out = [];
+  const rec = (name, ok, note = "") => out.push({ name, ok, note });
+  const view = () => V.view;
+  const unit = (id) => view().units.find((u) => u.id === id);
+  const dm = async (a) => { V.send({ type: "dm", action: a }); await w(150); };
+  const free = (x, y) => {
+    const r = view().room;
+    if (x < 0 || y < 0 || x >= r.w || y >= r.h) return false;
+    if (r.tiles[y * r.w + x] !== "s") return false;
+    return !view().units.some((u) => u.pos.x === x && u.pos.y === y);
+  };
+  const ring = (p, d) => {
+    const res = [];
+    for (let dy = -d; dy <= d; dy++) for (let dx = -d; dx <= d; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) !== d) continue;
+      if (free(p.x + dx, p.y + dy)) res.push({ x: p.x + dx, y: p.y + dy });
+    }
+    return res;
+  };
+  const buttonFor = (templ, abilityId) => {
+    const i = V.TEMPLATES[templ].abilities.indexOf(abilityId);
+    return document.querySelector(`#bottom .abtn[data-i="${i}"]`);
+  };
+  const byText = (txt) => [...document.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(txt));
+  const brute = () => view().units.find((u) => u.templ === "brute");
+  const finger = (heroId) => {
+    const h = unit(heroId), b = brute(), v = view();
+    return JSON.stringify([h && [h.pos, h.actions, h.bonus, h.free, h.uses, h.status, h.hp, h.moveLeft, h.hidden, h.imbue, h.smite, h.done], b && [b.hp, b.pos, b.status],
+      v.units.filter((u) => u.side === "hero").map((u) => [u.hp, u.status]), v.units.length, v.log.slice(-5), v.inventory]);
+  };
+  const newRound = async () => {
+    if (view().phase === "players") { V.send({ type: "endPlayersPhase" }); await w(250); }
+    if (view().phase === "dm") { V.send({ type: "endDmPhase" }); await w(300); }
+  };
+  const select = async (id) => {
+    const esc = () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    esc(); esc(); // the first drops anything left armed; with nothing armed, Esc lets go of the selection (the DM's deselect)
+    const h = unit(id); V.clickTile(h.pos.x, h.pos.y); await w(120); return V.sel === id;
+  };
+  const prep = async (heroId) => {
+    await dm({ type: "healAll" });
+    const b = brute();
+    if (!b) return false;
+    await dm({ type: "setHp", id: b.id, hp: b.maxHp });
+    const h = unit(heroId);
+    if (Math.max(Math.abs(b.pos.x - h.pos.x), Math.abs(b.pos.y - h.pos.y)) !== 1) {
+      const spot = ring(h.pos, 1)[0];
+      if (spot) await dm({ type: "moveUnit", id: b.id, pos: spot });
+    }
+    return true;
+  };
+
+  // ---------- lobby: seat all four heroes with real clicks, start
+  if (view().phase !== "lobby") return [{ name: "start", ok: false, note: "Run this on a fresh server in the lobby (phase is " + view().phase + ")." }];
+  for (const el of document.querySelectorAll(".hcard")) { if (!el.classList.contains("mine")) { el.click(); await w(200); } }
+  rec("lobby: seat 4 heroes by clicking cards", Object.keys(view().lobby.taken).length === 4);
+  document.getElementById("startDelve").click();
+  await w(800);
+  rec("lobby: Descend button starts delve", view().phase === "setup");
+  await dm({ type: "addBudget", amount: 80 });
+  const k0 = unit("knife");
+  const spot0 = ring(k0.pos, 3)[0] || ring(k0.pos, 2)[0] || ring(k0.pos, 4)[0];
+  await dm({ type: "spawn", templ: "brute", pos: spot0 });
+  rec("setup: brute placed", !!brute());
+  byText("Begin combat").click();
+  await w(700);
+  rec("setup: Begin combat button", view().phase === "players");
+
+  // ---------- movement by clicking a green tile
+  for (const id of ["knife", "fahar", "zaxon", "zidrani"]) {
+    const okSel = await select(id);
+    const h = unit(id);
+    const dest = ring(h.pos, 2)[0] || ring(h.pos, 1)[0];
+    const before = JSON.stringify(h.pos);
+    if (dest) { V.clickTile(dest.x, dest.y); await w(350); }
+    rec(`${id}: select by clicking token`, okSel);
+    rec(`${id}: move by clicking a tile`, JSON.stringify(unit(id).pos) !== before, V.toast() || "");
+  }
+  await newRound();
+
+  // ---------- every ability of every hero, one per round
+  for (const id of ["knife", "fahar", "zaxon", "zidrani"]) {
+    const templ = unit(id).templ;
+    for (const aid of V.TEMPLATES[templ].abilities) {
+      const def = V.ABILITIES[aid];
+      const label = `${id}: ${def.name}`;
+      await prep(id);
+      if (aid === "healWord" || aid === "massHeal") await dm({ type: "setHp", id, hp: 40 });
+      if (aid === "feed") { // walk onto a gem first so there is something to feed
+        const gs = ring(unit(id).pos, 1)[0];
+        if (gs) { await dm({ type: "treasure", kind: "gem", pos: gs }); await select(id); V.clickTile(gs.x, gs.y); await w(350); }
+      }
+      let special = null; // a tile this ability has to be aimed at
+      if (aid === "disarm") { // needs something to disarm: the DM lays a snare two tiles away
+        const ts = ring(unit(id).pos, 2)[0];
+        if (ts) { await dm({ type: "trap", kind: "barbs", pos: ts }); special = ts; }
+      }
+      if (aid === "revive") { // needs a fallen friend within two tiles: Fahar is moved beside her and dropped to 0
+        const ns = ring(unit(id).pos, 1)[0];
+        if (ns) { await dm({ type: "moveUnit", id: "fahar", pos: ns }); await dm({ type: "setHp", id: "fahar", hp: 0 }); special = ns; }
+      }
+      if (aid === "hide") { // hiding needs distance from enemies: the brute, and any maggot it has bled by now
+        const near = () => view().units.filter((u) => u.side === "enemy" && Math.max(Math.abs(u.pos.x - unit(id).pos.x), Math.abs(u.pos.y - unit(id).pos.y)) <= 2);
+        for (const e of near()) {
+          const far = [6, 7, 5, 8, 4, 9].map((d) => ring(unit(id).pos, d)[0]).find(Boolean);
+          if (far) await dm({ type: "moveUnit", id: e.id, pos: far });
+        }
+      }
+      if (aid === "echoStrike" || aid === "swap") { // needs an echo: conjure one next to the brute through the UI
+        // stand the brute somewhere with open ground beside it
+        const open = [2, 3, 1].flatMap((d) => ring(unit(id).pos, d)).find((p) => ring(p, 1).length > 0);
+        if (open) await dm({ type: "moveUnit", id: brute().id, pos: open });
+        await select(id);
+        const b = brute();
+        const es = ring(b.pos, 1).find((p) => Math.max(Math.abs(p.x - unit(id).pos.x), Math.abs(p.y - unit(id).pos.y)) <= 8);
+        if (!view().units.some((u) => u.templ === "echo")) { buttonFor(templ, "echoPlace").click(); await w(120); if (es) { V.clickTile(es.x, es.y); await w(350); } }
+        else if (es) { const e = view().units.find((u) => u.templ === "echo"); V.clickTile(e.pos.x, e.pos.y); await w(120); V.clickTile(es.x, es.y); await w(350); }
+      }
+      if (!(await select(id))) { rec(label, false, "could not select hero"); await newRound(); continue; }
+      const before = finger(id);
+      if (aid === "echoStrike") {
+        // the real flow: click the echo, then click the enemy beside it
+        const e = view().units.find((u) => u.templ === "echo");
+        if (!e) { rec(label, false, "no echo was conjured"); await newRound(); continue; }
+        V.clickTile(e.pos.x, e.pos.y); await w(150);
+        const sel = V.echoSel;
+        const b = brute();
+        V.clickTile(b.pos.x, b.pos.y); await w(400);
+        rec(label + " (click echo, click enemy)", sel && finger(id) !== before, V.toast() || "");
+        await newRound();
+        continue;
+      }
+      const b = buttonFor(templ, aid);
+      if (!b) { rec(label, false, "no button"); await newRound(); continue; }
+      if (b.disabled) { rec(label, false, "button disabled"); await newRound(); continue; }
+      b.click(); await w(150);
+      if (aid === "feed") {
+        const g = document.querySelector("#bottom [data-feed]:not([disabled])");
+        if (g) { g.click(); await w(350); }
+      } else if (def.target !== "none" && def.target !== "self") {
+        if (V.armed !== aid) { rec(label, false, "did not arm: " + (V.toast() || "")); await newRound(); continue; }
+        let tp;
+        if (special) tp = special;
+        else if (def.target === "enemy") tp = brute().pos;
+        else if (def.target === "tile") tp = aid === "echoPlace" ? ring(unit(id).pos, 2)[0] : brute().pos;
+        else tp = unit(id).pos; // ally / allyOrSelf
+        V.clickTile(tp.x, tp.y); await w(400);
+      } else await w(300);
+      rec(label, finger(id) !== before, V.toast() || "");
+      if (aid === "revive") {
+        rec("zidrani: Last Page gets the fallen hero up", !unit("fahar").down && unit("fahar").hp > 0, "fahar hp " + unit("fahar").hp);
+        await dm({ type: "healAll" });
+      }
+      if (aid === "disarm") rec("fahar: the snare is gone after Deft Hands", !(view().room.traps || []).some((t) => special && t.pos.x === special.x && t.pos.y === special.y));
+      await newRound();
+    }
+  }
+
+  // ---------- echo: move it by clicking it then a tile, go back by clicking the hero
+  await select("knife");
+  let e = view().units.find((u) => u.templ === "echo");
+  if (!e) { buttonFor("knife", "echoPlace").click(); await w(120); const p = ring(unit("knife").pos, 2)[0]; V.clickTile(p.x, p.y); await w(350); e = view().units.find((u) => u.templ === "echo"); }
+  if (e) {
+    V.clickTile(e.pos.x, e.pos.y); await w(150);
+    rec("echo: clicking it selects it", V.echoSel === true);
+    const to = ring(unit("knife").pos, 3)[0];
+    const eb = JSON.stringify(e.pos);
+    V.clickTile(to.x, to.y); await w(350);
+    const e2 = view().units.find((u) => u.templ === "echo");
+    rec("echo: click a tile moves it", JSON.stringify(e2.pos) !== eb, V.toast() || "");
+    V.clickTile(to.x + 0, to.y + 0); await w(100);
+    const k = unit("knife"); V.clickTile(k.pos.x, k.pos.y); await w(150);
+    rec("echo: clicking the hero returns control", V.echoSel === false && V.sel === "knife");
+  } else rec("echo: exists", false);
+
+  // ---------- clicking an enemy with nothing armed attacks; selection is kept
+  await newRound(); await prep("zaxon"); await select("zaxon");
+  const bf = finger("zaxon");
+  V.clickTile(brute().pos.x, brute().pos.y); await w(400);
+  rec("smart click: clicking an enemy attacks it", finger("zaxon") !== bf, V.toast() || "");
+  rec("smart click: hero stays selected", V.sel === "zaxon");
+  // clicking rock keeps selection too
+  V.clickTile(0, 0); await w(150);
+  rec("clicking rock keeps the hero selected", V.sel === "zaxon", V.toast() || "");
+
+  // ---------- End turn button, then the hive phase by buttons
+  await select("zaxon");
+  document.getElementById("endbtn").click(); await w(300);
+  rec("End turn button", unit("zaxon").done === true);
+  for (const id of ["knife", "fahar", "zidrani"]) { if (!unit(id).done) { await select(id); document.getElementById("endbtn").click(); await w(300); } }
+  rec("all heroes done -> hive phase", view().phase === "dm");
+  if (view().phase === "dm") {
+    const b = brute();
+    await dm({ type: "moveUnit", id: b.id, pos: ring(unit("zaxon").pos, 1)[0] || b.pos });
+    V.clickTile(brute().pos.x, brute().pos.y); await w(150);
+    rec("hive: click enemy selects it", V.sel === brute().id);
+    const hb = finger("zaxon");
+    V.clickTile(unit("zaxon").pos.x, unit("zaxon").pos.y); await w(400);
+    rec("hive: click a hero attacks with the enemy", finger("zaxon") !== hb, V.toast() || "");
+    const auto = byText("Auto-act"); if (auto) { auto.click(); await w(600); }
+    rec("hive: Auto-act button present", !!auto);
+    const end = byText("End hive phase"); if (end) { end.click(); await w(500); }
+    rec("hive: End hive phase button", view().phase === "players");
+  }
+  return out;
+}
+
+// runMap(): the hive map through its real buttons: chart a map, arrange it (drag, swap button, change a hex, the lore
+// editor and library), begin, travel, a barred path, a cache, a lore card, a nest won, a nest lost, tonic, camp,
+// erasing a fight, putting the map away and throwing it away.
+// Run in the DM tab at a fresh lobby; it ends in the lobby:  await (await import('/clickbot.js')).runMap()
+export async function runMap() {
+  const V = window.__virband;
+  const w = (ms) => new Promise((r) => setTimeout(r, ms));
+  const out = [];
+  const errs = [];
+  window.addEventListener("error", (e) => errs.push(e.message));
+  const rec = (name, ok, note = "") => out.push({ name, ok: !!ok, note: String(note ?? "") });
+  const view = () => V.view;
+  const map = () => V.view.map;
+  const dm = async (a) => { V.send({ type: "dm", action: a }); await w(180); };
+  const byText = (txt, root = document) => [...root.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(txt));
+  const askBtn = (txt) => [...document.querySelectorAll("#ask button")].find((b) => b.textContent.trim().startsWith(txt));
+  const hexEl = (id) => document.querySelector(`#mSvg [data-hex="${id}"]`);
+  const ptr = (el, type) => el.dispatchEvent(new PointerEvent(type, { bubbles: true }));
+  const tap = async (id) => { const el = hexEl(id); ptr(el, "pointerdown"); ptr(el, "pointerup"); await w(260); };
+  const drag = async (a, b) => { ptr(hexEl(a), "pointerdown"); ptr(hexEl(b), "pointerup"); await w(420); };
+  const nb = (id) => map().paths.filter((p) => p.a === id || p.b === id).map((p) => (p.a === id ? p.b : p.a));
+  const path = (a, b) => map().paths.find((p) => (p.a === a && p.b === b) || (p.a === b && p.b === a));
+  const kind = (id) => map().hexes[id].kind;
+  const shown = () => document.getElementById("mapScreen").className.includes("show");
+  const type = (el, text) => { el.focus(); el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); };
+
+  if (view().phase !== "lobby") return [{ name: "start", ok: false, note: "Needs a fresh lobby (phase is " + view().phase + ")." }];
+  for (const el of document.querySelectorAll(".hcard")) { if (!el.classList.contains("mine")) { el.click(); await w(200); } }
+  rec("lobby offers to chart the hive", !!document.getElementById("mapNew"));
+  document.getElementById("mapNew")?.click(); await w(800);
+  rec("charting opens the map screen", view().phase === "map" && shown() && !map().started);
+  rec("19 hexes drawn, all named for the DM", document.querySelectorAll("#mSvg [data-hex]").length === 19 && map().hexes.every((h) => h.kind !== "unknown"));
+  rec("paths drawn", document.querySelectorAll("#mSvg .road").length === map().paths.length, map().paths.length);
+  rec("barred paths carry a badge", document.querySelectorAll("#mSvg .road.barred .badge").length === map().paths.filter((p) => !p.open).length);
+  rec("the Heart is shown sealed", !!document.querySelector("#mSvg .hex.k-heart.sealed") && document.querySelectorAll("#mSvg .road.sealed").length === 2);
+  rec("the lobby window is out of the way", document.getElementById("overlay").className === "");
+
+  // ---- arranging
+  const rollA = JSON.stringify(map().hexes.map((h) => h.kind)) + JSON.stringify(map().paths);
+  byText("Roll a different map")?.click(); await w(700);
+  rec("Roll a different map", JSON.stringify(map().hexes.map((h) => h.kind)) + JSON.stringify(map().paths) !== rollA && !map().started);
+
+  // find a walk of three steps from the entrance that crosses exactly one barred path (roll again until there is one)
+  const findChain = () => {
+    const e0 = map().at;
+    for (const e1 of nb(e0)) for (const e2 of nb(e1)) for (const e3 of nb(e2)) {
+      if (new Set([e0, e1, e2, e3]).size < 4 || [e1, e2, e3].includes(0)) continue;
+      const barred = [path(e0, e1), path(e1, e2), path(e2, e3)].filter((p) => !p.open).length;
+      const e4 = nb(e3).find((x) => ![e0, e1, e2, e3, 0].includes(x) && path(e3, x).open);
+      if (barred === 1 && !path(e2, e3).open === false && e4 !== undefined) return [e0, e1, e2, e3, e4];
+    }
+    return null;
+  };
+  let chain = findChain();
+  for (let i = 0; i < 25 && !chain; i++) { byText("Roll a different map")?.click(); await w(500); chain = findChain(); }
+  if (!chain) { rec("found a test route", false, "no route with a barred path after 25 rolls"); return out; }
+  const [e0, e1, e2, e3, e4] = chain;
+
+  // drag one hex onto another: they trade contents
+  const far = map().hexes.filter((h) => !chain.includes(h.id) && h.id !== 0);
+  const A = far[0].id, B = far.find((h) => h.kind !== far[0].kind).id;
+  const kA = kind(A), kB = kind(B);
+  await drag(A, B);
+  rec("drag swaps two hexes", kind(A) === kB && kind(B) === kA, `${kA}/${kB} -> ${kind(A)}/${kind(B)}`);
+  // the button way
+  await tap(A);
+  rec("clicking a hex selects it", V.mapState.selHex === A && !!document.getElementById("mSwap"));
+  document.getElementById("mSwap").click(); await w(200);
+  await tap(B);
+  rec("Swap button, then a second hex", kind(A) === kA && kind(B) === kB);
+  await drag(0, A);
+  rec("the Heart will not be dragged away", kind(0) === "heart", V.toast());
+  // set the test route: cache, lore, nest, nest
+  const setKind = async (id, k) => {
+    if (kind(id) === "entrance") return;
+    await tap(id);
+    const sel = document.getElementById("mKind");
+    sel.value = k; sel.dispatchEvent(new Event("change", { bubbles: true })); await w(350);
+  };
+  await setKind(e1, "cache"); await setKind(e2, "lore"); await setKind(e3, "fight"); await setKind(e4, "fight");
+  rec("a hex can be changed from the panel", kind(e1) === "cache" && kind(e2) === "lore" && kind(e3) === "fight" && kind(e4) === "fight", [e1, e2, e3, e4].map(kind).join(","));
+
+  // ---- the lore editor
+  await tap(e2);
+  const lib0 = V.mapState.library;
+  const TITLE = "Clickbot <i>Card</i> " + (Date.now() % 100000);
+  rec("a lore hex shows the editor and the library", !!document.getElementById("mLT") && document.querySelectorAll("#mCard option").length === lib0 + 1 && lib0 >= 10, lib0 + " cards");
+  const pickCard = [...document.querySelectorAll("#mCard option")].map((o) => o.value).filter(Boolean).find((id) => id !== map().hexes[e2].lore.id);
+  const cardSel = document.getElementById("mCard");
+  cardSel.value = pickCard; cardSel.dispatchEvent(new Event("change", { bubbles: true })); await w(400);
+  rec("picking a library card puts it on the hex", map().hexes[e2].lore.id === pickCard && document.getElementById("mLT").value === map().hexes[e2].lore.title, map().hexes[e2].lore.title);
+  type(document.getElementById("mLT"), TITLE);
+  type(document.getElementById("mLX"), "Public words & a <b>tag</b>.\nSecond line.");
+  type(document.getElementById("mLD"), "half typed");
+  V.send({ type: "rename", name: "DM " + Date.now() % 1000 }); await w(500); // something else changes while the DM is typing
+  rec("typing is not wiped by other updates", document.getElementById("mLD")?.value === "half typed" && document.getElementById("mLT")?.value === TITLE);
+  type(document.getElementById("mLD"), "DM-only secret");
+  document.getElementById("mLSave").click(); await w(400);
+  const lore = map().hexes[e2].lore;
+  rec("Put on this hex saves the text", lore.title === TITLE && lore.text.includes("Second line") && lore.dm === "DM-only secret");
+  document.getElementById("mLLib").click(); await w(600);
+  rec("Save to library adds the card", V.mapState.library === lib0 + 1, V.toast());
+
+  // ---- begin
+  byText("Begin the expedition")?.click(); await w(300);
+  rec("Begin asks first, naming the party it will fix", document.getElementById("ask").className === "show" && /Knife Handle, Fahar, Zaxon, Zidrani/.test(document.getElementById("ask").textContent) && !map().started);
+  askBtn("Begin the expedition")?.click(); await w(500);
+  rec("the party is fixed: the main four", (map().party || []).join() === "knife,fahar,zaxon,zidrani" && (view().lobby.party || []).length === 4);
+  rec("Begin the expedition", map().started && !document.getElementById("mBegin") && !document.getElementById("mSwap"));
+  await drag(A, B);
+  rec("no rearranging after it begins", kind(A) === kA && kind(B) === kB);
+
+  // ---- travel along the route, dealing with the barred path where it comes
+  const goTo = async (from, to) => {
+    const p = path(from, to);
+    let opened = "";
+    if (!p.open) {
+      await tap(to);
+      const hb = document.getElementById("mHero");
+      opened = hb ? hb.textContent : "no button";
+      rec("a barred path offers the right hero and a slow way", !!hb && !hb.disabled && !!document.getElementById("mForce") && !map().moves.includes(to), opened);
+      const clock = map().clock;
+      hb?.click(); await w(450);
+      rec("the hero opens it for free", path(from, to).open && map().clock === clock && map().moves.includes(to));
+    } else await tap(to);
+    rec(`hex ${to} is offered as a move`, !!document.getElementById("mGo") && map().moves.includes(to));
+    await tap(to); // second click travels
+    await w(500);
+  };
+  const gold0 = view().inventory.gold;
+  await goTo(e0, e1);
+  rec("second click travels; the cache pays out", map().at === e1 && map().hexes[e1].cleared && view().inventory.gold > gold0, `gold ${gold0} -> ${view().inventory.gold}`);
+  rec("the pennant moved", (document.getElementById("mParty").style.transform || "").includes("translate"));
+  await goTo(e1, e2);
+  const card = document.querySelector("#mLore.show .lorecard");
+  rec("the lore card opens with its text, escaped", map().lore === e2 && !!card && card.querySelector("h1").textContent === TITLE && !card.querySelector(".loretext b") && card.querySelector(".loretext").innerHTML.includes("<br"));
+  rec("the DM sees the private notes and the outcomes", card?.textContent.includes("DM-only secret") && card.querySelectorAll("[data-out]").length === 8);
+  const g1 = view().inventory.gold, r1 = view().inventory.reagents;
+  byText("Gift: gold", card)?.click(); await w(300);
+  byText("Gift: 2 reagents", card)?.click(); await w(300);
+  rec("gifts are handed out", view().inventory.gold > g1 && view().inventory.reagents === r1 + 2);
+  byText("Done", document.getElementById("mLore"))?.click(); await w(400);
+  rec("Done closes the card", map().lore === null && map().hexes[e2].cleared && !document.querySelector("#mLore.show"));
+
+  // ---- a nest: the fight starts on arrival; win it
+  await goTo(e2, e3);
+  await w(600);
+  rec("walking into a nest starts a one-room fight", view().phase === "setup" && view().delve.rooms === 1 && view().mapHex === "fight" && !shown(), view().phase);
+  rec("no boss in a nest", !view().units.some((u) => u.side === "enemy" && u.tags.includes("boss")));
+  const spawnOne = async () => {
+    const h = view().units.find((u) => u.side === "hero");
+    const r = view().room;
+    for (let d = 3; d < 9; d++) for (let dy = -d; dy <= d; dy++) for (let dx = -d; dx <= d; dx++) {
+      const x = h.pos.x + dx, y = h.pos.y + dy;
+      if (x < 1 || y < 1 || x >= r.w - 1 || y >= r.h - 1 || r.tiles[y * r.w + x] !== "s" || view().units.some((u) => u.pos.x === x && u.pos.y === y)) continue;
+      const n = view().units.length;
+      await dm({ type: "spawn", templ: "maggotling", pos: { x, y } });
+      if (view().units.length > n) return true;
+    }
+    return false;
+  };
+  await spawnOne();
+  byText("Begin combat")?.click(); await w(700);
+  for (let g = 0; g < 8 && view().units.some((u) => u.side === "enemy") && view().phase !== "delveEnd"; g++)
+    for (const e of view().units.filter((u) => u.side === "enemy")) await dm({ type: "setHp", id: e.id, hp: 0 });
+  await w(600);
+  rec("winning the room wins the nest", view().phase === "delveEnd" && view().delve.result === "victory" && document.querySelector("#overlay h1")?.textContent === "THE NEST IS CLEARED", document.querySelector("#overlay h1")?.textContent);
+  rec("no hive adaptations after a small fight", !document.querySelector("#overlay input[data-ad]") && !document.getElementById("overlay").textContent.includes("The hive adapts"));
+  const fin = document.getElementById("finish");
+  rec("the button goes back to the map", fin?.textContent === "Return to the map");
+  fin?.click(); await w(800);
+  rec("back on the map, the nest is done", view().phase === "map" && shown() && map().at === e3 && map().hexes[e3].cleared && !!document.querySelector(`#mSvg [data-hex="${e3}"].cleared .tick`));
+
+  // ---- a nest lost: driven back, then tonic and camp
+  await goTo(e3, e4);
+  await w(600);
+  await spawnOne();
+  byText("Begin combat")?.click(); await w(700);
+  // twice over: Knife Handle gets up once on his own
+  for (let g = 0; g < 3 && view().phase !== "delveEnd"; g++)
+    for (const h of view().units.filter((u) => u.side === "hero" && !u.down)) await dm({ type: "setHp", id: h.id, hp: 0 });
+  await w(600);
+  rec("losing shows DRIVEN BACK", view().phase === "delveEnd" && view().delve.result === "defeat" && document.querySelector("#overlay h1")?.textContent === "DRIVEN BACK", document.querySelector("#overlay h1")?.textContent);
+  document.getElementById("finish")?.click(); await w(800);
+  const hp = () => map().heroes;
+  rec("the party is back at the nest's mouth, hurt, and the hive has bred", view().phase === "map" && map().at === e4 && !map().hexes[e4].cleared && map().clock === 1 && hp().knife.hp < hp().knife.maxHp * 0.4, `knife ${hp().knife.hp}/${hp().knife.maxHp}`);
+  rec("an unbeaten nest only lets you back the way you came", JSON.stringify(map().moves) === JSON.stringify([e3]) && !!document.getElementById("mEnter"));
+  const k0 = hp().knife.hp, reag = view().inventory.reagents;
+  document.querySelector('[data-tonic="knife"]')?.click(); await w(400);
+  rec("a tonic on the map", hp().knife.hp === k0 + 35 && view().inventory.reagents === reag - 1);
+  const camp = document.getElementById("mCamp");
+  rec("camp is offered to a hurt party", !!camp && !camp.disabled);
+  camp?.click(); await w(400);
+  rec("camping heals everyone and costs a generation", Object.values(hp()).every((x) => x.hp === x.maxHp) && map().clock === 2 && document.getElementById("mCamp").disabled);
+
+  // ---- go in again, then erase the fight: back to the map as it was
+  const before = JSON.stringify([map().at, map().clock, map().hexes[e4].cleared, view().inventory]);
+  document.getElementById("mEnter")?.click(); await w(800);
+  rec("Fight goes in again", view().phase === "setup" && view().mapHex === "fight");
+  document.getElementById("dmAbandon")?.click(); await w(200);
+  rec("erasing says it goes back to the map", document.getElementById("ask").textContent.includes("Back to the map"));
+  askBtn("Erase")?.click(); await w(800);
+  rec("an erased fight returns to the map, nothing changed", view().phase === "map" && JSON.stringify([map().at, map().clock, map().hexes[e4].cleared, view().inventory]) === before);
+
+  // ---- undo, away and back, and throwing it away
+  const at0 = map().at;
+  await tap(e3); await tap(e3); await w(400);
+  const moved = map().at === e3;
+  document.getElementById("mUndo")?.click(); await w(500);
+  rec("Undo takes back a move", moved && map().at === at0);
+  byText("Put the map away")?.click(); await w(600);
+  rec("Put the map away returns to the lobby and keeps the map", view().phase === "lobby" && !!map() && !shown() && !!document.getElementById("mapOpen"), document.getElementById("mapOpen")?.textContent);
+  document.getElementById("mapOpen")?.click(); await w(600);
+  rec("Return to the map", view().phase === "map" && shown() && map().at === at0);
+  document.getElementById("mDiscard")?.click(); await w(250);
+  rec("throwing a map away asks first", document.getElementById("ask").className === "show");
+  askBtn("Throw it away")?.click(); await w(700);
+  rec("the map is gone and the lobby is back", view().phase === "lobby" && !map() && !!document.getElementById("mapNew"));
+  rec("no script errors on the map", errs.length === 0, errs.slice(0, 3).join(" | "));
+  return out;
+}
+
+// runMerc(): the mercenary. Picks Muddle in place of Zaxon through the lobby cards, checks the party is capped at four,
+// then uses every one of his buttons in a fight: the spirit pack, Plant Growth, Thorn Whip, the heal, Wild Shape, Bill, the dive,
+// the lance, and back to a gnome. Run in the DM tab at a lobby; it ends in the lobby with every seat empty:
+//   await (await import('/clickbot.js')).runMerc()
+export async function runMerc() {
+  const V = window.__virband;
+  const w = (ms) => new Promise((r) => setTimeout(r, ms));
+  const out = [];
+  const errs = [];
+  window.addEventListener("error", (e) => errs.push(e.message));
+  const rec = (name, ok, note = "") => out.push({ name, ok: !!ok, note: String(note ?? "") });
+  const view = () => V.view;
+  const unit = (id) => view().units.find((u) => u.id === id);
+  const dm = async (a) => { V.send({ type: "dm", action: a }); await w(170); };
+  const byText = (txt) => [...document.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(txt));
+  const card = (id) => document.querySelector(`.hcard[data-hero="${id}"]`);
+  const btn = (name) => [...document.querySelectorAll("#bottom .abtn[data-i]")].find((b) => b.querySelector(".an")?.textContent === name);
+  const bar = () => [...document.querySelectorAll("#bottom .abtn[data-i] .an")].map((e) => e.textContent).join(", ");
+  const d = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+  const free = (x, y) => {
+    const r = view().room;
+    if (x < 0 || y < 0 || x >= r.w || y >= r.h) return false;
+    if (r.tiles[y * r.w + x] !== "s") return false;
+    return !view().units.some((u) => u.pos.x === x && u.pos.y === y);
+  };
+  const ring = (p, n) => {
+    const res = [];
+    for (let dy = -n; dy <= n; dy++) for (let dx = -n; dx <= n; dx++) if (Math.max(Math.abs(dx), Math.abs(dy)) === n && free(p.x + dx, p.y + dy)) res.push({ x: p.x + dx, y: p.y + dy });
+    return res;
+  };
+  const brute = () => view().units.find((u) => u.templ === "brute");
+  const newRound = async () => {
+    if (view().phase === "players") { V.send({ type: "endPlayersPhase" }); await w(260); }
+    if (view().phase === "dm") { V.send({ type: "endDmPhase" }); await w(320); }
+  };
+  const esc = () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  // (Esc twice: the first drops anything armed, the second lets go of the selection, so the click always selects)
+  const select = async () => { esc(); esc(); const h = unit("muddle"); V.clickTile(h.pos.x, h.pos.y); await w(140); return V.sel === "muddle"; };
+  /** Line of sight as the game reckons it: no rock or tall wall on the line between two tiles. */
+  const sees = (a, b) => {
+    const r = view().room; let x0 = a.x, y0 = a.y;
+    const dx = Math.abs(b.x - x0), dy = Math.abs(b.y - y0), sx = x0 < b.x ? 1 : -1, sy = y0 < b.y ? 1 : -1;
+    let err = dx - dy;
+    while (!(x0 === b.x && y0 === b.y)) {
+      const e2 = 2 * err;
+      if (e2 > -dy) { err -= dy; x0 += sx; }
+      if (e2 < dx) { err += dx; y0 += sy; }
+      if (x0 === b.x && y0 === b.y) break;
+      if ("wc".includes(r.tiles[y0 * r.w + x0])) return false;
+    }
+    return true;
+  };
+  /** Stand the brute `n` tiles from Muddle, on a tile he can see (the nearest clear one in a straight line is tried first). */
+  const bruteAt = async (n) => {
+    const m = unit("muddle").pos;
+    const spot = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => ({ x: m.x + dx * n, y: m.y + dy * n }))
+      .find((p) => free(p.x, p.y) && Array.from({ length: n - 1 }, (_, i) => free(m.x + Math.sign(p.x - m.x) * (i + 1), m.y + Math.sign(p.y - m.y) * (i + 1))).every(Boolean)) || ring(m, n).find((p) => sees(m, p)) || ring(m, n)[0];
+    if (spot) await dm({ type: "moveUnit", id: brute().id, pos: spot });
+    await dm({ type: "setHp", id: brute().id, hp: brute().maxHp });
+    return spot;
+  };
+  const press = async (name) => { const b = btn(name); if (!b || b.disabled) return false; b.click(); await w(170); return true; };
+
+  if (view().phase !== "lobby") return [{ name: "start", ok: false, note: "Needs a lobby (phase is " + view().phase + ")." }];
+  V.send({ type: "clearSeats" }); await w(350);
+  rec("the lobby lists Muddle as a mercenary", !!card("muddle") && card("muddle").classList.contains("merc") && /mercenary/i.test(card("muddle").textContent) && [...document.querySelectorAll("h2")].some((h) => /Mercenaries/.test(h.textContent)));
+  for (const id of ["knife", "fahar", "zidrani", "muddle"]) { card(id)?.click(); await w(240); }
+  rec("four picked, Muddle in place of Zaxon", Object.keys(view().lobby.taken).sort().join() === "fahar,knife,muddle,zidrani");
+  rec("the card left over says the party is full", /party is full/i.test(card("zaxon")?.textContent || ""));
+  card("zaxon")?.click(); await w(300);
+  rec("...and a fifth pick is refused", !view().lobby.taken.zaxon && /full/i.test(V.toast() || ""), V.toast() || "");
+  document.getElementById("rooms").value = "4";
+  document.getElementById("startDelve").click(); await w(900);
+  rec("the delve starts with that party", view().phase === "setup" && view().units.filter((u) => u.side === "hero").map((u) => u.id).join() === "knife,fahar,zidrani,muddle", view().units.filter((u) => u.side === "hero").map((u) => u.id).join());
+  await dm({ type: "addBudget", amount: 80 });
+  const m0 = unit("muddle");
+  await dm({ type: "spawn", templ: "brute", pos: ring(m0.pos, 5)[0] || ring(m0.pos, 4)[0] || ring(m0.pos, 6)[0] });
+  byText("Begin combat").click(); await w(700);
+  rec("the fight begins", view().phase === "players" && !!brute());
+
+  // ---- the gnome: plants, whip, heal
+  rec("selecting Muddle shows his bar", (await select()) && /Thorn Whip, Conjure Animals, Send the Pack, Conjure Elemental, Plant Growth, Forest Remedy, Wild Shape, Dash/.test(bar()), bar());
+  await bruteAt(5);
+  await select();
+  const fx = (k) => view().room.fx.filter((f) => f.kind === k).length;
+  const pack = () => view().room.fx.find((f) => f.kind === "pack");
+  rec("Send the Pack is greyed out until the pack is called", btn("Send the Pack")?.disabled === true && /Conjure the pack first/.test(btn("Send the Pack").textContent));
+  const hp0 = brute().hp;
+  rec("Conjure Animals arms and waits for a tile", (await press("Conjure Animals")) && V.armed === "conjurePack");
+  V.clickTile(brute().pos.x, brute().pos.y); await w(450);
+  rec("Conjure Animals: the pack stands on the brute and bites it", !!pack() && pack().pos.x === brute().pos.x && pack().pos.y === brute().pos.y && brute().hp < hp0 && unit("muddle").uses.conjurePack === 1, `brute ${hp0} -> ${brute().hp}; ` + (V.toast() || ""));
+  await newRound(); await bruteAt(4); await select();
+  const hp1 = brute().hp, was = JSON.stringify(pack().pos);
+  await press("Send the Pack"); V.clickTile(brute().pos.x, brute().pos.y); await w(450);
+  rec("Send the Pack: it moves to the brute for a bonus action and bites again", JSON.stringify(pack().pos) !== was && pack().pos.x === brute().pos.x && brute().hp < hp1 && unit("muddle").bonus === 0 && unit("muddle").actions === 1, `brute ${hp1} -> ${brute().hp}; ` + (V.toast() || ""));
+  // ---- hover cards: the game's own, on live and greyed-out buttons alike, and they outlast a redraw of the bar
+  const tipEl = document.getElementById("uitip");
+  const hover = async (el) => { const r = el.getBoundingClientRect(); document.dispatchEvent(new MouseEvent("mousemove", { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true })); await w(60); };
+  await select();
+  await hover(btn("Conjure Animals"));
+  rec("hovering an ability shows its card: cost, uses, range, what it does", tipEl.style.display === "block" && /Conjure Animals/.test(tipEl.textContent) && /1 of 2 left/.test(tipEl.textContent) && /range 10/i.test(tipEl.textContent) && /4d10/.test(tipEl.textContent), tipEl.textContent.slice(0, 120));
+  rec("...and no browser tooltip competes with it", !btn("Conjure Animals").hasAttribute("title"));
+  const oldBtn = btn("Conjure Animals");
+  window.__virband.sel = "muddle"; await w(80); // (the bar is drawn again, as it is whenever anyone at the table acts)
+  rec("the card is still there after the bar is redrawn", btn("Conjure Animals") !== oldBtn && tipEl.style.display === "block" && /Conjure Animals/.test(tipEl.textContent));
+  await hover(btn("Send the Pack")); // (his bonus action went on sending the pack, so this one is greyed out)
+  rec("a greyed-out button shows its card too, with the reason", btn("Send the Pack").disabled === true && tipEl.style.display === "block" && /Send the Pack/.test(tipEl.textContent) && /Not now: No bonus action left/.test(tipEl.textContent), tipEl.textContent.slice(-60));
+  document.dispatchEvent(new MouseEvent("mousemove", { clientX: 5, clientY: 5, bubbles: true })); await w(60);
+  rec("the card goes when the mouse leaves", tipEl.style.display === "none");
+  // ---- the guidance strip sits above the board, not on it
+  const hintR = document.getElementById("hint").getBoundingClientRect(), cvR = document.getElementById("cv").getBoundingClientRect();
+  rec("the guidance strip does not overlap the board", hintR.height > 0 && cvR.top >= hintR.bottom - 1, `strip ends ${Math.round(hintR.bottom)}, board starts ${Math.round(cvR.top)}`);
+  // ---- the second pack, and the earth spirit
+  await newRound(); await dm({ type: "healAll" }); await bruteAt(4); await select();
+  const b4 = brute().pos, second = ring(b4, 1).find((p) => !(p.x === pack().pos.x && p.y === pack().pos.y) && d(p, unit("muddle").pos) <= 10);
+  await press("Conjure Animals"); V.clickTile(second.x, second.y); await w(450);
+  rec("a second casting is a second pack", fx("pack") === 2 && unit("muddle").uses.conjurePack === 0, fx("pack") + " packs; " + (V.toast() || ""));
+  await newRound(); await bruteAt(4); await select();
+  const hpE = brute().hp, spot = ring(brute().pos, 1).find((p) => d(p, unit("muddle").pos) <= 8) || brute().pos;
+  rec("Conjure Elemental arms and waits for a tile", (await press("Conjure Elemental")) && V.armed === "conjureElemental");
+  V.clickTile(spot.x, spot.y); await w(500);
+  const spirit = () => view().room.fx.find((f) => f.kind === "elemental");
+  // (a wounded brute spills tunnelers, so the spirit's nearest Vir is not always the brute itself)
+  rec("Conjure Elemental: an earth spirit rises beside the brute and goes for a Vir", !!spirit() && unit("muddle").uses.conjureElemental === 0 && /earth spirit/i.test(view().log.slice(-8).join(" ")) && (brute().hp < hpE || !!spirit().held), `brute ${hpE} -> ${brute().hp}, held ${spirit()?.held}; ` + (V.toast() || ""));
+  const caught = spirit()?.held ? unit(spirit().held) : null;
+  rec("...what it holds is restrained", caught ? !!caught.status.restrained : true, caught ? JSON.stringify(caught.status) : "it slipped free");
+  await newRound(); await bruteAt(5); await select();
+  const b0 = brute(), hpB = b0.hp, posB = JSON.stringify(b0.pos);
+  await press("Thorn Whip"); V.clickTile(b0.pos.x, b0.pos.y); await w(500);
+  rec("Thorn Whip is used on the brute", unit("muddle").actions === 0 && /Thorn Whip|hits Infested Brute|misses Infested Brute/.test(view().log.slice(-6).join(" ")), V.toast() || "");
+  rec("...a hit drags it a tile closer (brutes come 1)", brute().hp === hpB ? true : JSON.stringify(brute().pos) !== posB || d(brute().pos, unit("muddle").pos) <= 1, `hp ${hpB} -> ${brute().hp}, ${posB} -> ${JSON.stringify(brute().pos)}`);
+  await newRound(); await bruteAt(5); await select();
+  await press("Plant Growth"); V.clickTile(brute().pos.x, brute().pos.y); await w(450);
+  rec("Plant Growth: undergrowth round the brute", fx("growth") >= 15 && unit("muddle").uses.plantGrowth === 0, fx("growth") + " tiles; " + (V.toast() || ""));
+  await dm({ type: "setHp", id: "muddle", hp: 40 });
+  await select();
+  await press("Forest Remedy"); V.clickTile(unit("muddle").pos.x, unit("muddle").pos.y); await w(450);
+  rec("Forest Remedy heals him", unit("muddle").hp > 40 && unit("muddle").uses.remedy === 2, unit("muddle").hp);
+
+  // ---- the monkey: shape, Bill, dive, lance
+  await newRound(); await dm({ type: "healAll" }); await bruteAt(5); await select();
+  await press("Wild Shape"); await w(300);
+  const mk = unit("muddle");
+  rec("Wild Shape: a spider monkey with two attacks", mk.form === "monkey" && mk.actions === 2 && mk.tags.includes("climber"), `${mk.form}, ${mk.actions} attacks`);
+  rec("...and the bar is the monkey's", /Monkey Lance, Falcon Dive, Call Bill, Send the Pack, Forest Remedy, Gnome Again, Dash/.test(bar()), bar());
+  rec("Falcon Dive is greyed out until Bill comes", btn("Falcon Dive")?.disabled === true && /Call Bill first/.test(btn("Falcon Dive").textContent));
+  rec("the party card shows the shape", /Spider monkey/.test(document.querySelector('.card.hero[data-id="muddle"]')?.textContent || ""));
+  await press("Call Bill"); await w(300);
+  rec("Call Bill: mounted and flying", unit("muddle").mounted === true && unit("muddle").tags.includes("flying") && /riding Bill/.test(document.querySelector('.card.hero[data-id="muddle"]')?.textContent || ""));
+  const before = JSON.stringify(unit("muddle").pos), hpD = brute().hp, log0 = view().log.length;
+  await press("Falcon Dive"); V.clickTile(brute().pos.x, brute().pos.y); await w(600);
+  rec("Falcon Dive lands him beside the brute", JSON.stringify(unit("muddle").pos) !== before && d(unit("muddle").pos, brute().pos) === 1 && unit("muddle").uses.falconDive === 1, V.toast() || `${before} -> ${JSON.stringify(unit("muddle").pos)}`);
+  await select();
+  const hpL = brute().hp, logL = view().log.join("|");
+  V.clickTile(brute().pos.x, brute().pos.y); await w(500); // a plain click on an enemy: the lance
+  rec("clicking the brute strikes with the Monkey Lance", unit("muddle").actions === 0 && view().log.join("|") !== logL && /Monkey Lance|hits Infested Brute/.test(view().log.slice(-4).join(" ")), V.toast() || view().log.slice(-2).join(" / "));
+  await newRound(); await select();
+  await press("Gnome Again"); await w(300);
+  const gn = unit("muddle");
+  rec("Gnome Again: his own shape and bar, Bill gone", !gn.form && !gn.mounted && !gn.tags.includes("flying") && /Thorn Whip, Conjure Animals/.test(bar()), bar());
+
+  // ---- the DM lets go of a hero: Esc, or a second click on it
+  await select();
+  esc(); await w(120);
+  rec("Esc with nothing armed lets go of the selected hero", V.sel === null && !document.getElementById("dmDeselect"));
+  const mh = unit("muddle"); V.clickTile(mh.pos.x, mh.pos.y); await w(150);
+  V.clickTile(mh.pos.x, mh.pos.y); await w(150);
+  rec("clicking the selected hero again keeps it selected", V.sel === "muddle", String(V.sel));
+  const c0 = V.tileClient(mh.pos.x, mh.pos.y);
+  document.getElementById("cv").dispatchEvent(new MouseEvent("contextmenu", { clientX: c0.x, clientY: c0.y, bubbles: true, cancelable: true })); await w(150);
+  rec("a right-click on the board lets go of it", V.sel === null, String(V.sel));
+  V.clickTile(mh.pos.x, mh.pos.y); await w(150);
+  rec("...and the Selected panel has a deselect button", V.sel === "muddle" && !!document.getElementById("dmDeselect"));
+  document.getElementById("dmDeselect")?.click(); await w(150);
+  rec("the deselect button works", V.sel === null);
+
+  // ---- away again: the delve is erased, every seat emptied
+  V.send({ type: "abandon", keep: false }); await w(800);
+  V.send({ type: "clearSeats" }); await w(400);
+  rec("back at the lobby with every seat empty", view().phase === "lobby" && Object.keys(view().lobby.taken).length === 0);
+  rec("no script errors", errs.length === 0, errs.join(" | "));
+  return out;
+}
+// runBosses(): the two bosses added on 2026-11-22, through the real buttons. The Infested Lich: placed from the
+// palette with his phylactery, his spell bar, collapse, the countdown, reforming, and breaking the phylactery. The
+// Clockwork Warden: its announced program, queueing by hand (Beam, Slam, Clamp), Rewrite, the unreadable order and the
+// glitches. Run in the DM tab at a fresh lobby; it ends in the lobby:  await (await import('/clickbot.js')).runBosses()
+export async function runBosses() {
+  const V = window.__virband;
+  const w = (ms) => new Promise((r) => setTimeout(r, ms));
+  const out = [];
+  const errs = [];
+  window.addEventListener("error", (e) => errs.push(e.message));
+  const rec = (name, ok, note = "") => out.push({ name, ok: !!ok, note: String(note ?? "") });
+  const view = () => V.view;
+  const dm = async (a) => { V.send({ type: "dm", action: a }); await w(180); };
+  const byText = (txt) => [...document.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(txt));
+  const askBtn = (txt) => [...document.querySelectorAll("#ask button")].find((b) => b.textContent.trim().startsWith(txt));
+  const esc = () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  const cheb = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+  const free = (x, y) => {
+    const r = view().room;
+    if (x < 1 || y < 1 || x >= r.w - 1 || y >= r.h - 1) return false;
+    if (r.tiles[y * r.w + x] !== "s") return false;
+    return !view().units.some((u) => u.pos.x === x && u.pos.y === y);
+  };
+  /** A tile of open sand with open sand all round it, between `min` and `max` tiles from the party. */
+  const openSpot = (min, max) => {
+    const k = view().units.find((u) => u.side === "hero");
+    const r = view().room, all = [];
+    for (let y = 1; y < r.h - 1; y++) for (let x = 1; x < r.w - 1; x++) {
+      const d = cheb({ x, y }, k.pos);
+      if (d < min || d > max) continue;
+      let ok = true;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (!free(x + dx, y + dy)) ok = false;
+      if (ok) all.push({ x, y, d });
+    }
+    return all.sort((a, b) => a.d - b.d)[0] ?? null;
+  };
+  const enemies = () => view().units.filter((u) => u.side === "enemy");
+  const pills = () => [...document.querySelectorAll("#top .pill")].map((p) => p.textContent).join(" | ");
+  const btn = (id) => document.querySelector(`#bottom .abtn[data-abil=${id}]`);
+  const press = async (id, ms = 450) => { btn(id)?.click(); await w(ms); };
+  const selectUnit = async (u) => { esc(); esc(); await w(80); V.clickTile(u.pos.x, u.pos.y); await w(260); };
+  const endHive = async () => { byText("End hive phase")?.click(); await w(700); };
+  const endHeroes = async (ms = 900) => { byText("Force end of hero phase")?.click(); await w(ms); };
+
+  if (view().phase !== "lobby") return [{ name: "start", ok: false, note: "Needs a fresh lobby (phase is " + view().phase + ")." }];
+  for (const el of document.querySelectorAll(".hcard")) { if (!el.classList.contains("mine")) { el.click(); await w(200); } }
+  document.getElementById("rooms").value = "4";
+  document.getElementById("startDelve").click();
+  await w(900);
+  rec("delve starts", view().phase === "setup");
+
+  // ---------------------------------------------------------------- the lich
+  const lich = () => enemies().find((u) => u.templ === "lich"), ph = () => enemies().find((u) => u.templ === "phylactery");
+  rec("both new bosses are in the DM's palette", !!byText("Infested Lich") && !!byText("Clockwork Warden"));
+  const ls = openSpot(7, 13);
+  byText("Infested Lich")?.click(); await w(120);
+  if (ls) V.clickTile(ls.x, ls.y);
+  await w(450); esc(); await w(100);
+  rec("placing the lich from the palette drops his phylactery beside him", lich() && ph() && cheb(lich().pos, ph().pos) === 1 && lich().pos.x === ls.x && lich().pos.y === ls.y, V.toast() || (ph() ? `${ph().pos.x},${ph().pos.y}` : "no phylactery"));
+  rec("the phylactery is warded while he stands", ph()?.warded === true);
+  byText("Begin combat")?.click(); await w(700);
+  { // a hero caught in a snare, and the friend beside them pulling them out with the Free button (the answer to Grasping Dead and Clamp)
+    const z = () => view().units.find((u) => u.id === "zaxon"), k = () => view().units.find((u) => u.id === "knife");
+    const beside = (p) => { for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy) && free(p.x + dx, p.y + dy)) return { x: p.x + dx, y: p.y + dy }; return null; };
+    const st = beside(z().pos);
+    if (st) { await dm({ type: "trap", kind: "barbs", pos: st }); await selectUnit(z()); V.clickTile(st.x, st.y); await w(600); }
+    rec("a hero who walks into a snare is restrained", z().status.restrained > 0 && z().moveLeft === 0, V.toast() || JSON.stringify(z().status));
+    const ks = beside(z().pos);
+    if (ks) await dm({ type: "moveUnit", id: "knife", pos: ks });
+    await selectUnit(k());
+    const fb = document.querySelector('#bottom [data-free="zaxon"]');
+    rec("the friend beside them is offered a Free button", !!fb && !fb.disabled, fb ? fb.textContent.trim() : "no button");
+    const a0 = k().actions;
+    fb?.click(); await w(500);
+    rec("clicking it pulls them loose for one action, and they can move again", !z().status.restrained && k().actions === a0 - 1 && z().moveLeft > 0, `${V.toast() || ""} move ${z().moveLeft}`);
+    rec("...and the button is gone", !document.querySelector('#bottom [data-free="zaxon"]'));
+  }
+  await endHeroes();
+  rec("the hive's turn", view().phase === "dm", view().phase);
+  await selectUnit(lich());
+  const bar = [...document.querySelectorAll("#bottom .abtn[data-abil]")];
+  rec("the lich has his seven spells on the bar", bar.map((b) => b.dataset.abil).join() === V.TEMPLATES.lich.abilities.join(), bar.map((b) => b.dataset.abil).join());
+  rec("every one of them has a written hover card", bar.every((b) => (b.dataset.tip ?? "").includes(V.ABILITIES[b.dataset.abil].name) && V.ABILITIES[b.dataset.abil].desc.length > 40));
+  await press("raiseHollow", 700);
+  rec("Raise the Hollow puts two Hollow Archers on the board", enemies().filter((u) => u.templ === "archer").length === 2, V.toast() || "");
+  await dm({ type: "setHp", id: lich().id, hp: 0 }); await w(700);
+  rec("at 0 HP the lich collapses: off the board, and the fight goes on", !lich() && !!ph() && view().phase === "dm", view().phase);
+  rec("the phylactery counts down to his return", ph()?.reformIn === 2 && !ph()?.warded, ph()?.reformIn);
+  rec("...and the top bar says so", /Lich reforms in 2 rounds/.test(pills()), pills());
+  await endHive(); await endHeroes();
+  rec("a round later he is still down", !lich() && ph()?.reformIn === 1, ph()?.reformIn);
+  await endHive(); await endHeroes(1300);
+  rec("two rounds later he reforms beside the phylactery, at half health", lich() && cheb(lich().pos, ph().pos) <= 2 && lich().hp === Math.ceil(lich().maxHp / 2), lich() ? `${lich().hp}/${lich().maxHp}` : "not back");
+  rec("...with the spells he had left, not a fresh set", lich()?.uses?.raiseHollow === 1, JSON.stringify(lich()?.uses));
+  rec("...and the countdown is gone from the top bar", !/Lich reforms/.test(pills()));
+  await dm({ type: "setHp", id: ph().id, hp: 0 }); await w(1000);
+  rec("breaking the phylactery ends the lich with it", !lich() && !ph(), enemies().map((u) => u.templ).join());
+  for (let guard = 0; guard < 6 && enemies().length; guard++) for (const e of enemies()) await dm({ type: "setHp", id: e.id, hp: 0 });
+  await w(600);
+  rec("the room is won", view().phase === "cleared", view().phase);
+  document.getElementById("next")?.click(); await w(1000);
+  rec("next room", view().phase === "setup" && view().delve.index === 1, view().phase);
+
+  // ---------------------------------------------------------------- the Clockwork Warden
+  const wd = () => enemies().find((u) => u.templ === "warden");
+  const ws = openSpot(5, 12);
+  byText("Clockwork Warden")?.click(); await w(120);
+  if (ws) V.clickTile(ws.x, ws.y);
+  await w(450); esc(); await w(100);
+  rec("the Warden is placed from the palette", !!wd(), V.toast() || "");
+  byText("Begin combat")?.click(); await w(800);
+  rec("when combat begins its first two orders are already announced", view().programs?.[0]?.slots.length === 2, JSON.stringify(view().programs?.[0]?.slots.map((s) => s.name)));
+  rec("...and the top bar reads them out", /Warden: 1 [A-Z]+.*2 [A-Z]+/.test(pills()), pills());
+  await endHeroes(2600);
+  rec("its orders run when the hive's turn begins, and the queue empties", view().log.some((l) => /Warden runs/.test(l)) && wd().program.length === 0 && wd().actions === 2, wd().program.length);
+  await selectUnit(wd());
+  const wbar = [...document.querySelectorAll("#bottom .abtn[data-abil]")].map((b) => b.dataset.abil);
+  rec("the Warden's bar: six instructions, Rewrite and two glitches", wbar.join() === V.TEMPLATES.warden.abilities.join(), wbar.join());
+  rec("Rewrite and the glitches are greyed out to begin with", btn("progClear")?.disabled && btn("glitchSpray")?.disabled && btn("glitchBurst")?.disabled);
+  const hpSum = () => view().units.filter((u) => u.side === "hero").reduce((s, u) => s + u.hp, 0);
+  const hp0 = hpSum();
+  await press("progBeam", 250);
+  rec("Beam arms and waits for a direction", V.armed === "progBeam", V.armed);
+  const r = view().room, p0 = wd().pos;
+  const step = [[1, 0], [-1, 0], [0, 1], [0, -1]].find(([dx, dy]) => !["w", "c"].includes(r.tiles[(p0.y + dy) * r.w + p0.x + dx]));
+  V.clickTile(p0.x + step[0], p0.y + step[1]); await w(450);
+  rec("clicking a line queues the Beam: nobody is hit yet, and the Warden stays where it is", wd().program.length === 1 && wd().program[0].name === "Beam" && hpSum() === hp0 && wd().moveLeft === 0, V.toast() || JSON.stringify(wd().program.map((i) => i.name)));
+  await press("progSlam");
+  rec("Slam fills the second slot", wd().program.length === 2 && wd().actions === 0, wd().program.length);
+  rec("with the program full the instructions grey out and Rewrite lights up", btn("progBeam")?.disabled && btn("progClamp")?.disabled && !btn("progClear")?.disabled);
+  rec("the DM's card lists the queue", /1\. BEAM \w+\s*2\. SLAM/.test(document.getElementById("right").innerText.replace(/\n/g, " ")), (document.getElementById("right").innerText.match(/Program[\s\S]{0,90}/) ?? [""])[0]);
+  await press("progClear");
+  rec("Rewrite empties the queue and gives both instructions back", wd().program.length === 0 && wd().actions === 2, wd().actions);
+  await press("progSlam"); await press("progClamp");
+  await endHive();
+  rec("on the heroes' turn both orders stand announced", view().phase === "players" && view().programs[0].slots.map((s) => s.name).join() === "Slam,Clamp" && /1 SLAM.*2 CLAMP/.test(pills()), pills());
+  rec("the journal announces the finished program once, not the draft that was rewritten", view().log.some((l) => /announces: 1 SLAM, 2 CLAMP/.test(l)) && !view().log.some((l) => /announces: 1 BEAM \w+, 2 SLAM/.test(l)), view().log.slice(-3).join(" / "));
+  await dm({ type: "setHp", id: wd().id, hp: Math.floor(wd().maxHp * 0.6) });
+  await endHeroes(2600);
+  await selectUnit(wd());
+  await press("progSlam"); await press("progClamp");
+  rec("below two thirds of its health the second order is marked unreadable for the players", wd().program.length === 2 && !wd().program[0].hidden && wd().program[1].hidden === true && /players see \?\?\?/.test(pills()), pills());
+  await dm({ type: "setHp", id: wd().id, hp: Math.floor(wd().maxHp * 0.3) }); await w(250);
+  await selectUnit(wd());
+  rec("below a third its glitches unlock", !btn("glitchBurst")?.disabled && !btn("glitchSpray")?.disabled);
+  const m0 = enemies().filter((u) => u.templ === "maggotling").length;
+  await press("glitchBurst", 700);
+  rec("Casing Splits pours out three maggotlings at once, unannounced", enemies().filter((u) => u.templ === "maggotling").length === m0 + 3 && wd().program.length === 2, V.toast() || "");
+  rec("...one glitch a turn", btn("glitchSpray")?.disabled);
+
+  // back to a clean lobby
+  esc(); esc();
+  document.getElementById("dmAbandon")?.click(); await w(200);
+  askBtn("Erase")?.click(); await w(1000);
+  rec("back in the lobby", view().phase === "lobby", view().phase);
+  rec("no script errors", errs.length === 0, errs.slice(0, 3).join(" | "));
+  return out;
+}
+
+// runBorc(): Borc the firbolg druid (mercenary, added 2026-11-27) through the real buttons: picked in the lobby, his
+// bar, Silver Beam, Rejuvenation and Regrowth (and their trickle at the end of the round), Entangling Roots, the Tree
+// of Life and Tranquility, Sunbeam through a friend, Recycle, and that the once-a-delve pair stays spent next room.
+// Run in the DM tab at a lobby; it ends in the lobby with every seat empty:  await (await import('/clickbot.js')).runBorc()
+export async function runBorc() {
+  const V = window.__virband;
+  const w = (ms) => new Promise((r) => setTimeout(r, ms));
+  const out = [];
+  const errs = [];
+  window.addEventListener("error", (e) => errs.push(e.message));
+  const rec = (name, ok, note = "") => out.push({ name, ok: !!ok, note: String(note ?? "") });
+  const view = () => V.view;
+  const unit = (id) => view().units.find((u) => u.id === id);
+  const dm = async (a) => { V.send({ type: "dm", action: a }); await w(170); };
+  const byText = (txt) => [...document.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(txt));
+  const askBtn = (txt) => [...document.querySelectorAll("#ask button")].find((b) => b.textContent.trim().startsWith(txt));
+  const card = (id) => document.querySelector(`.hcard[data-hero="${id}"]`);
+  const btn = (id) => document.querySelector(`#bottom .abtn[data-abil="${id}"]`);
+  const barIds = () => [...document.querySelectorAll("#bottom .abtn[data-abil]")].map((b) => b.dataset.abil).join();
+  const free = (x, y) => {
+    const r = view().room;
+    if (x < 0 || y < 0 || x >= r.w || y >= r.h) return false;
+    if (r.tiles[y * r.w + x] !== "s") return false;
+    return !view().units.some((u) => u.pos.x === x && u.pos.y === y);
+  };
+  const ring = (p, n) => {
+    const res = [];
+    for (let dy = -n; dy <= n; dy++) for (let dx = -n; dx <= n; dx++) if (Math.max(Math.abs(dx), Math.abs(dy)) === n && free(p.x + dx, p.y + dy)) res.push({ x: p.x + dx, y: p.y + dy });
+    return res;
+  };
+  const brute = () => view().units.find((u) => u.templ === "brute");
+  const newRound = async () => {
+    if (view().phase === "players") { V.send({ type: "endPlayersPhase" }); await w(300); }
+    if (view().phase === "dm") { V.send({ type: "endDmPhase" }); await w(360); }
+  };
+  const esc = () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  const select = async () => { esc(); esc(); const h = unit("borc"); V.clickTile(h.pos.x, h.pos.y); await w(160); return V.sel === "borc"; };
+  const press = async (id, ms = 220) => { const b = btn(id); if (!b || b.disabled) return false; b.click(); await w(ms); return true; };
+  /** A straight clear line of `n` tiles from Borc (east, west, south or north): the tile at its end, and the tiles between. */
+  const line = (n) => {
+    const m = unit("borc").pos;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const tiles = Array.from({ length: n }, (_, i) => ({ x: m.x + dx * (i + 1), y: m.y + dy * (i + 1) }));
+      if (tiles.every((p) => free(p.x, p.y) || (brute() && brute().pos.x === p.x && brute().pos.y === p.y))) return { end: tiles[n - 1], between: tiles.slice(0, -1) };
+    }
+    return null;
+  };
+  const bruteTo = async (n) => {
+    const l = line(n);
+    if (l) await dm({ type: "moveUnit", id: brute().id, pos: l.end });
+    await dm({ type: "setHp", id: brute().id, hp: brute().maxHp });
+    return l;
+  };
+  const logHas = (re, last = 6) => view().log.slice(-last).some((l) => re.test(l));
+
+  if (view().phase !== "lobby") return [{ name: "start", ok: false, note: "Needs a lobby (phase is " + view().phase + ")." }];
+  V.send({ type: "clearSeats" }); await w(350);
+  rec("the lobby lists Borc as a mercenary", !!card("borc") && card("borc").classList.contains("merc") && /mercenary/i.test(card("borc").textContent));
+  for (const id of ["knife", "fahar", "zaxon", "borc"]) { card(id)?.click(); await w(240); }
+  rec("four picked, Borc in Zidrani's place", Object.keys(view().lobby.taken).sort().join() === "borc,fahar,knife,zaxon", Object.keys(view().lobby.taken).sort().join());
+  document.getElementById("rooms").value = "4";
+  document.getElementById("startDelve").click(); await w(900);
+  rec("the delve starts with that party", view().phase === "setup" && view().units.filter((u) => u.side === "hero").map((u) => u.id).join() === "knife,fahar,zaxon,borc", view().units.filter((u) => u.side === "hero").map((u) => u.id).join());
+  await dm({ type: "addBudget", amount: 80 });
+  const b0 = unit("borc");
+  await dm({ type: "spawn", templ: "brute", pos: ring(b0.pos, 6)[0] || ring(b0.pos, 5)[0] || ring(b0.pos, 7)[0] });
+  byText("Begin combat").click(); await w(700);
+  rec("the fight begins", view().phase === "players" && !!brute());
+
+  // ---- his bar
+  rec("clicking his token selects him", await select());
+  rec("his bar: beam, two heals, roots, tree, Sunbeam, Recycle, Dash", barIds() === V.TEMPLATES.borc.abilities.join(), barIds());
+  rec("every button has its hover card", [...document.querySelectorAll("#bottom .abtn[data-abil]")].every((b) => (b.dataset.tip ?? "").includes(V.ABILITIES[b.dataset.abil].name)));
+  rec("the once-a-delve spells say so on their cards", /left this delve/.test(btn("sunbeam")?.dataset.tip ?? "") && /left this delve/.test(btn("recycle")?.dataset.tip ?? "") && /left this room/.test(btn("regrowth")?.dataset.tip ?? ""));
+  const reag0 = view().inventory.reagents;
+  if (reag0 === 0) rec("Recycle is greyed out with nothing in the pack, and says why", btn("recycle")?.disabled && /No reagents/.test(btn("recycle").textContent), btn("recycle")?.textContent.trim());
+
+  // ---- Silver Beam
+  await bruteTo(5);
+  await select();
+  await press("silverBeam");
+  rec("Silver Beam arms and waits for a target", V.armed === "silverBeam", V.armed);
+  V.clickTile(brute().pos.x, brute().pos.y); await w(450);
+  rec("clicking the Vir fires it, for his action", unit("borc").actions === 0 && logHas(/misses Infested Brute with Silver Beam|Borc hits Infested Brute/, 3), V.toast() || view().log.slice(-2).join(" / "));
+  await newRound();
+
+  // ---- Rejuvenation and Regrowth
+  await dm({ type: "setHp", id: "knife", hp: 60 });
+  await select();
+  await press("rejuvenation");
+  V.clickTile(unit("knife").pos.x, unit("knife").pos.y); await w(400);
+  rec("Rejuvenation: nothing at once, a trickle on the ally, for his bonus action", unit("knife").hp === 60 && unit("knife").hots?.some((h) => h.id === "rejuvenation" && h.amt === 12 && h.turns === 3) && unit("borc").bonus === 0 && unit("borc").actions === 1, V.toast() || JSON.stringify(unit("knife").hots));
+  rec("the hero's card shows it", /Rejuvenation: \+12 a round/.test(document.querySelector('.card.hero[data-id="knife"]')?.textContent ?? ""));
+  await select();
+  await press("regrowth");
+  V.clickTile(unit("knife").pos.x, unit("knife").pos.y); await w(450);
+  const after = unit("knife").hp;
+  rec("Regrowth: a heal now and a second, smaller trickle", after >= 76 && after <= 104 && unit("knife").hots?.length === 2 && unit("borc").actions === 0, V.toast() || after);
+  await newRound();
+  rec("when the round ends both trickles mend: +18", unit("knife").hp === after + 18, `${after} -> ${unit("knife").hp}`);
+
+  // ---- Entangling Roots
+  await bruteTo(4);
+  await select();
+  await press("entanglingRoots");
+  V.clickTile(brute().pos.x, brute().pos.y); await w(450);
+  const rooted = !!brute().status.rooted;
+  rec("Entangling Roots lands on the Vir: held, or it tore free, and the journal says which", unit("borc").actions === 0 && (rooted ? brute().status.restrained === 2 && logHas(/holds Infested Brute/) : logHas(/tears out of the roots/)), V.toast() || view().log.slice(-2).join(" / "));
+  await newRound();
+
+  // ---- the Tree of Life
+  await select();
+  const move0 = unit("borc").moveLeft;
+  await press("treeForm", 350);
+  rec("Tree of Life: he changes shape, and slows down", unit("borc").form === "tree" && unit("borc").moveLeft < move0, `${V.toast() || ""} move ${move0} -> ${unit("borc").moveLeft}`);
+  rec("...his bar is the tree's: no beams, Tranquility and Walk Again instead", barIds() === V.TEMPLATES.borc.forms.tree.abilities.join(), barIds());
+  rec("...and his portrait is the tree", document.querySelector('.card.hero[data-id="borc"] canvas')?.dataset.look === "borc_tree", document.querySelector('.card.hero[data-id="borc"] canvas')?.dataset.look);
+  for (const id of ["knife", "fahar", "zaxon"]) await dm({ type: "setHp", id, hp: 50 });
+  const near = ["knife", "fahar", "zaxon"].filter((id) => Math.max(Math.abs(unit(id).pos.x - unit("borc").pos.x), Math.abs(unit(id).pos.y - unit("borc").pos.y)) <= 4);
+  await select();
+  await press("tranquility", 500);
+  rec("Tranquility heals every ally within 4 tiles", near.length > 0 && near.every((id) => unit(id).hp > 50) && unit("borc").uses.tranquility === 0, `${V.toast() || ""} ${near.map((id) => id + " " + unit(id).hp).join(", ")}`);
+  await newRound();
+  await select();
+  await press("borcRevert", 350);
+  rec("Walk Again: himself, with his own bar back", !unit("borc").form && barIds() === V.TEMPLATES.borc.abilities.join(), barIds());
+
+  // ---- Sunbeam, through a friend
+  await newRound();
+  const l = await bruteTo(5);
+  if (l) await dm({ type: "moveUnit", id: "knife", pos: l.between[1] });
+  await dm({ type: "healAll" });
+  await select();
+  const k0 = unit("knife").hp, br0 = brute().hp;
+  await press("sunbeam");
+  rec("Sunbeam arms and waits for a direction", V.armed === "sunbeam", V.armed);
+  V.clickTile(brute().pos.x, brute().pos.y); await w(900);
+  rec("it burns the Vir in the lane", !!brute() ? brute().hp <= br0 - 10 : true, brute() ? `${br0} -> ${brute().hp}` : "the brute is dead");
+  rec("...and passes over the friend standing in it", unit("knife").hp === k0, `${k0} -> ${unit("knife").hp}`);
+  rec("...once: it is spent", unit("borc").uses.sunbeam === 0 && unit("borc").actions === 0);
+
+  // ---- Recycle
+  await newRound();
+  const rs = ring(unit("borc").pos, 1)[0];
+  if (rs) { await dm({ type: "treasure", kind: "reagent", pos: rs }); await select(); V.clickTile(rs.x, rs.y); await w(450); }
+  const have = view().inventory.reagents;
+  rec("he picks up a reagent", have >= 1, have);
+  await select();
+  await press("recycle", 450);
+  const got = view().inventory.reagents - have;
+  rec("Recycle: 1d6 of the held reagents each make one more, never more than were held", got >= 1 && got <= Math.min(6, have) && unit("borc").uses.recycle === 0 && unit("borc").bonus === 0, `${have} -> ${view().inventory.reagents} ${V.toast() || ""}`);
+  rec("...and the button is spent", btn("recycle")?.disabled);
+
+  // ---- once a delve: still spent in the next room
+  for (let guard = 0; guard < 8 && view().units.some((u) => u.side === "enemy") && (view().phase === "players" || view().phase === "dm"); guard++)
+    for (const e of view().units.filter((u) => u.side === "enemy")) await dm({ type: "setHp", id: e.id, hp: 0 });
+  await w(500);
+  document.getElementById("next")?.click(); await w(1000);
+  rec("next room", view().phase === "setup" && view().delve.index === 1, view().phase);
+  rec("Sunbeam and Recycle are still spent there; the room spells are back", unit("borc").uses.sunbeam === 0 && unit("borc").uses.recycle === 0 && unit("borc").uses.regrowth === 3 && unit("borc").uses.tranquility === 1, JSON.stringify(unit("borc").uses));
+
+  // ---- back to a clean lobby
+  esc(); esc();
+  document.getElementById("dmAbandon")?.click(); await w(200);
+  askBtn("Erase")?.click(); await w(1000);
+  V.send({ type: "clearSeats" }); await w(400);
+  rec("back at the lobby with every seat empty", view().phase === "lobby" && Object.keys(view().lobby.taken).length === 0, view().phase);
+  rec("no script errors", errs.length === 0, errs.slice(0, 3).join(" | "));
+  return out;
+}

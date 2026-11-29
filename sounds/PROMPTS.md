@@ -1,0 +1,227 @@
+# Virband sound list
+
+> **Totals (2026-11-18):** 76 sounds, 248 files (six takes that came back silent or too faint were deleted). Music is separate: see `music/PROMPTS.md`.
+>
+> **Status (2026-11-18):** every sound below was generated with ElevenLabs "Sound Effects" (model v3, length on Auto,
+> prompt influence 30%) and saved in this folder as `.mp3`, four takes each where all four came out usable.
+> One generation gives four takes and cost about 67 credits; the 35 generations used about 2,350 of the account's 40,000.
+> `banner`, `smite`, `click` and `slash` have three takes (one missed download each, or a silent take removed).
+> After downloading from ElevenLabs, `scripts\movesounds.ps1` renames the files in Downloads and moves them here.
+> Nobody has listened to them yet: open `http://localhost:3000/soundcheck.html` while the game runs to hear every take,
+> and delete any file that sounds wrong.
+
+To redo a sound: paste its prompt into ElevenLabs > Sound Effects, download the takes you like as MP3, and save them here
+as `name.mp3`, `name_2.mp3`, `name_3.mp3`, `name_4.mp3`. Then refresh the game.
+
+What was learned making these:
+
+- With length on Auto, ElevenLabs follows a length written in the prompt ("about half a second", "about two seconds").
+- Some takes come back nearly silent (three of the first four arrow takes did, and one click). The game ignores
+  near-silent files, and the silent ones were deleted. Adding "loud and close up" to the prompt fixed the arrow.
+- The game trims silence, evens out loudness and fades out anything that runs long, so none of that needs doing by hand.
+
+## General sounds
+
+| File | Prompt used |
+|---|---|
+| `squelch` | A heavy blade chopping into a large wet insect grub: one sharp wet crunch with a slimy splatter. Very short, about half a second. Close, punchy, dry, no reverb, no music |
+| `thud` | Armored body hit: a heavy blunt impact on a person wearing plate armor, one deep body thud with a short metal clank. Very short, about half a second. Close, punchy, dry, no music |
+| `slash` | Sword slash: a sword swung fast through the air, one sharp whoosh ending in a bright ring of steel. Very short, about half a second. Close, dry, no music |
+| `rifle` | Rifle gunshot: a single shot from a heavy old lever-action rifle in a stone cave, a hard crack, a deep boom, a short rolling echo. About one and a half seconds. Western film style, no music |
+| `revolver` | Two revolver shots, one right after the other, in a stone cave, sharp cracks with a short echo. About one second. Western film style, no music |
+| `boom` | Explosion of fire magic in a cave: a deep sub-bass blast, a roar of flame, falling grit and debris. About two seconds. Cinematic, no music |
+| `death` | Insect monster dying: a short gurgling shriek, then a wet burst and a splatter of slime. About one second. Creature sound design, no music |
+| `crit` | Critical finishing blow: a huge bass impact, a bone crack and a sharp metallic ring, like a slow-motion film hit. About one second. Cinematic, no music |
+| `whiff` | Missed swing: a weapon swung hard that hits nothing, one fast airy swish. Very short, about half a second. Dry, no music |
+| `cast` | Dark magic bolt being thrown: a short rising hum then a sharp hissing release. Under one second. Dark fantasy spell, no music |
+| `pages` | Pages of a magic book flying out fast: a rapid flutter of paper with a faint magical shimmer. About one second. No music |
+| `whoosh` | Hurled spell: a deep rushing roar of air and fire building and flying away. About one second. Dark fantasy, no music |
+| `heal` | Gentle healing spell: a warm soft choir-like swell with a few small glassy chimes. About one second. Calm, holy, no melody |
+| `arrow` | Arrow shot from a longbow, loud and close up: a sharp twang of the bowstring and the fast whistle of an arrow flying past. Under one second. Punchy, no music |
+| `down` | Warrior in armor collapsing to the ground: a pained grunt, a heavy fall of metal and body, then a low ominous drum hit. About one and a half seconds. No music |
+| `spawn` | Something large pushing up out of wet ground: a slimy bulging squelch and a low growl. Under one second. Creature sound design, no music |
+| `tele` | Ghostly teleport: a quick airy shimmer and a soft pop, cold and hollow. Under one second. Fantasy magic, no music |
+| `loot` | Treasure pickup: a handful of gold coins and a gem dropped into a leather pouch. Under one second. Close, bright, no music |
+| `banner` | Ominous war drum: a single deep drum hit with a low brass swell and a distant church bell. About two and a half seconds. Gothic western, dark |
+| `bossdeath` | Colossal monster dying: a huge roaring shriek that breaks apart, then a deep rumbling collapse and wet bursts. About four seconds. Cinematic, no music |
+| `claw` | Monster claw swipe, loud and close up: a fast vicious swipe of large claws tearing into flesh with a short animal snarl. Very short, about half a second. Creature sound design, no music |
+| `skitter` | Large maggot crawling, loud and close up: a quick wet slithering squirm over sand with a few small skittering legs. Very short, about half a second. Creature sound design, no music |
+| `step` | One footstep of a heavy boot on gritty sand and stone. Very short, a third of a second. Close, dry, no music |
+| `click` | Tiny soft click of a small brass latch. Extremely short, quiet, dry, no music |
+| `ambience` | (Looping switched on) Deep inside a huge living cave hive: a low dark drone, slow wet dripping, distant skittering and the faint breathing of something enormous. About twenty seconds, seamless loop, no music, no sudden sounds |
+
+## Ability sounds
+
+A file named after an ability replaces the general sound for that ability only (names in `README.txt`).
+
+| File | Prompt used |
+|---|---|
+| `fireball` | Fireball spell launched: a crackling ignition and a roaring whoosh of flame flying away. About one second. Dark fantasy, no music |
+| `bite` | Giant maggot biting: a wet lunge and a snap of many small teeth. Very short, about half a second. Creature sound design, no music |
+| `acidSpit` | Creature spitting acid: a wet hawking gurgle, a spit, and a sizzling hiss. Under one second. Creature sound design, no music |
+| `frostbrand` | Greatsword of ice striking: a heavy swing, a crack of ice and tinkling frost shards. Under one second. Fantasy, no music |
+| `smite` | Holy smite: a heavy hammer-like strike with a bright burst of radiant energy and a short choir stab. About one second. No melody |
+| `hellfire` | Ring of hellfire erupting from a pit: a deep demonic roar and a wall of flame bursting outward. About two seconds. Cinematic, no music |
+| `wail` | Undead priest's wail: a hollow, echoing ghostly scream. About one and a half seconds. Horror, no music |
+| `brood` | Bone horn blown deep underground: a low, rough, ugly horn call. About one and a half seconds. No music |
+| `echoPlace` | Spectral double of a warrior appearing: a cold shimmering swell and a faint metallic ring. Under one second. Fantasy magic, no music |
+
+## Second round: deaths, damage kinds, bosses, banners, flourishes, traps
+
+Generated later the same day, three takes each (file names in `README.txt`). 43 more generations, about 2,900 credits.
+Two prompts were refused or dropped by the site without an error and went through reworded ("Beast mauling" became
+"Beast paw swipes", "Tunnel cave-in" became "Rockfall in a tunnel"); calm wording works better, as with the pictures.
+
+| File | Prompt used |
+|---|---|
+| `death-maggotling` | Small maggot creature dying, loud and close up: a short shrill squeal cut off by a wet pop and splatter. Under one second. Creature sound design, no music |
+| `death-unfurled` | Humanoid insect warrior dying, loud and close up: a hoarse rattling death cry that gurgles out, then a wet heavy collapse. About one second. Creature sound design, no music |
+| `death-undead` | Skeleton collapsing, loud and close up: a dry rattling groan and a clatter of old bones falling into a heap. About one second. No music |
+| `death-brute` | Huge beast dying, loud and close up: a deep bellowing roar that breaks into a groan, then a ground-shaking thud. About one and a half seconds. Creature sound design, no music |
+| `death-imp` | Imp demon dying, loud and close up: a high shrill screech and a fiery pop with a hiss of smoke. Under one second. Creature sound design, no music |
+| `death-eggsac` | Egg sac bursting, loud and close up: a taut wet membrane popping with a gush of thick fluid. About half a second. No music |
+| `death-spitter` | Bloated acid creature bursting, loud and close up: a gurgling shriek, a wet burst and a long sizzle of acid. About one second. Creature sound design, no music |
+| `death-burrower` | Giant worm dying, loud and close up: a deep rumbling groan and a long hiss as it collapses into sand. About one second. Creature sound design, no music |
+| `death-pitfiend` | Towering demon dying: an enormous furious roar that turns into a scream, a blast of fire, then a rumbling collapse. About four seconds. Cinematic, no music |
+| `death-matriarch` | Colossal insect queen dying: a piercing layered shriek, wet tearing and bursting, then a huge body crashing down. About four seconds. Cinematic, no music |
+| `hit-fire` | Fire impact, loud and close up: a short burst of flame igniting on a body with a crackle. About half a second. No music |
+| `hit-cold` | Ice impact, loud and close up: a sharp crack of ice and a quick crystalline shatter. About half a second. No music |
+| `hit-lightning` | Lightning impact, loud and close up: a sharp electric zap and crackle striking a body. About half a second. No music |
+| `hit-acid` | Acid impact, loud and close up: a wet splash and a fierce sizzle of acid burning. About half a second. No music |
+| `hit-necrotic` | Dark curse impact, loud and close up: a hollow whispering whoosh and a dull deathly thump, like life being drained away. About half a second. Dark fantasy, no music |
+| `hit-poison` | Poison impact, loud and close up: a wet hiss of venom and a quick thick bubbling. About half a second. No music |
+| `hit-psychic` | Psychic impact, loud and close up: a sharp warbling mind-piercing ring with a short reversed whoosh. About half a second. No music |
+| `hit-radiant` | Holy light impact, loud and close up: a bright shimmering burst with a short bell-like ring. About half a second. No melody, no music |
+| `spawn-pitfiend` | Giant demon roar: a towering demon announcing itself with a deep furious roar and a rush of flames. About three seconds. Cinematic, no music |
+| `spawn-matriarch` | Insect queen screech: a colossal hive queen announcing herself with a piercing layered shriek over a wet chittering rumble. About three seconds. Cinematic, no music |
+| `banner-combat` | War horn blast: one deep brass war horn call with a heavy drum hit, a call to battle. About two seconds. Gothic western, no melody, no music |
+| `banner-hive` | Swarm stirring: a rising swell of thousands of insects chittering and skittering with a low ominous rumble. About two seconds. Horror, no music |
+| `banner-cleared` | Battle won sting: one bright church bell strike with a short proud brass chord and a final drum hit. About two seconds. No melody, no music |
+| `hide` | Cloak swish, close up: a quick soft swish of a heavy cloak as someone slips into the shadows. About half a second. Dry, no music |
+| `dash` | Sprint burst, loud and close up: quick boots scrambling on sand and a rush of air as someone sprints off. About half a second. No music |
+| `haste` | Speed spell: a quick rising magical shimmer that accelerates like a clock winding up fast, ending in a bright ping. About one second. Fantasy magic, no music |
+| `challenge` | Warrior battle shout, loud and close up: a deep metallic bellowing war cry from inside a steel helmet, with a sword struck once on a shield. About one second. No music |
+| `feed` | Sword eating a gem, loud and close up: stone teeth crunching a crystal, a wet gulp, then a short magical glow. About one second. Fantasy, no music |
+| `tonic` | Drinking a potion, close up: a cork pop, two quick gulps and a soft magical fizz. About one second. No music |
+| `shove` | Titan shove, loud and close up: a huge armored shoulder slamming into a body with a heavy grunt and a rush of air. About half a second. Punchy, no music |
+| `burrow` | Worm burrowing, loud and close up: sand and gravel churning quickly as something large digs down underground. About one second. No music |
+| `erupt` | Ground eruption, loud and close up: something large bursting up out of sand and rock with a roar of flying debris. About one second. No music |
+| `maul` | Beast paw swipes, loud and close up: a deep animal snarl and two heavy thumping swipes of huge paws. Under one second. Creature sound design, no music |
+| `acidLash` | Tendril whip, loud and close up: a long wet tendril cracking like a whip, followed by a short acid sizzle. Under one second. Creature sound design, no music |
+| `eggBarrage` | Slimy sacs launched, loud and close up: several wet thumps and splats as slimy sacs are flung through the air and land across a cave. About one and a half seconds. No music |
+| `bless` | Blessing spell: a soft warm choir-like chord with a gentle chime, a protective ward settling over friends. About one second. No melody, no music |
+| `bindingPages` | Paper binding spell, loud and close up: enchanted pages whipping around something and snapping tight like straps. About one second. Fantasy magic, no music |
+| `fall` | Falling into a pit: a short startled shout fading downward, then a heavy thud on rock far below with a little echo. About one second. No music |
+| `sink` | Quicksand, loud and close up: thick wet sand sucking and gurgling as something heavy sinks into it. About one second. No music |
+| `snare` | Steel trap snapping shut, very loud and close up: a hard metallic clang and a rattle of chain and wire. About half a second. Punchy, no music |
+| `spores` | Spore pod bursting, loud and close up: a dry puff and a hiss as a fungus pod bursts into a cloud of spores. Under one second. No music |
+| `collapse` | Rockfall in a tunnel, loud and close up: a sharp crack, then rocks and sand tumbling down with a deep rumble. About two seconds. No music |
+
+## Tips
+
+- If one sound is too loud or too quiet next to the others in the game, tell Claude: loudness and the longest playing
+  time per sound are each one line in `client/sfx.ts`.
+- To go back to the built-in sound for something, delete all of its files.
+
+## Third round (2026-11-19): the hive map, Guiding Bolt, Action Surge, Deft Hands
+
+Two takes kept of each unless noted. Quiet wording ("soft", "whispering") came back too quiet to use three times; the louder rewrites below worked.
+
+| Sound | Prompt |
+|---|---|
+| `map-move` | Marching boots crunching on gravel, four heavy steps of a group, very loud and close up, punchy, about one and a half seconds, no music (one take) |
+| `map-reveal` | Fog parting with a soft airy whoosh and one low mysterious chime, a hidden place revealed, about one second, no music |
+| `map-gate` | Massive metal gate forced open by hand, groaning and screeching metal then a heavy clang, about two seconds, loud and close up, no music |
+| `map-rubble` | Dynamite blast in a tunnel followed by rubble and stones tumbling down, about two seconds, loud and close up, no music |
+| `map-climb` | Rope thrown and pulled taut with a creak, then an iron spike hammered into rock twice, about one and a half seconds, close up, no music |
+| `map-camp` | Campfire crackling warmly with a few pops, about two seconds, close up, no music |
+| `map-stir` | Swarm of giant insects chittering loudly, a sudden rising swell of clicking and rustling that fills a cave, very loud and close up, about two seconds, no music (one take) |
+| `map-lore` | Magical chime, bright glass bells ringing out clearly with a shimmer, loud and close up, about one and a half seconds, no music |
+| `map-force` | Shovels and pickaxes digging through rock and sand, hard labour, about two seconds, close up, no music |
+| `map-begin` | Heavy stone door grinding open and a cold wind rushing out, about two seconds, loud, no music |
+| `guidingbolt` | Radiant bolt of holy light, a bright shimmering zap with a bell-like ring streaking away, about one second, loud and close up, no music |
+| `surge` | Heroic burst of energy, a fierce short battle shout with a rush of wind and a ringing sword, about one second, loud and close up, no music |
+| `disarm` | Lockpicks and small tools clicking, a mechanism carefully disarmed with a final soft click, about one second, close up, no music (one take) |
+
+## Fourth round (2026-11-19): the Heart's device, the ping, Eldritch Blast
+
+| Name | Prompt |
+|---|---|
+| `banner-surge` | Clockwork time surge, a huge brass machine pulses with one deep boom followed by a rush of rapidly accelerating ticking gears, about two seconds, very loud and close up, punchy, no music |
+| `banner-windup` | Winding mechanism, a giant clock spring being wound tight with heavy ratcheting metal clicks that speed up and rise in pitch, about two seconds, loud and close up, tense, no music |
+| `banner-silent` | Machine powering down, a huge brass engine grinding to a halt, gears slowing, a long descending metallic groan and one final heavy clunk, about three seconds, loud and close up, no music |
+| `death-conduit` | Brass machine shattering, a metal pylon smashed apart, gears and springs bursting out and clattering on stone with a crackle of electric sparks, about one and a half seconds, very loud and close up, punchy, no music |
+| `ping` | Bright signal chime, two quick clear rising bell notes like a sonar ping, about half a second, loud and close up, clean and dry, no music |
+| `eldritchblast` | Eldritch energy blast, a crackling beam of dark arcane force fired three times in quick succession, sharp zaps over a low hum, about one second, very loud and close up, punchy, no music (came back four seconds long; the game plays the first 2.4) |
+
+The three `banner-*` sounds play with the TIME SURGE, THE DEVICE WINDS UP and THE DEVICE FALLS SILENT banners. `banner-silent` has one take.
+
+## Fifth round: Muddle (2026-11-19)
+
+Each prompt ended with "very loud and close up, punchy, no music". About 68 credits a generation, four takes each.
+
+| File | Prompt |
+|---|---|
+| `growth` | Thorny vines and roots bursting up out of dry ground, creaking wood, snapping twigs and rustling leaves, about one second |
+| `shape` | Shapeshifting spell, a quick magical whoosh of swirling leaves and a bright shimmer ending in a soft pop, about one second |
+| `mount` | Falcon screech, one piercing hawk cry followed by a heavy flap of large wings, about one second |
+| `thornwhip` | Vine whip crack, a long thorny plant whip lashing through the air and snapping hard, about half a second |
+| `monkeylance` | Wooden spear thrust, a fast jab with a small wooden lance, a sharp woody impact, about half a second (two of the four takes were too quiet and were dropped) |
+| `falcondive` | Bird of prey diving, a fast rushing swoop of wings and air ending in a heavy thudding impact, about one second |
+| `pack` | Ghostly wolf pack howl, three spectral wolves howling together with an eerie airy echo, about one and a half seconds, very loud and close up, no music (2026-11-20, for Conjure Animals) |
+
+## Sixth round: Borc (2026-11-28)
+
+Eight generations, four takes each, 67 credits a generation (536 in all; 18,045 left afterwards). Each prompt ended with
+"very loud and close up, punchy, no music" unless shown otherwise. The blast or the chime comes first in each prompt on purpose:
+the picture on the board follows the sound by a sixth of a second, so a sound that winds up before it lands would be late.
+
+| File | Prompt |
+|---|---|
+| `silverbeam` | Moonlight beam strike, a column of silvery arcane light slams down with an instant bright crystalline crack and a deep thump, then a short shimmering ring, about one second |
+| `rejuvenation` | Nature healing spell, a quick bright rising shimmer of chimes with a rustle of fresh leaves, about one second, very loud and close up, clear and punchy, no music |
+| `regrowth` | Blooming flower spell, a warm magical swell that opens at once into bright bells with a rush of leaves and one deep resonant note, about one and a half seconds (take 1 was too quiet and was dropped; the other three are on the quiet side) |
+| `entanglingroots` | Roots bursting from the ground and coiling tight around a creature, cracking earth, creaking twisting wood and a hard squeezing crunch, about one and a half seconds |
+| `treeform` | Tree growing rapidly, deep groaning and creaking of thick wood stretching, bark cracking, then a full rustle of leaves, about one and a half seconds |
+| `tranquility` | Wave of healing magic, a wide warm swell of shimmering tones and wind chimes washing outward, bright and full, about two seconds, very loud and close up, no music (take 2 was too quiet and was dropped; the other three are on the quiet side) |
+| `sunbeam` | Sunlight beam blast, a massive searing ray of solar fire erupts instantly with a huge roaring burn that sustains and then fades in a bright ringing tail, about two and a half seconds, very loud and close up, powerful, no music |
+| `recycle` | Alchemy bubbling, slimy remains dissolving with a wet fizz into bubbling liquid, then small glass bottles clinking and a cork pop, about one and a half seconds |
+
+Entangling Roots used to borrow `growth` (Muddle's Plant Growth) on top of the ordinary spell sound; with its own recording it plays that alone.
+
+## Seventh round: rounding out (2026-11-28)
+
+Twenty-nine generations, four takes each, 67 credits a generation (1,943 in all; about 16,100 left afterwards). None was refused.
+Unless shown otherwise each prompt ended with "very loud and close up, punchy, no music". `npx tsx scripts/soundaudit.ts` lists what is still unrecorded.
+
+| File | Prompt |
+|---|---|
+| `tranquility` (again) | Ethereal choir swell, angelic wordless voices and a glass harp bloom at once into one shimmering major chord with a rising harp glissando and airy chimes, heavenly and musical, about two and a half seconds, loud and clear, close up (replaces the sixth-round takes, which he found not ethereal or musical enough; no "no music" this time) |
+| `elemental` | Earth golem rising, heavy boulders grinding and rumbling up out of the ground then a huge stone fist clenching with a crunch, about one and a half seconds |
+| `freed` | Yanking free of bindings, a strained grunt of effort as roots and tendrils tear and snap apart, about one second |
+| `trickle` | Quick green sparkle, three tiny bright bell notes with a leafy flutter, about half a second, very loud and close up, clear, no music |
+| `burstopen` | Abdomen splitting open, a huge bloated insect body ruptures with a wet tearing rip and a gush of slime and squealing larvae pouring out, about one and a half seconds |
+| `progbeam` | Laser cannon blast from a brass automaton, an instant searing energy beam with a deep electric hum and crackle, about one and a half seconds |
+| `progslam` | Piston slam, a colossal iron fist hammers the stone floor with an instant huge metallic boom and a rattle of gears, about one second |
+| `progclamp` | Vise clamp snapping shut, heavy iron jaws slam closed with a sharp clang then a ratchet tightening, about one second |
+| `progassemble` | Assembling a small robot, quick ratchets, bolts driven in, plates snapping together and a little servo whir starting up, about one and a half seconds (takes 1 and 2 were too quiet and were dropped) |
+| `progmarch` | Juggernaut charging, a huge iron machine stomps forward with three thunderous metal footfalls, grinding gears and steam, about one and a half seconds |
+| `progrepair` | Repair welding, bright sparking arc welder bursts, a rivet gun hammering three times and a steam hiss, about one and a half seconds |
+| `progannounce` | Punch card reader chattering, a fast mechanical ticker clatter then two flat brass tones like a machine announcing orders, about one and a half seconds, very loud and close up, no music |
+| `spawn-warden` | Gigantic automaton powering up, a deep rising mechanical drone, gears engaging and a blaring metallic foghorn bellow, about three seconds, very loud, powerful, no music (came back on the quiet side) |
+| `death-warden` | Destruction of a giant machine, a boiler bursting, an enormous metal structure groaning and collapsing in a long crash of gears, plates and springs, about four seconds, very loud, powerful, no music |
+| `death-drone` | Little robot breaking, a small clockwork drone smashed apart with a metallic crunch, a spring twang and a dying buzz, about one second |
+| `dronesaw` | Buzz saw attack, a small circular saw revving up and biting into armor with a harsh metallic screech and sparks, about one second (take 3 was too quiet and was dropped) |
+| `glitchspray` | Pressurized spray of slime, a ruptured pipe blasting out a hissing wet jet of squirming maggots and steam, about one second |
+| `glitchburst` | Metal casing splitting open, a riveted iron plate tearing and popping loose then wet squirming things spilling out and skittering, about one and a half seconds |
+| `spawn-lich` | Lich awakening, a dry ancient undead sorcerer rasps a long rattling hollow breath that swells into a chilling echoing moan over a low drone, about three seconds, very loud, powerful, no music |
+| `death-lich` | Final banishment of a lich, a long hollow wail tearing apart into dust with a deep imploding boom and scattering bones, about four seconds, very loud, powerful, no music |
+| `lichcollapse` | Bones clattering down, a robed skeleton falls apart into a heap of bones and dust and a breathy spirit whooshes away, about one and a half seconds |
+| `death-phylactery` | Crystal urn shattering, a glass and bone reliquary bursts with a sharp crash, tinkling shards and a released ghostly wail fading away, about two seconds |
+| `gravebolt` | Necrotic bolt, a cold hissing missile of grave energy launched with a sharp hollow crack and a dry whispering trail, about one second |
+| `rotbloom` | Wet glob lobbed through the air, a sloppy rotten mass flung with a heavy whoosh and a trailing buzz of flies, about one second (the throw only: the ordinary explosion follows when it lands) |
+| `lifedrain` | Vampiric siphon, life force sucked out in a reversed breathy whoosh with a low throbbing hum and a faint gasp, about one and a half seconds |
+| `graspingdead` | Hands of the dead bursting from the earth, dirt crumbling, dry bony fingers scrabbling and clutching tight with creaking bone, about one and a half seconds |
+| `hollowscream` | Banshee scream, an instant piercing hollow shriek from a dead throat that echoes through a cavern, about one and a half seconds, very loud and close up, no music |
+| `raisehollow` | Summoning skeletons, a low chanted incantation then bones rattling and assembling as two skeletons rise from the ground, about two seconds, very loud and close up, no music |
+| `phylacterycall` | Soul pulled back, a reversed ghostly whoosh rushing inward and snapping shut with a glassy chime, about one second |

@@ -1,0 +1,2836 @@
+import type {
+  Action, Campaign, Delve, GameEvent, Game, GemType, HeroStats, Item, Ledger, MapHex, Phase, Pos, Room, RoomKind,
+  Tile, Unit, TrapKind, Fx, AbilityDef, Instr,
+} from "./types";
+import { GEM_TYPES } from "./types";
+import {
+  ABILITIES, ADAPTATIONS, BOSSES, GEM_INFO, PARTY_MAX, ROSTER, SPAWNABLE, TEMPLATES, TERRAIN_COSTS, TRAP_COSTS,
+  TREASURE, TREASURE_COSTS, ZONES, allAbilities, kitOf, treasureGold,
+} from "./data";
+import { d20, pick, rand, randInt, rollDice } from "./rng";
+import { generateRoom } from "./mapgen";
+import { DIR_NAMES, GLITCH_ACT, GLITCH_HIDE, PROGRAM_SLOTS, dirToward, laneTiles, programOrigin, programShape, type Grid } from "./program";
+
+// ================================================================ helpers
+export const VISION = 9;
+
+export type Result = { ok: boolean; error?: string; events: GameEvent[] };
+
+let EV: GameEvent[] = [];
+const emit = (e: GameEvent) => EV.push(e);
+
+export const dist = (a: Pos, b: Pos) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+export const samePos = (a: Pos, b: Pos) => a.x === b.x && a.y === b.y;
+
+export function log(g: Game, msg: string) {
+  g.log.push(msg);
+  if (g.log.length > 200) g.log.splice(0, g.log.length - 200);
+}
+
+export function newId(g: Game, prefix: string) {
+  return prefix + g.nextId++;
+}
+
+export function emptyStats(): HeroStats {
+  return { damage: 0, kills: 0, heals: 0, downs: 0, crits: 0, harvested: 0, damageTaken: 0 };
+}
+
+export function emptyGems(): Record<GemType, number> {
+  return { ruby: 0, sapphire: 0, topaz: 0, emerald: 0, jet: 0 };
+}
+
+export function newCampaign(): Campaign {
+  return {
+    version: 1,
+    delvesCompleted: 0,
+    delvesAttempted: 0,
+    adaptations: [],
+    inventory: { gems: emptyGems(), reagents: 0, gold: 0 },
+    lifetime: Object.fromEntries(ROSTER.map((h) => [h, emptyStats()])),
+    history: [],
+  };
+}
+
+export function emptyLedger(): Ledger {
+  return {
+    gems: emptyGems(), reagents: 0, gold: 0,
+    heroStats: Object.fromEntries(ROSTER.map((h) => [h, emptyStats()])),
+    dmgByType: {}, roomsCleared: 0, killsByTempl: {}, flags: {}, lines: [],
+  };
+}
+
+export function newGame(campaign?: Campaign): Game {
+  return {
+    phase: "lobby", round: 0, units: [], room: null, delve: null,
+    rngState: (Date.now() ^ 0x5eed1234) >>> 0, nextId: 1, budget: 0, income: 0,
+    log: ["Welcome to the hive."], campaign: campaign ?? newCampaign(), ledger: emptyLedger(), heroOrder: [],
+  };
+}
+
+export const tileAt = (g: Game, p: Pos): Tile | undefined => {
+  const r = g.room;
+  if (!r || p.x < 0 || p.y < 0 || p.x >= r.w || p.y >= r.h) return undefined;
+  return r.tiles[p.y * r.w + p.x];
+};
+
+export const unitById = (g: Game, id: string) => g.units.find((u) => u.id === id);
+
+export function unitAt(g: Game, p: Pos, withBurrowed = false): Unit | undefined {
+  return g.units.find((u) => samePos(u.pos, p) && !u.down && (withBurrowed || !u.burrowed) && u.templ !== "echo");
+}
+
+export function bodyAt(g: Game, p: Pos): Unit | undefined {
+  return g.units.find((u) => samePos(u.pos, p) && u.down);
+}
+
+export const isHero = (u: Unit) => u.side === "hero" && u.templ !== "echo";
+export const alive = (u: Unit) => !u.down && u.hp > 0;
+export const heroes = (g: Game) => g.units.filter((u) => isHero(u));
+export const liveHeroes = (g: Game) => g.units.filter((u) => isHero(u) && alive(u));
+export const enemies = (g: Game) => g.units.filter((u) => u.side === "enemy" && u.hp > 0);
+export const hasTag = (u: Unit, t: string) => u.tags.includes(t);
+export const echoOf = (g: Game, u: Unit) => g.units.find((e) => e.templ === "echo" && e.owner === u.id);
+
+export function los(g: Game, a: Pos, b: Pos): boolean {
+  const r = g.room!;
+  let x0 = a.x, y0 = a.y;
+  const x1 = b.x, y1 = b.y;
+  const dx = Math.abs(x1 - x0), dy = Math.abs(y1 - y0);
+  const sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+  let err = dx - dy;
+  while (!(x0 === x1 && y0 === y1)) {
+    const e2 = 2 * err;
+    if (e2 > -dy) { err -= dy; x0 += sx; }
+    if (e2 < dx) { err += dx; y0 += sy; }
+    if (x0 === x1 && y0 === y1) break;
+    const t = r.tiles[y0 * r.w + x0].t;
+    if (t === "wall" || t === "climb") return false;
+  }
+  return true;
+}
+
+export function visibleSet(g: Game): Set<number> {
+  const out = new Set<number>();
+  const r = g.room;
+  if (!r) return out;
+  const viewers = g.units.filter((u) => u.side === "hero" && alive(u) && u.templ !== "echo");
+  const echo = g.units.filter((u) => u.templ === "echo");
+  const sources: [Pos, number][] = [...viewers.map((v) => [v.pos, VISION] as [Pos, number]), ...echo.map((v) => [v.pos, 6] as [Pos, number])];
+  for (const [p, rad] of sources) {
+    for (let y = p.y - rad; y <= p.y + rad; y++)
+      for (let x = p.x - rad; x <= p.x + rad; x++) {
+        if (x < 0 || y < 0 || x >= r.w || y >= r.h) continue;
+        if ((x - p.x) ** 2 + (y - p.y) ** 2 > rad * rad + 1) continue;
+        if (los(g, p, { x, y })) out.add(y * r.w + x);
+      }
+  }
+  return out;
+}
+
+export function markExplored(g: Game) {
+  if (!g.room) return;
+  for (const i of visibleSet(g)) g.room.explored[i] = true;
+}
+
+// ================================================================ unit creation
+export function adaptationBonus(g: Game) {
+  const out = { resist: {} as Record<string, number>, def: 0, budget: 0, heal: 0, detect: 2 };
+  for (const id of g.campaign.adaptations) {
+    const a = ADAPTATIONS.find((x) => x.id === id);
+    if (!a) continue;
+    if (a.resist) for (const [k, v] of Object.entries(a.resist)) out.resist[k] = Math.min(out.resist[k] ?? 1, v);
+    out.def += a.defBonus ?? 0;
+    out.budget += a.budgetBonus ?? 0;
+    out.heal += a.healBonus ?? 0;
+    if (a.detect) out.detect = Math.max(out.detect, a.detect);
+  }
+  return out;
+}
+
+export function createUnit(g: Game, templ: string, pos: Pos, opts: { fresh?: boolean } = {}): Unit {
+  const t = TEMPLATES[templ];
+  const uses: Record<string, number> = {};
+  for (const aid of allAbilities(templ)) { // every shape the unit can take, so a form's limited abilities are counted too
+    const a = ABILITIES[aid];
+    if (a?.uses) uses[a.param?.group ?? a.id] = a.uses;
+  }
+  const resist: Record<string, number> = { ...(t.resist ?? {}) };
+  let def = t.def;
+  if (t.side === "enemy" && t.tags.includes("vir")) {
+    const ad = adaptationBonus(g);
+    for (const [k, v] of Object.entries(ad.resist)) resist[k] = Math.min(resist[k] ?? 1, v);
+    def += ad.def;
+  }
+  const u: Unit = {
+    id: newId(g, t.side === "hero" ? templ === "echo" ? "echo" : templ + "-" : "e"),
+    side: t.side, templ, name: t.name, pos: { ...pos },
+    hp: t.hp, maxHp: t.hp, def, speed: t.speed, save: t.save, atk: t.atk,
+    moveLeft: 0, actions: 0, bonus: 0, free: 0, done: false,
+    status: {}, uses, resist, tags: [...t.tags],
+    manual: t.manual, isObject: t.isObject,
+  };
+  if (t.side === "hero") u.id = templ === "echo" ? newId(g, "echo") : templ;
+  return u;
+}
+
+export function resetTurn(u: Unit) {
+  u.actions = kitOf(u).actions;
+  u.bonus = 1;
+  u.free = 1;
+  u.done = false;
+  u.sneaked = false;
+  u.moveLeft = u.speed;
+  if (u.status.haste) {
+    u.actions += 1;
+    u.moveLeft += 4;
+  }
+  if (u.status.slowed) u.moveLeft = Math.max(0, u.moveLeft - 2);
+  if (u.status.sunk) u.moveLeft = Math.floor(u.moveLeft / 2);
+  if (u.status.prone) {
+    u.moveLeft = Math.floor(u.moveLeft / 2);
+    delete u.status.prone;
+  }
+  if (u.status.restrained) u.moveLeft = 0;
+  if (u.templ === "echo" || u.isObject) {
+    u.actions = 0; u.bonus = 0; u.free = 0; u.moveLeft = 0;
+  }
+}
+
+/** Standing on a tall wall (only climbers get up there) is the high ground: easier to hit from, harder to hit. */
+export const HIGH_GROUND = { atk: 2, def: 2 };
+export function onHighGround(g: Game, u: Unit): boolean {
+  return !u.burrowed && tileAt(g, u.pos)?.t === "climb";
+}
+
+/** How far a unit moves in one turn as things stand: what a turn starts with, and what a Dash adds. */
+export function turnSpeed(u: Unit): number {
+  let m = u.speed;
+  if (u.status.haste) m += 4;
+  if (u.status.slowed) m = Math.max(0, m - 2);
+  if (u.status.sunk) m = Math.floor(m / 2);
+  if (u.status.restrained) m = 0;
+  return m;
+}
+
+export function effDef(g: Game, u: Unit): number {
+  let d = u.def;
+  if (onHighGround(g, u)) d += HIGH_GROUND.def;
+  if (u.status.haste) d += 2;
+  if (u.status.restrained) d -= 2;
+  if (u.status.corroded) d -= 2;
+  if (auraProtected(g, u)) d += 2;
+  return d;
+}
+
+/** Within 2 tiles of a living hero who carries a protective aura (the "aura" tag: Zaxon). */
+export function auraProtected(g: Game, u: Unit) {
+  return isHero(u) && g.units.some((x) => isHero(x) && hasTag(x, "aura") && alive(x) && dist(x.pos, u.pos) <= 2);
+}
+
+// ================================================================ shapes and mounts
+/** Bring a unit's tags, speed and defense in line with the shape it is in and whether something carries it. */
+function applyKit(u: Unit) {
+  const k = kitOf(u);
+  const mount = u.mounted ? allAbilities(u.templ).map((id) => ABILITIES[id]).find((a) => a?.kind === "mount") : undefined;
+  u.tags = [...k.tags, ...(mount ? ["flying"] : [])];
+  u.speed = k.speed + (mount?.param?.speed ?? 0);
+  u.def = k.def;
+}
+
+/** After a change of shape or a dismount a unit may be somewhere it can no longer be (over a pit, up a tall wall): set it down nearby. */
+function settle(g: Game, u: Unit) {
+  const t = tileAt(g, u.pos);
+  if (!t) return;
+  const stuck = (t.t === "pit" && !isFlyer(u)) || (t.t === "climb" && !isClimber(u));
+  if (stuck) {
+    const spot = freeAdjacent(g, u.pos, 8).sort((a, b) => dist(a, u.pos) - dist(b, u.pos))[0];
+    if (spot) {
+      emit({ t: "move", id: u.id, path: [{ ...u.pos }, { ...spot }], slide: true });
+      u.pos = { ...spot };
+    }
+  }
+  if (alive(u)) enterTile(g, u); // whatever is on the ground there now applies
+}
+
+/** Back to the unit's own shape, on foot. */
+function dropForm(g: Game, u: Unit) {
+  u.form = undefined;
+  u.mounted = false;
+  applyKit(u);
+  settle(g, u);
+}
+
+// ================================================================ movement
+type PathNode = { cost: number; prev: number };
+
+function isFlyer(u: Unit) {
+  return hasTag(u, "flying");
+}
+/** Walks tall walls and is not caught by quicksand (the "climber" tag: Zaxon, and Muddle as a spider monkey). */
+function isClimber(u: Unit) {
+  return hasTag(u, "climber");
+}
+
+/** What a hero's plant spells make of a tile for this unit: the movement it costs to enter (1 = nothing special). */
+function zoneCost(g: Game, u: Unit, x: number, y: number): number {
+  let c = 1;
+  for (const f of g.room!.fx) {
+    if (f.pos.x !== x || f.pos.y !== y) continue;
+    const z = ZONES[f.kind];
+    if (!z || (z.foesOnly && u.side === "hero")) continue;
+    c = Math.max(c, z.cost);
+  }
+  return c;
+}
+
+export function stepCost(g: Game, u: Unit, x: number, y: number): number {
+  const t = tileAt(g, { x, y });
+  if (!t) return Infinity;
+  if (u.burrowed) {
+    if (t.t === "wall" || t.t === "climb") return Infinity;
+    return 1;
+  }
+  const fly = isFlyer(u);
+  let base = 1;
+  switch (t.t) {
+    case "wall": return Infinity;
+    case "climb": if (!isClimber(u)) return Infinity; break;
+    case "pit": if (!fly) return Infinity; break;
+    case "rubble": base = fly ? 1 : 2; break;
+    case "quicksand": base = fly || isClimber(u) ? 1 : 2; break;
+  }
+  // undergrowth is on the ground: whatever flies passes over it
+  return fly || !g.room!.fx.length ? base : Math.max(base, zoneCost(g, u, x, y));
+}
+
+function blockedByUnit(g: Game, u: Unit, x: number, y: number): boolean {
+  for (const o of g.units) {
+    if (o === u || o.down || o.templ === "echo" || o.burrowed) continue;
+    if (o.pos.x !== x || o.pos.y !== y) continue;
+    if (o.isObject) return true;
+    if (o.side !== u.side) return true;
+  }
+  return false;
+}
+
+export function reachable(g: Game, u: Unit, budget = u.moveLeft): Map<number, PathNode> {
+  const r = g.room!;
+  const best = new Map<number, PathNode>();
+  const start = u.pos.y * r.w + u.pos.x;
+  best.set(start, { cost: 0, prev: -1 });
+  const open: [number, number][] = [[0, start]];
+  while (open.length) {
+    open.sort((a, b) => a[0] - b[0]);
+    const [c, cur] = open.shift()!;
+    if (best.get(cur)!.cost < c) continue;
+    const cx = cur % r.w, cy = (cur / r.w) | 0;
+    const ct = r.tiles[cur].t;
+    if (cur !== start && !u.burrowed && ct === "quicksand" && !isFlyer(u) && !isClimber(u)) continue; // terminal
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue;
+        const nx = cx + dx, ny = cy + dy;
+        const sc = stepCost(g, u, nx, ny);
+        if (!isFinite(sc)) continue;
+        if (blockedByUnit(g, u, nx, ny)) continue;
+        const nc = c + sc;
+        if (nc > budget) continue;
+        const ni = ny * r.w + nx;
+        const ex = best.get(ni);
+        if (ex && ex.cost <= nc) continue;
+        best.set(ni, { cost: nc, prev: cur });
+        open.push([nc, ni]);
+      }
+  }
+  return best;
+}
+
+function occupiedForEnd(g: Game, u: Unit, p: Pos): boolean {
+  return g.units.some((o) => o !== u && !o.down && !o.burrowed && samePos(o.pos, p));
+}
+
+export function canEndAt(g: Game, u: Unit, p: Pos): boolean {
+  return !occupiedForEnd(g, u, p);
+}
+
+export function pathFromMap(g: Game, map: Map<number, PathNode>, to: Pos): Pos[] {
+  const r = g.room!;
+  const out: Pos[] = [];
+  let cur = to.y * r.w + to.x;
+  while (cur !== -1) {
+    out.push({ x: cur % r.w, y: (cur / r.w) | 0 });
+    cur = map.get(cur)!.prev;
+  }
+  return out.reverse();
+}
+
+function doMove(g: Game, u: Unit, to: Pos): string | null {
+  const map = reachable(g, u);
+  const r = g.room!;
+  const key = to.y * r.w + to.x;
+  const wasHigh = onHighGround(g, u);
+  if (!map.has(key)) return "Can't reach that tile.";
+  if (!canEndAt(g, u, to)) return "That tile is occupied.";
+  const path = pathFromMap(g, map, to);
+  const walked: Pos[] = [path[0]];
+  const startCost = 0;
+  let spent = startCost;
+  spotTraps(g, u);
+  for (let i = 1; i < path.length; i++) {
+    const p = path[i];
+    // A hero with an eye for traps (Fahar) stops short of one he has just noticed instead of walking onto it.
+    if (hasTag(u, "trapsense") && r.traps.some((t) => samePos(t.pos, p))) {
+      emit({ t: "text", pos: u.pos, msg: "Trap ahead!", color: "#ffd25a" });
+      break;
+    }
+    spent = map.get(p.y * r.w + p.x)!.cost;
+    u.pos = { ...p };
+    walked.push({ ...p });
+    const stop = enterTile(g, u);
+    if (u.hp <= 0 || u.down) break;
+    spotTraps(g, u);
+    if (stop) break;
+  }
+  // Stopping early (a trap ahead, quicksand) must not leave two units on one tile: paths may pass through a friend,
+  // so step back to the last tile along the way that is free to stand on.
+  while (walked.length > 1 && occupiedForEnd(g, u, u.pos)) {
+    walked.pop();
+    u.pos = { ...walked[walked.length - 1] };
+    spent = map.get(u.pos.y * r.w + u.pos.x)?.cost ?? 0;
+  }
+  u.moveLeft = Math.max(0, u.moveLeft - spent);
+  if (u.status.sunk && false) u.moveLeft = 0;
+  emit({ t: "move", id: u.id, path: walked });
+  if (!wasHigh && onHighGround(g, u) && alive(u)) emit({ t: "text", pos: u.pos, msg: `High ground: +${HIGH_GROUND.atk} hit, +${HIGH_GROUND.def} def`, color: "#cfe0ff" });
+  if (isHero(u) && u.hidden && false) u.hidden = false;
+  return null;
+}
+
+/** Fahar notices hidden traps within 2 tiles of wherever he stands. */
+function spotTraps(g: Game, u: Unit) {
+  if (!hasTag(u, "trapsense") || !g.room) return;
+  for (const t of g.room.traps) {
+    if (t.revealed || dist(t.pos, u.pos) > 2) continue;
+    t.revealed = true;
+    emit({ t: "text", pos: t.pos, msg: "Trap spotted", color: "#ffd25a" });
+    log(g, `${u.name} spots a ${TRAP_COSTS[t.kind].name.toLowerCase()}.`);
+  }
+}
+
+/** Returns true if movement must stop. */
+function enterTile(g: Game, u: Unit): boolean {
+  const r = g.room!;
+  const tile = tileAt(g, u.pos)!;
+  let stop = false;
+  // Pick up items.
+  if (isHero(u)) {
+    for (const it of [...r.items]) {
+      if (!samePos(it.pos, u.pos)) continue;
+      if (it.kind === "remains") continue; // harvest via action
+      pickUp(g, u, it);
+    }
+  }
+  // Traps trigger on heroes (on foot: one carried through the air passes over them).
+  if (isHero(u) && !isFlyer(u)) {
+    const trap = r.traps.find((t) => samePos(t.pos, u.pos));
+    if (trap) {
+      r.traps = r.traps.filter((t) => t !== trap);
+      triggerTrap(g, u, trap.kind, trap.pos);
+      stop = true;
+    }
+  }
+  if (!u.burrowed && !isFlyer(u)) {
+    if (tile.t === "acid" || r.fx.some((f) => f.kind === "acidpool" && samePos(f.pos, u.pos))) {
+      damage(g, null, u, rollDice(g, "2d6"), "acid", { label: "acid" });
+    }
+    if (tile.t === "quicksand" && !isClimber(u)) {
+      u.moveLeft = 0;
+      u.status.sunk = 2;
+      emit({ t: "text", pos: u.pos, msg: "Sinking!", color: "#d8b070" });
+      emit({ t: "sfx", name: "sink", pos: u.pos, id: u.id });
+      stop = true;
+    }
+  }
+  // A spirit pack savages any Vir that comes within its reach (once a round each).
+  if (u.side === "enemy" && alive(u)) for (const pk of r.fx.filter((f) => f.kind === "pack")) packBite(g, pk, [u]);
+  // An earth spirit with empty hands seizes a Vir that comes within its reach, and that is where the Vir stops.
+  if (u.side === "enemy" && alive(u)) for (const el of r.fx.filter((f) => f.kind === "elemental")) if (elementalSeize(g, el, [u])) stop = true;
+  return stop;
+}
+
+function triggerTrap(g: Game, u: Unit, kind: TrapKind, at: Pos) {
+  const r = g.room!;
+  emit({ t: "burst", pos: at, color: "#c04040", radius: 1 });
+  emit({ t: "sfx", name: kind === "barbs" ? "snare" : kind === "spores" ? "spores" : "collapse", pos: at }); // heard only with a recording (sounds/README.txt)
+  if (kind === "barbs") {
+    log(g, `${u.name} is caught in a barbed snare!`);
+    damage(g, null, u, rollDice(g, "3d10"), "piercing", { label: "snare" });
+    if (alive(u)) {
+      u.status.restrained = 1;
+      u.moveLeft = 0;
+    }
+  } else if (kind === "spores") {
+    log(g, `A spore pod bursts under ${u.name}!`);
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++) {
+        const p = { x: at.x + dx, y: at.y + dy };
+        const t = tileAt(g, p);
+        if (!t || t.t === "wall" || t.t === "climb") continue;
+        r.fx.push({ id: newId(g, "fx"), kind: "sporecloud", pos: p, turns: 3 });
+      }
+    damage(g, null, u, rollDice(g, "2d6"), "poison", { label: "spores" });
+  } else if (kind === "collapse") {
+    log(g, `The tunnel collapses around ${u.name}!`);
+    const dmg = rollDice(g, "4d8");
+    for (const o of [...g.units]) {
+      if (dist(o.pos, at) <= 1 && o.hp > 0 && !o.burrowed && o.templ !== "echo") damage(g, null, o, dmg, "bludgeoning", { label: "collapse" });
+    }
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++) {
+        const t = tileAt(g, { x: at.x + dx, y: at.y + dy });
+        if (t && t.t === "sand") t.t = "rubble";
+      }
+    emit({ t: "shake", amount: 8 });
+  }
+}
+
+function pickUp(g: Game, u: Unit, it: Item) {
+  const r = g.room!;
+  r.items = r.items.filter((i) => i !== it);
+  if (it.kind === "gem") {
+    g.campaign.inventory.gems[it.gem!]++;
+    g.ledger.gems[it.gem!]++;
+    log(g, `${u.name} claims a ${GEM_INFO[it.gem!].name}.`);
+    emit({ t: "loot", pos: it.pos, kind: "gem", gem: it.gem });
+  } else if (it.kind === "reagent") {
+    g.campaign.inventory.reagents += it.amount ?? 1;
+    g.ledger.reagents += it.amount ?? 1;
+    log(g, `${u.name} bags a Vir reagent.`);
+    emit({ t: "loot", pos: it.pos, kind: "reagent" });
+  } else if (it.kind === "gold") {
+    const n = it.amount ?? 50;
+    gainGold(g, n);
+    log(g, `${u.name} scoops up ${n} gold.`);
+    emit({ t: "loot", pos: it.pos, kind: "gold", amount: n });
+  }
+}
+
+// ================================================================ gold
+/** Roll gold from one of the Dungeon Master's Guide tables (see TREASURE in data.ts) with the game's own dice. */
+export const rollGold = (g: Game, kind: "carried" | "hoard", cr: number) => treasureGold(kind, cr, (sides) => randInt(g, 1, sides));
+function gainGold(g: Game, n: number) {
+  g.campaign.inventory.gold += n;
+  g.ledger.gold += n;
+}
+
+// ================================================================ damage
+export function damage(
+  g: Game, src: Unit | null, tgt: Unit, amount: number, type: string, opts: { crit?: boolean; label?: string; noStats?: boolean; via?: string } = {},
+): number {
+  if (tgt.hp <= 0 && !tgt.down) return 0;
+  if (tgt.down) return 0;
+  let mult = tgt.resist[type] ?? 1;
+  if (hasTag(tgt, "phylactery") && lichOf(g, tgt)) mult *= LICH.ward; // while he stands, his phylactery shrugs off half
+  let dealt = Math.max(0, Math.floor(amount * mult));
+  if (amount > 0 && mult > 0 && dealt === 0) dealt = 1;
+  tgt.hp -= dealt;
+  emit({ t: "hit", id: tgt.id, pos: tgt.pos, amount: dealt, type, crit: !!opts.crit, resisted: mult < 1, vuln: mult > 1 });
+  if (tgt.templ !== "echo" && !tgt.isObject) {
+    const who = opts.via ?? (src ? (src.ambush || src.hidden ? "Something" : src.name) : opts.label ? opts.label : "Something");
+    log(g, `${who} hits ${tgt.name} for ${dealt} ${type}${opts.crit ? " (critical!)" : ""}${mult < 1 ? " (resisted)" : mult > 1 ? " (vulnerable)" : ""}.`);
+  }
+  // stats
+  if (src && isHero(src) && tgt.side === "enemy" && !opts.noStats) {
+    const hs = g.ledger.heroStats[src.templ] ?? (g.ledger.heroStats[src.templ] = emptyStats());
+    hs.damage += dealt;
+    g.ledger.dmgByType[type] = (g.ledger.dmgByType[type] ?? 0) + dealt;
+  }
+  if (isHero(tgt)) {
+    const hs = g.ledger.heroStats[tgt.templ] ?? (g.ledger.heroStats[tgt.templ] = emptyStats());
+    hs.damageTaken += dealt;
+  }
+  // Brute bleeds maggots.
+  if (tgt.templ === "brute" && dealt >= 15 && (tgt.spawned ?? 0) < 4 && tgt.hp > 0) {
+    tgt.spawned = (tgt.spawned ?? 0) + 1;
+    const spot = freeAdjacent(g, tgt.pos, 1)[0];
+    if (spot) {
+      const m = spawnUnit(g, "maggotling", spot, true);
+      if (m) {
+        log(g, "Maggots spill from the brute's wounds!");
+        emit({ t: "text", pos: tgt.pos, msg: "Tunnelers pour out!", color: "#9be04a" });
+      }
+    }
+  }
+  // Egg sac burst on death handled in death.
+  if (tgt.hp <= 0) kill(g, src, tgt);
+  return dealt;
+}
+
+function kill(g: Game, src: Unit | null, u: Unit) {
+  if (u.templ === "echo") {
+    g.units = g.units.filter((x) => x !== u);
+    emit({ t: "death", id: u.id, pos: u.pos, templ: u.templ });
+    log(g, "The echo shatters.");
+    return;
+  }
+  if (isHero(u)) {
+    // Demigod resurrection.
+    if (hasTag(u, "godgift") && g.delve && !g.delve.resurrectUsed) {
+      g.delve.resurrectUsed = true;
+      u.hp = Math.floor(u.maxHp / 2);
+      u.down = false;
+      log(g, `The god-child within ${u.name} blazes. He rises again!`);
+      emit({ t: "revive", id: u.id, pos: u.pos, big: true });
+      emit({ t: "shake", amount: 10 });
+      for (const e of enemies(g)) {
+        if (dist(e.pos, u.pos) <= 2 && !e.isObject) shoveAway(g, u, e, 3, false);
+      }
+      return;
+    }
+    u.hp = 0;
+    u.down = true;
+    u.downAt = g.round;
+    if (u.form || u.mounted) dropForm(g, u); // a fallen shapeshifter is themselves again, and on the ground
+    if (g.room && g.room.fx.some((f) => isSpirit(f) && f.by === u.id)) { // the spirits answer to him alone
+      for (const f of g.room.fx) if (f.kind === "elemental" && f.by === u.id) letGo(g, f);
+      g.room.fx = g.room.fx.filter((f) => !(isSpirit(f) && f.by === u.id));
+      log(g, `${u.name}'s spirits fade.`);
+    }
+    u.hidden = false;
+    u.status = {};
+    u.hots = undefined; // a heal over time ends when its hero drops: it cannot stand anyone back up
+    u.actions = u.bonus = u.free = u.moveLeft = 0;
+    const hs = g.ledger.heroStats[u.templ] ?? (g.ledger.heroStats[u.templ] = emptyStats());
+    hs.downs++;
+    log(g, `${u.name} falls!`);
+    emit({ t: "down", id: u.id, pos: u.pos });
+    for (const e of g.units.filter((x) => x.templ === "echo" && x.owner === u.id)) g.units = g.units.filter((x) => x !== e);
+    return;
+  }
+  // A lich whose phylactery still stands does not die: he collapses, and reforms beside it later.
+  if (u.templ === "lich") {
+    const ph = phylacteryOf(g, u);
+    if (ph) { collapseLich(g, u, ph); return; }
+  }
+  // Enemy death.
+  g.units = g.units.filter((x) => x !== u);
+  emit({ t: "death", id: u.id, pos: u.pos, templ: u.templ, big: hasTag(u, "boss") });
+  // Carried treasure: what the DM placed (and any boss) has coin on it, by its challenge rating. What the hive hatches,
+  // bleeds or summons in the middle of a fight carries nothing, so gold cannot be farmed from the brood.
+  const cr = TEMPLATES[u.templ].cr;
+  const purse = u.purse && cr !== undefined ? rollGold(g, "carried", cr) : 0;
+  if (purse) {
+    gainGold(g, purse);
+    emit({ t: "loot", pos: u.pos, kind: "gold", amount: purse, quiet: true });
+  }
+  const label = `${u.name} dies.${purse ? ` It was carrying ${purse.toLocaleString("en-US")} gold.` : ""}`;
+  if (!hasTag(u, "device") && !hasTag(u, "phylactery")) log(g, label); // a conduit or a phylactery gets its own line below
+  if (src && isHero(src)) {
+    const hs = g.ledger.heroStats[src.templ] ?? (g.ledger.heroStats[src.templ] = emptyStats());
+    hs.kills++;
+  }
+  g.ledger.killsByTempl[u.templ] = (g.ledger.killsByTempl[u.templ] ?? 0) + 1;
+  const r = g.room!;
+  if (hasTag(u, "phylactery")) { breakPhylactery(g, src, u); return; }
+  if (u.templ === "eggsac") {
+    log(g, "The egg sac ruptures!");
+    spillSac(g, u);
+    return;
+  }
+  if (hasTag(u, "device")) {
+    // one of the Heart's conduits: whatever it did on a time surge is over
+    emit({ t: "burst", pos: u.pos, color: "#ffcf7a", radius: 1 });
+    emit({ t: "text", pos: u.pos, msg: "Shattered!", color: "#ffcf7a" });
+    const left = conduits(g).length;
+    log(g, `The ${u.name} shatters.${left ? ` ${left} conduit${left > 1 ? "s" : ""} still feed${left > 1 ? "" : "s"} the device.` : ""}`);
+    if (!left) silenceDevice(g);
+    return;
+  }
+  if (hasTag(u, "vir") || hasTag(u, "demon")) {
+    // Vapor + remains.
+    r.fx.push({ id: newId(g, "fx"), kind: "vapor", pos: { ...u.pos }, turns: 2 });
+    const chance = hasTag(u, "boss") ? 1 : hasTag(u, "elite") || hasTag(u, "brute") ? 0.75 : u.templ === "maggotling" ? 0.2 : 0.45;
+    if (rand(g) < chance) {
+      const amount = hasTag(u, "boss") ? 4 : hasTag(u, "elite") || hasTag(u, "brute") ? 2 : 1;
+      if (!r.items.some((i) => samePos(i.pos, u.pos) && i.kind === "remains")) {
+        r.items.push({ id: newId(g, "it"), pos: { ...u.pos }, kind: "remains", amount, ttl: 3 });
+      }
+    }
+  }
+}
+
+/** What comes out of an egg sac when it bursts, whoever burst it. */
+function spillSac(g: Game, u: Unit) {
+  let n = 0;
+  for (const spot of freeAdjacent(g, u.pos, 2)) {
+    if (n >= 2) break;
+    if (spawnUnit(g, "maggotling", spot, true)) n++;
+  }
+  g.room!.fx.push({ id: newId(g, "fx"), kind: "vapor", pos: { ...u.pos }, turns: 2 });
+  emit({ t: "burst", pos: u.pos, color: "#9be04a", radius: 1 });
+}
+
+// ================================================================ the device at the Heart
+// The Vir hold a portal to Mechanus open and beam accelerated time out of it. In the last room of the Heart that is a
+// fight in its own right: three conduits stand in the room, and every few rounds the device pulses. Each conduit
+// still standing adds its own piece to that surge, so the party chooses between killing Vir and breaking the machine.
+// With all three down the Matriarch is cut off. Nothing here is a DM decision: the device runs by itself.
+export const DEVICE = {
+  every: 3, // a surge at the start of the hive phase of rounds 3, 6, 9...
+  kinds: ["conduitHaste", "conduitBrood", "conduitMend"],
+  mendBoss: 40, mendOther: 10, // Mending Conduit
+  broodSpawn: 2, broodBudget: 4, // Hatching Conduit
+};
+export const conduits = (g: Game) => g.units.filter((u) => u.side === "enemy" && u.hp > 0 && hasTag(u, "device"));
+
+/** Rounds until the next time surge (0 = when the hive moves this round). Null when there is no device, or it is silent. */
+export function surgeIn(g: Game): number | null {
+  const d = g.room?.device;
+  if (!d || d.silent || g.round < 1 || !conduits(g).length) return null;
+  const r = g.round % d.every;
+  if (r === 0 && d.last !== g.round) return 0;
+  return d.every - r;
+}
+
+/** Stand the three conduits in the Heart's last room: well away from where the party comes in, and from each other. */
+function placeDevice(g: Game) {
+  const r = g.room!;
+  const open: Pos[] = [];
+  for (let y = 1; y < r.h - 1; y++)
+    for (let x = 1; x < r.w - 1; x++) {
+      const p = { x, y };
+      if (tileAt(g, p)?.t !== "sand") continue;
+      if (r.start.some((s) => dist(s, p) < 7) || r.mouths.some((m) => dist(m, p) < 2)) continue;
+      if (unitAt(g, p, true) || r.items.some((i) => samePos(i.pos, p)) || r.traps.some((t) => samePos(t.pos, p))) continue;
+      // a conduit blocks its tile, so it only stands where there is floor all round it: never corking a passage
+      let clear = true;
+      for (let dy = -1; dy <= 1 && clear; dy++)
+        for (let dx = -1; dx <= 1 && clear; dx++) {
+          const t = tileAt(g, { x: x + dx, y: y + dy })?.t;
+          if (!t || t === "wall" || t === "climb" || t === "pit") clear = false;
+        }
+      if (clear) open.push(p);
+    }
+  const placed: Pos[] = [];
+  for (const templ of DEVICE.kinds) {
+    if (!open.length) break;
+    const gap = (p: Pos) => Math.min(99, ...placed.map((q) => dist(p, q)));
+    // any tile at least 6 from the conduits already standing; in a cramped room, the tile furthest from them
+    const roomy = open.filter((p) => gap(p) >= 6);
+    const pos = roomy.length ? roomy[Math.floor(rand(g) * roomy.length)] : open.reduce((a, b) => (gap(b) > gap(a) ? b : a));
+    g.units.push(createUnit(g, templ, pos));
+    placed.push(pos);
+    open.splice(open.indexOf(pos), 1);
+  }
+  if (!placed.length) return;
+  r.device = { every: DEVICE.every };
+  log(g, `The device at the Heart is running: ${placed.length} brass conduits feed it stolen time. Every ${DEVICE.every} rounds it will surge. Smash the conduits to weaken it.`);
+}
+
+/** The device pulses as the hive begins to move: every conduit still standing adds its own effect. */
+function timeSurge(g: Game) {
+  const live = conduits(g);
+  const d = g.room!.device!;
+  d.last = g.round;
+  const has = (templ: string) => live.find((c) => c.templ === templ);
+  emit({ t: "surge", from: live.map((c) => ({ ...c.pos })) });
+  log(g, "The device pulses. Stolen time floods the room!");
+  if (has("conduitMend")) {
+    for (const e of enemies(g)) {
+      if (e.isObject || e.burrowed || e.hp >= e.maxHp) continue;
+      heal(g, null, e, hasTag(e, "boss") ? DEVICE.mendBoss : DEVICE.mendOther);
+    }
+  }
+  const brood = has("conduitBrood");
+  if (brood) {
+    for (const sac of enemies(g).filter((e) => e.templ === "eggsac")) {
+      g.units = g.units.filter((x) => x !== sac);
+      emit({ t: "death", id: sac.id, pos: sac.pos, templ: sac.templ });
+      spillSac(g, sac);
+    }
+    let n = 0;
+    for (const spot of freeAdjacent(g, brood.pos, 2)) {
+      if (n >= DEVICE.broodSpawn || broodOut(g) >= BROOD_CAP) break;
+      if (spawnUnit(g, "maggotling", spot, true)) n++;
+    }
+    g.budget += DEVICE.broodBudget;
+    log(g, `Eggs hatch in an instant and ${n ? n + " maggotling" + (n > 1 ? "s crawl" : " crawls") + " out of time" : "the brood stirs"} (+${DEVICE.broodBudget} budget).`);
+  }
+  if (has("conduitHaste")) {
+    for (const e of enemies(g)) {
+      if (e.isObject || hasTag(e, "boss")) continue;
+      e.status.haste = Math.max(e.status.haste ?? 0, 1); // this hive phase only: it ticks away when the round ends
+    }
+    log(g, "The lesser Vir blur with speed: one more attack and 4 more movement this round.");
+  }
+}
+
+/** The last conduit is down: no more surges, and the boss loses what the stolen time was giving it. */
+function silenceDevice(g: Game) {
+  const d = g.room?.device;
+  if (!d || d.silent) return;
+  d.silent = true;
+  emit({ t: "banner", text: "THE DEVICE FALLS SILENT" });
+  emit({ t: "shake", amount: 8 });
+  for (const e of enemies(g)) {
+    if (!hasTag(e, "boss")) continue;
+    e.status.slowed = 99;
+    e.status.corroded = 99;
+    emit({ t: "text", pos: e.pos, msg: "Cut off!", color: "#ffcf7a" });
+  }
+  log(g, "The device falls silent. Cut off from the stolen time, the Matriarch falters: she is slowed and her hide softens (-2 defense) for the rest of the fight.");
+}
+
+/**
+ * A downed hero can be healed back up in the round they fell or the round after. Later than that they are
+ * fallen, and only a revive (Zidrani's Last Page, Knife Handle's own gift, the DM, the end of the room) raises them.
+ */
+export function canHealUp(g: Game, u: Unit): boolean {
+  return !u.down || u.downAt === undefined || g.round - u.downAt <= 1;
+}
+
+export function heal(g: Game, src: Unit | null, tgt: Unit, amount: number, opts: { revive?: boolean } = {}): number {
+  if (tgt.hp <= 0 && !tgt.down) return 0;
+  const wasDown = !!tgt.down;
+  if (wasDown && !opts.revive && !canHealUp(g, tgt)) {
+    emit({ t: "text", pos: tgt.pos, msg: "Too late to heal", color: "#c9917f" });
+    return 0;
+  }
+  const before = tgt.hp;
+  if (wasDown) {
+    tgt.down = false;
+    tgt.downAt = undefined;
+    tgt.hp = 0;
+    emit({ t: "revive", id: tgt.id, pos: tgt.pos });
+    log(g, `${tgt.name} is back on their feet!`);
+    tgt.actions = 0; tgt.bonus = 0; tgt.moveLeft = 0; tgt.done = false;
+    resetTurn(tgt);
+  }
+  tgt.hp = Math.min(tgt.maxHp, tgt.hp + amount);
+  const got = tgt.hp - before;
+  emit({ t: "heal", id: tgt.id, pos: tgt.pos, amount: got });
+  if (src && isHero(src)) {
+    const hs = g.ledger.heroStats[src.templ] ?? (g.ledger.heroStats[src.templ] = emptyStats());
+    hs.heals += got;
+  }
+  return got;
+}
+
+export function freeAdjacent(g: Game, p: Pos, radius = 1, forEnemy = true): Pos[] {
+  const out: Pos[] = [];
+  for (let r = 1; r <= radius; r++) {
+    for (let dy = -r; dy <= r; dy++)
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const q = { x: p.x + dx, y: p.y + dy };
+        const t = tileAt(g, q);
+        if (!t || t.t === "wall" || t.t === "climb" || t.t === "pit") continue;
+        if (unitAt(g, q, true) || bodyAt(g, q) || echoAt(g, q)) continue;
+        out.push(q);
+      }
+  }
+  // shuffle a little
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rand(g) * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+/** An echo standing on this tile, if any. Nothing may stop or appear on an echo's tile, so it can always be clicked. */
+export function echoAt(g: Game, p: Pos) {
+  return g.units.find((u) => u.templ === "echo" && samePos(u.pos, p));
+}
+
+export function spawnUnit(g: Game, templ: string, pos: Pos, fresh = true): Unit | null {
+  if (unitAt(g, pos, true) || (templ !== "echo" && echoAt(g, pos))) return null;
+  const t = tileAt(g, pos);
+  if (!t || t.t === "wall" || t.t === "climb" || (t.t === "pit" && !hasTag(TEMPLATES[templ] as any, "flying"))) return null;
+  const u = createUnit(g, templ, pos);
+  u.moveLeft = 0; u.actions = 0; u.bonus = 0; u.free = 0;
+  g.units.push(u);
+  emit({ t: "spawn", id: u.id, pos: u.pos, templ });
+  return u;
+}
+
+// ================================================================ combat core
+export function hitBonus(g: Game, u: Unit, target: Unit): number {
+  let b = 0;
+  if (onHighGround(g, u)) b += HIGH_GROUND.atk;
+  if (u.status.blessed) b += 3;
+  if (u.status.frightened) b -= 4;
+  if (u.taunt && u.status.challenged && target.id !== u.taunt) b -= 4;
+  return b;
+}
+
+export function saveRoll(g: Game, t: Unit, dc: number): boolean {
+  const bonus = t.save + (t.status.blessed ? 3 : 0);
+  return d20(g) + bonus >= dc;
+}
+
+function shoveAway(g: Game, from: Unit, tgt: Unit, tiles: number, hurt = true) {
+  const sx = Math.sign(tgt.pos.x - from.pos.x);
+  const sy = Math.sign(tgt.pos.y - from.pos.y);
+  if (!sx && !sy) return;
+  let moved = 0;
+  let cur = { ...tgt.pos };
+  let blockedBy: "wall" | "unit" | "pit" | null = null;
+  let hitUnit: Unit | undefined;
+  const maxTiles = hasTag(tgt, "brute") || hasTag(tgt, "boss") ? Math.min(2, tiles) : tiles;
+  for (let i = 0; i < maxTiles; i++) {
+    const nx = { x: cur.x + sx, y: cur.y + sy };
+    const t = tileAt(g, nx);
+    if (!t || t.t === "wall" || t.t === "climb") { blockedBy = "wall"; break; }
+    const o = unitAt(g, nx, true);
+    if (o && o !== tgt) { blockedBy = "unit"; hitUnit = o; break; }
+    cur = nx;
+    moved++;
+    if (t.t === "pit" && !isFlyer(tgt)) { blockedBy = "pit"; break; }
+  }
+  const from0 = { ...tgt.pos };
+  if (moved > 0) {
+    tgt.pos = cur;
+    emit({ t: "move", id: tgt.id, path: [from0, { ...cur }], slide: true });
+  }
+  if (blockedBy === "pit") {
+    emit({ t: "text", pos: tgt.pos, msg: "Falls!", color: "#cfc" });
+    emit({ t: "sfx", name: "fall", pos: tgt.pos });
+    damage(g, from, tgt, rollDice(g, "6d6"), "bludgeoning", { label: "fall" });
+    if (tgt.hp > 0) {
+      const spot = freeAdjacent(g, tgt.pos, 3)[0];
+      if (spot) { emit({ t: "move", id: tgt.id, path: [{ ...tgt.pos }, { ...spot }], slide: true }); tgt.pos = spot; }
+      tgt.status.prone = 1; tgt.moveLeft = 0;
+    }
+  } else if (blockedBy && hurt) {
+    emit({ t: "shake", amount: 5 });
+    damage(g, from, tgt, rollDice(g, "3d8"), "bludgeoning", { label: "slam" });
+    if (hitUnit && hitUnit.hp > 0) damage(g, from, hitUnit, rollDice(g, "2d8"), "bludgeoning", { label: "slam" });
+  }
+  if (tgt.hp > 0 && !tgt.down) {
+    const tl = tileAt(g, tgt.pos);
+    if (tl) enterTile(g, tgt);
+  }
+}
+
+// ---- conjured spirits (Muddle's Conjure Animals and Conjure Elemental): effects on the board that answer to a hero
+const isSpirit = (f: Fx) => f.kind === "pack" || f.kind === "elemental";
+/** Whom a spirit can go for: a living Vir that has shown itself, is above ground, and is not an egg sac or a machine. */
+const spiritPrey = (e: Unit) => e.side === "enemy" && alive(e) && !e.isObject && !e.burrowed && !e.ambush;
+export const packsOf = (g: Game, u: Unit) => (g.room?.fx ?? []).filter((f) => f.kind === "pack" && f.by === u.id);
+export const packOf = (g: Game, u: Unit) => packsOf(g, u)[0];
+export const elementalOf = (g: Game, u: Unit) => g.room?.fx.find((f) => f.kind === "elemental" && f.by === u.id);
+
+/** An elemental lets go of whatever it holds. */
+function letGo(g: Game, el: Fx) {
+  const v = el.held ? unitById(g, el.held) : undefined;
+  el.held = undefined;
+  if (v) { if (v.status.rooted) v.status.restrained = v.status.rooted; else delete v.status.restrained; } // (roots may still have it)
+}
+/**
+ * An earth spirit with empty hands goes for the nearest of `among` within its reach that it has not tried this round:
+ * the damage on the Conjure Elemental ability, and held fast (restrained) unless it saves, in which case half and free.
+ * Returns the unit it now holds, if any.
+ */
+function elementalSeize(g: Game, el: Fx, among: Unit[]): Unit | undefined {
+  const p = ABILITIES.conjureElemental.param;
+  const held = el.held ? unitById(g, el.held) : undefined;
+  if (held && alive(held) && dist(held.pos, el.pos) <= p.reach) return undefined; // its hands are full
+  if (el.held) letGo(g, el); // what it held is dead, or was dragged out of its reach
+  const tried = el.bit ?? (el.bit = []);
+  const e = among.filter((x) => spiritPrey(x) && !tried.includes(x.id) && dist(x.pos, el.pos) <= p.reach)
+    .sort((a, b) => Math.hypot(a.pos.x - el.pos.x, a.pos.y - el.pos.y) - Math.hypot(b.pos.x - el.pos.x, b.pos.y - el.pos.y))[0];
+  if (!e) return undefined;
+  tried.push(e.id);
+  const owner = el.by ? unitById(g, el.by) ?? null : null;
+  const saved = saveRoll(g, e, p.dc);
+  const roll = rollDice(g, p.dmg);
+  emit({ t: "sfx", name: "elemental", pos: el.pos });
+  emit({ t: "arc", from: { ...el.pos }, to: { ...e.pos } });
+  damage(g, owner, e, saved ? Math.floor(roll / 2) : roll, p.type, { via: "The earth spirit" });
+  if (!alive(e) || !g.units.includes(e)) return undefined;
+  if (saved) {
+    emit({ t: "text", pos: e.pos, msg: "Slips free", color: "#ccc" });
+    log(g, `${e.name} twists out of the earth spirit's hands.`);
+    return undefined;
+  }
+  el.held = e.id;
+  e.status.restrained = HELD;
+  e.moveLeft = 0;
+  emit({ t: "text", pos: e.pos, msg: "Seized!", color: "#e0b070" });
+  log(g, `The earth spirit seizes ${e.name} and holds it fast.`);
+  return e;
+}
+/** While an elemental holds a unit its "restrained" does not run down; this is the count that says so. */
+const HELD = 99;
+/**
+ * The hive's turn begins: whatever an earth spirit holds strains to break out. Fail, and it is crushed and stays held.
+ * A spirit with empty hands then goes for a Vir beside it (not the one that has just torn loose).
+ */
+function elementalTurn(g: Game) {
+  const p = ABILITIES.conjureElemental.param;
+  for (const el of (g.room?.fx ?? []).filter((f) => f.kind === "elemental")) {
+    const v = el.held ? unitById(g, el.held) : undefined;
+    if (v && alive(v) && dist(v.pos, el.pos) <= p.reach) {
+      if (saveRoll(g, v, p.dc)) {
+        letGo(g, el);
+        (el.bit ?? (el.bit = [])).push(v.id);
+        emit({ t: "text", pos: v.pos, msg: "Breaks free", color: "#ccc" });
+        log(g, `${v.name} tears loose from the earth spirit.`);
+      } else {
+        const owner = el.by ? unitById(g, el.by) ?? null : null;
+        emit({ t: "sfx", name: "elemental", pos: el.pos });
+        emit({ t: "text", pos: v.pos, msg: "Crushed", color: "#e0b070" });
+        damage(g, owner, v, rollDice(g, p.hold), p.type, { via: "The earth spirit" });
+        if (alive(v) && g.units.includes(v)) v.status.restrained = HELD; else el.held = undefined;
+      }
+    } else if (el.held) letGo(g, el); // dragged or thrown out of its reach, or dead
+    if (!el.held) elementalSeize(g, el, enemies(g));
+  }
+}
+/**
+ * The pack bites those of `among` within its reach that it has not bitten yet this round: 4d10, save for half (the
+ * numbers are on the Conjure Animals ability). It leaves egg sacs and machines alone (popping a sac lets two
+ * maggotlings out), and cannot reach what is underground or has not shown itself.
+ */
+function packBite(g: Game, pk: Fx, among: Unit[]) {
+  const p = ABILITIES.conjurePack.param;
+  const owner = pk.by ? unitById(g, pk.by) ?? null : null;
+  const bit = pk.bit ?? (pk.bit = []);
+  let any = false;
+  for (const e of [...among]) {
+    if (e.side !== "enemy" || !alive(e) || e.isObject || e.burrowed || e.ambush || bit.includes(e.id) || dist(e.pos, pk.pos) > p.reach) continue;
+    bit.push(e.id);
+    if (!any) { emit({ t: "sfx", name: "maul", pos: pk.pos }); any = true; }
+    const roll = rollDice(g, p.dmg);
+    damage(g, owner, e, saveRoll(g, e, p.dc) ? Math.floor(roll / 2) : roll, p.type, { via: "The spirit pack" });
+  }
+}
+
+/** Drag a unit toward another, a tile at a time, through whatever lies on the way (Thorn Whip). Bosses do not budge. */
+function pullToward(g: Game, to: Unit, tgt: Unit, tiles: number) {
+  if (tgt.isObject || hasTag(tgt, "boss")) return;
+  const max = hasTag(tgt, "brute") ? Math.min(1, tiles) : tiles;
+  for (let i = 0; i < max; i++) {
+    if (!alive(tgt) || !g.units.includes(tgt) || dist(tgt.pos, to.pos) <= 1) break;
+    const nx = { x: tgt.pos.x + Math.sign(to.pos.x - tgt.pos.x), y: tgt.pos.y + Math.sign(to.pos.y - tgt.pos.y) };
+    const t = tileAt(g, nx);
+    if (!t || t.t === "wall" || t.t === "climb" || (t.t === "pit" && !isFlyer(tgt))) break;
+    if (unitAt(g, nx, true) || echoAt(g, nx)) break;
+    emit({ t: "move", id: tgt.id, path: [{ ...tgt.pos }, { ...nx }], slide: true });
+    tgt.pos = nx;
+    if (enterTile(g, tgt)) break; // quicksand holds it
+  }
+}
+
+export interface AttackParam {
+  hits: number; dmg: string; type: string; atk: number;
+  melee?: boolean; ranged?: boolean; critMin?: number; critMult?: number; demonBonus?: string;
+  extra?: string; maneuver?: string; imbue?: boolean; fromEcho?: boolean; bonusDmg?: string; bonusType?: string;
+  smiteable?: boolean; books?: number; pool?: boolean; corrode?: boolean; eruptBonus?: boolean; group?: string;
+  guide?: boolean;
+  pull?: number; // on a hit, drag the target this many tiles toward the attacker
+  allActions?: boolean; // costs every attack left this turn (Eldritch Blast), not one
+}
+
+function attackAbility(g: Game, u: Unit, def: AbilityDef, target: Unit): string | null {
+  const p = def.param as AttackParam;
+  const echo = echoOf(g, u);
+  const origin = p.fromEcho ? echo?.pos : u.pos;
+  if (!origin) return "You have no echo.";
+  const reach = def.range + (u.burrowed ? 0 : 0);
+  const d = dist(origin, target.pos);
+  if (d > reach) return "Out of range.";
+  if (def.needsLos && !los(g, origin, target.pos)) return "No line of sight.";
+  if (target.templ === "echo" && target.side === u.side) return "Can't target your echo.";
+
+  const wasBurrowed = u.burrowed;
+  if (wasBurrowed) {
+    u.burrowed = false;
+    emit({ t: "text", pos: u.pos, msg: "ERUPTS!", color: "#e8c070" });
+    emit({ t: "burst", pos: u.pos, color: "#c9a060", radius: 1 });
+    emit({ t: "sfx", name: "erupt", pos: u.pos });
+  }
+  const hiddenAtk = !!u.hidden;
+  u.hidden = false;
+  emit({
+    t: "cast", id: u.id, ability: def.id, from: { ...origin }, to: { ...target.pos }, books: p.books ?? 0,
+    ranged: !!p.ranged, melee: !!p.melee, type: p.type,
+  });
+  let landed = false;
+  let smiteUsed = false;
+  let tdef = effDef(g, target);
+  for (let i = 0; i < p.hits; i++) {
+    if (target.hp <= 0 || target.down) {
+      // A hero with shots or swings left turns them on the nearest other enemy in reach, instead of wasting them.
+      const next = isHero(u)
+        // (never an egg sac: popping one lets two maggotlings out, so those are only shot on purpose)
+        ? enemies(g).filter((e) => e !== target && !e.isObject && !e.burrowed && !e.hidden && !e.ambush && dist(origin, e.pos) <= reach && (!def.needsLos || los(g, origin, e.pos)))
+            .sort((a, b) => dist(target.pos, a.pos) - dist(target.pos, b.pos))[0]
+        : undefined;
+      if (!next) break;
+      target = next;
+      tdef = effDef(g, target);
+      emit({ t: "cast", id: u.id, ability: def.id, from: { ...origin }, to: { ...target.pos }, books: 0, ranged: !!p.ranged, melee: !!p.melee, type: p.type });
+    }
+    const nat = d20(g);
+    const critMin = p.critMin ?? 20;
+    const crit = nat >= critMin;
+    // Guiding Bolt leaves its target glowing: the next attack against it is far easier, hit or miss.
+    const guided = !!target.status.guided;
+    if (guided) delete target.status.guided;
+    const total = nat + u.atk + p.atk + hitBonus(g, u, target) + (guided ? 5 : 0);
+    if (nat === 1 || (!crit && total < tdef)) {
+      emit({ t: "miss", id: target.id, pos: target.pos });
+      log(g, `${u.ambush ? "Something" : u.name} misses ${target.name} with ${def.name} (rolled ${total} vs DEF ${tdef}).`);
+      continue;
+    }
+    landed = true;
+    if (crit) {
+      const hs = g.ledger.heroStats[u.templ];
+      if (hs && isHero(u)) hs.crits++;
+    }
+    const mult = crit ? p.critMult ?? 2 : 1;
+    let dmg = rollDice(g, p.dmg, mult);
+    if (p.extra) dmg += rollDice(g, p.extra, crit ? 2 : 1);
+    if (p.demonBonus && hasTag(target, "demon")) dmg += rollDice(g, p.demonBonus, mult);
+    if (p.eruptBonus && wasBurrowed && i === 0) dmg += rollDice(g, "2d6");
+    damage(g, u, target, dmg, p.type, { crit });
+    if (target.hp <= 0 || target.down) {
+      // still apply riders? no
+    }
+    // Riders.
+    // Sneak attack (Fahar): once a turn, when he strikes from hiding, when a friend is beside the target,
+    // or when the target is off balance. This is what makes his single rifle shot hit so hard.
+    if (hasTag(u, "sneak") && !u.sneaked && p.ranged && target.hp > 0) {
+      const friendBeside = g.units.some((o) => o !== u && o.side === u.side && !o.down && o.hp > 0 && dist(o.pos, target.pos) <= 1);
+      const offBalance = guided || !!(target.status.prone || target.status.restrained || target.status.frightened);
+      if (hiddenAtk || friendBeside || offBalance) {
+        u.sneaked = true;
+        emit({ t: "text", pos: target.pos, msg: "Sneak attack!", color: "#e0e0ff" });
+        damage(g, u, target, rollDice(g, "5d6", crit ? 2 : 1), p.type, { crit });
+      }
+    }
+    if (p.bonusDmg && target.hp > 0) damage(g, u, target, rollDice(g, p.bonusDmg, mult), p.bonusType ?? p.type, { crit });
+    if (u.smite && p.melee && !smiteUsed && target.hp > 0) {
+      smiteUsed = true;
+      const bonus = hasTag(target, "vir") || hasTag(target, "undead") ? "6d8" : "4d8";
+      emit({ t: "text", pos: target.pos, msg: "SMITE!", color: "#fff3a8" });
+      damage(g, u, target, rollDice(g, bonus, crit ? 2 : 1), "radiant", { crit });
+      u.smite = false;
+    }
+    if (p.imbue && u.imbue && target.hp >= 0) {
+      const gem = GEM_INFO[u.imbue];
+      damage(g, u, target, rollDice(g, gem.dice, crit ? 2 : 1), gem.type, { crit });
+      applyGemRider(g, u, target, u.imbue);
+    }
+    if (p.corrode && alive(target)) target.status.corroded = 2;
+    if (p.guide && alive(target)) {
+      target.status.guided = 2;
+      emit({ t: "text", pos: target.pos, msg: "Lit up", color: "#fff3a8" });
+    }
+    if (p.pool) {
+      g.room!.fx.push({ id: newId(g, "fx"), kind: "acidpool", pos: { ...target.pos }, turns: 2 });
+    }
+    if (p.pull && alive(target)) pullToward(g, u, target, p.pull);
+  }
+  if (landed && target.hp > 0 && p.maneuver) {
+    if (p.maneuver === "trip") {
+      target.status.prone = 1;
+      target.moveLeft = 0;
+      emit({ t: "text", pos: target.pos, msg: "Knocked prone", color: "#ffd" });
+    } else if (p.maneuver === "menace") {
+      target.status.frightened = 2;
+      emit({ t: "text", pos: target.pos, msg: "Frightened", color: "#e0a0ff" });
+    }
+  }
+  return null;
+}
+
+function applyGemRider(g: Game, u: Unit, target: Unit, gem: GemType) {
+  if (!alive(target) && target.hp <= 0) {
+    if (gem === "jet") heal(g, u, u, 10);
+    return;
+  }
+  if (gem === "ruby") target.status.burning = 2;
+  else if (gem === "sapphire") { target.status.slowed = 2; target.moveLeft = Math.max(0, target.moveLeft - 2); }
+  else if (gem === "emerald") target.status.corroded = 3;
+  else if (gem === "jet") heal(g, u, u, 10);
+  else if (gem === "topaz") {
+    const near = enemies(g).find((e) => e !== target && dist(e.pos, target.pos) <= 2);
+    if (near) {
+      emit({ t: "arc", from: { ...target.pos }, to: { ...near.pos } });
+      damage(g, u, near, rollDice(g, "1d6+3"), "lightning");
+    }
+  }
+}
+
+function inCircle(c: Pos, p: Pos, r: number) {
+  return (p.x - c.x) ** 2 + (p.y - c.y) ** 2 <= (r + 0.5) ** 2;
+}
+
+/**
+ * Summoning stops while this many maggotlings and egg sacs are already on the field. Each summoner also has a small
+ * number of uses, but the DM may place more than one boss, and without a ceiling the party drowns.
+ */
+export const BROOD_CAP = 8;
+const broodOut = (g: Game) => enemies(g).filter((e) => e.templ === "maggotling" || e.templ === "eggsac").length;
+
+// ================================================================ heals over time, and roots (Borc)
+/** What a caster's shape does to the healing they cast (a Tree of Life heals half as much again). Applied at the spell, never in heal(). */
+const healMult = (u: Unit) => kitOf(u).form?.healMult ?? 1;
+
+/** Leave an ability's heal over time on a unit. One per ability: a second casting replaces the first. The caster's shape is counted now, and kept. */
+function addHot(g: Game, src: Unit, tgt: Unit, def: AbilityDef) {
+  const h = def.param.hot as { amt: number; turns: number };
+  const amt = Math.round(h.amt * healMult(src));
+  tgt.hots = (tgt.hots ?? []).filter((x) => x.id !== def.id).concat({ id: def.id, amt, turns: h.turns, by: src.id });
+  emit({ t: "text", pos: tgt.pos, msg: `${def.name}: +${amt} a round`, color: "#9be04a" });
+  log(g, `${def.name} is on ${tgt.name}: ${amt} at the end of each round, for ${h.turns} rounds.`);
+}
+
+/** The round ends: every heal over time mends its hero (only the standing, and only if they are hurt), and runs down. */
+function hotsTick(g: Game) {
+  // one small chime for the round's mending, however many heroes it touches (heard only with a recording)
+  const first = g.units.find((u) => alive(u) && u.hots?.length && u.hp < u.maxHp);
+  if (first) emit({ t: "sfx", name: "trickle", pos: { ...first.pos }, id: first.id });
+  for (const u of g.units) {
+    if (!u.hots?.length) continue;
+    if (!alive(u)) { u.hots = undefined; continue; }
+    for (const h of u.hots) {
+      if (u.hp < u.maxHp) heal(g, h.by ? unitById(g, h.by) ?? null : null, u, h.amt);
+      h.turns--;
+    }
+    u.hots = u.hots.filter((h) => h.turns > 0);
+    if (!u.hots.length) u.hots = undefined;
+  }
+}
+
+/** The hive's turn begins: whatever Entangling Roots still hold is crushed again. (The hold itself runs down with the rounds, like any status.) */
+function rootsTurn(g: Game) {
+  const p = ABILITIES.entanglingRoots.param;
+  for (const e of [...g.units]) {
+    if (e.side !== "enemy" || !alive(e) || !e.status.rooted || !g.units.includes(e)) continue;
+    emit({ t: "text", pos: e.pos, msg: "Crushed", color: "#8fe060" });
+    damage(g, e.rootBy ? unitById(g, e.rootBy) ?? null : null, e, rollDice(g, p.dmg), p.type, { via: "The roots" });
+  }
+}
+
+// ================================================================ held heroes
+/** How much of their speed a hero gets back when an ally pulls them free. */
+export const FREED_MOVE = 0.5;
+/**
+ * Something tries to hold a hero in place: restrained unless they save. `rounds` is counted the way statuses are (it
+ * runs down when the hive's turn ends), so 2 means "through their next turn". Any ally beside them can pull them free.
+ */
+function hold(g: Game, tgt: Unit, dc: number, rounds: number, by: string): boolean {
+  if (saveRoll(g, tgt, dc)) {
+    emit({ t: "text", pos: tgt.pos, msg: "Breaks free", color: "#ccc" });
+    log(g, `${by} cannot keep hold of ${tgt.name} (saved against DC ${dc}).`);
+    return false;
+  }
+  tgt.status.restrained = Math.max(tgt.status.restrained ?? 0, rounds);
+  tgt.moveLeft = 0;
+  emit({ t: "text", pos: tgt.pos, msg: "Restrained!", color: "#d9a8ff" });
+  log(g, `${by} hold${by.endsWith("s") ? "" : "s"} ${tgt.name} fast: restrained through their next turn (cannot move, 2 easier to hit). An ally beside them can spend an action to pull them free.`);
+  return true;
+}
+
+// ================================================================ the lich and his phylactery
+// The lich is the one who fights; the phylactery is the one that has to die. It drops beside the tile he is placed
+// on. At 0 HP he collapses (he leaves the board, kept whole inside the phylactery) and reforms next to it when the
+// hive's turn begins two rounds later. Break the phylactery and he is gone for good, standing or not.
+export const LICH = { reformAfter: 2, reformHp: 0.5, ward: 0.5 };
+export const phylacteryOf = (g: Game, lich: Unit) => g.units.find((p) => hasTag(p, "phylactery") && p.owner === lich.id && p.hp > 0);
+export const lichOf = (g: Game, ph: Unit) => (ph.owner ? g.units.find((u) => u.id === ph.owner && u.hp > 0) : undefined);
+
+function dropPhylactery(g: Game, lich: Unit): Unit | null {
+  const r = g.room!;
+  const near = (a: Pos, b: Pos) => dist(a, lich.pos) - dist(b, lich.pos);
+  const all = freeAdjacent(g, lich.pos, 3).sort(near);
+  // not on a tunnel mouth (it would plug the tunnel) and not in a hazard, if there is anywhere else
+  const spot = all.find((p) => tileAt(g, p)!.t === "sand" && !r.mouths.some((m) => samePos(m, p))) ?? all[0];
+  if (!spot) return null;
+  const ph = createUnit(g, "phylactery", spot);
+  ph.owner = lich.id;
+  g.units.push(ph);
+  emit({ t: "spawn", id: ph.id, pos: ph.pos, templ: ph.templ });
+  log(g, `${lich.name}'s phylactery drops beside him. It is what has to be destroyed.`);
+  return ph;
+}
+
+function collapseLich(g: Game, lich: Unit, ph: Unit) {
+  g.units = g.units.filter((x) => x !== lich);
+  for (const f of g.room?.fx ?? []) if (f.kind === "elemental" && f.held === lich.id) f.held = undefined;
+  lich.hp = 0;
+  lich.status = {};
+  lich.taunt = undefined;
+  lich.hidden = false;
+  delete lich.ambush;
+  ph.husk = lich;
+  ph.reform = g.round + LICH.reformAfter;
+  emit({ t: "death", id: lich.id, pos: lich.pos, templ: lich.templ, collapse: true });
+  emit({ t: "text", pos: lich.pos, msg: "Collapses!", color: "#b58ae8" });
+  emit({ t: "arc", from: { ...lich.pos }, to: { ...ph.pos } });
+  log(g, `${lich.name} collapses into grubs and dust. His phylactery still burns: he reforms beside it in ${LICH.reformAfter} rounds unless it is broken. While he is down it takes full damage.`);
+}
+
+/** The hive's turn begins: a collapsed lich whose time has come reforms beside his phylactery, and acts this turn. */
+function reformLiches(g: Game) {
+  for (const ph of g.units.filter((u) => u.husk && u.hp > 0)) {
+    if (g.round < (ph.reform ?? 0)) continue;
+    const spot = freeAdjacent(g, ph.pos, 5).sort((a, b) => dist(a, ph.pos) - dist(b, ph.pos))[0];
+    if (!spot) { ph.reform = g.round + 1; continue; } // walled in on every side: he tries again next round
+    const lich = ph.husk!;
+    ph.husk = undefined;
+    ph.reform = undefined;
+    lich.pos = { ...spot };
+    lich.hp = Math.ceil(lich.maxHp * LICH.reformHp);
+    lich.status = {};
+    g.units.push(lich);
+    emit({ t: "arc", from: { ...ph.pos }, to: { ...spot } });
+    emit({ t: "spawn", id: lich.id, pos: lich.pos, templ: lich.templ, reform: true });
+    emit({ t: "text", pos: lich.pos, msg: "Reforms!", color: "#b58ae8" });
+    emit({ t: "shake", amount: 6 });
+    log(g, `${lich.name} pours back together beside his phylactery, at ${lich.hp} HP.`);
+  }
+}
+
+function breakPhylactery(g: Game, src: Unit | null, ph: Unit) {
+  emit({ t: "burst", pos: ph.pos, color: "#b58ae8", radius: 2 });
+  emit({ t: "text", pos: ph.pos, msg: "Shattered!", color: "#e8d0ff" });
+  emit({ t: "shake", amount: 8 });
+  const lich = ph.owner ? unitById(g, ph.owner) : undefined;
+  if (lich && lich.hp > 0) {
+    log(g, `The phylactery shatters. ${lich.name} has nothing left to come back to.`);
+    lich.hp = 0;
+    kill(g, src, lich); // it is no longer on the board, so this time he dies
+    return;
+  }
+  const h = ph.husk;
+  ph.husk = undefined;
+  if (!h) { log(g, "The phylactery shatters."); return; }
+  // he was lying collapsed inside it: this is his death
+  const cr = TEMPLATES[h.templ].cr;
+  const purse = h.purse && cr !== undefined ? rollGold(g, "carried", cr) : 0;
+  if (purse) {
+    gainGold(g, purse);
+    emit({ t: "loot", pos: ph.pos, kind: "gold", amount: purse, quiet: true });
+  }
+  emit({ t: "death", id: h.id, pos: ph.pos, templ: h.templ, big: true });
+  log(g, `The phylactery shatters, and ${h.name} is unmade with it.${purse ? ` He was carrying ${purse.toLocaleString("en-US")} gold.` : ""}`);
+  if (src && isHero(src)) {
+    const hs = g.ledger.heroStats[src.templ] ?? (g.ledger.heroStats[src.templ] = emptyStats());
+    hs.kills++;
+  }
+  g.ledger.killsByTempl[h.templ] = (g.ledger.killsByTempl[h.templ] ?? 0) + 1;
+}
+
+// ================================================================ the Clockwork Warden
+// It never acts at once. Each turn it runs what was queued the round before, takes a short step, and queues the next
+// two instructions, which lock to the tiles they will hit and are shown to everyone (shared/program.ts has the
+// shapes). The locked tiles are what gets hit, wherever the Warden has been shoved to in the meantime.
+const gridOf = (g: Game): Grid => ({
+  solid: (x, y) => { const t = tileAt(g, { x, y }); return !t || t.t === "wall"; },
+  tall: (x, y) => tileAt(g, { x, y })?.t === "climb",
+  pit: (x, y) => tileAt(g, { x, y })?.t === "pit",
+});
+
+/** Put an instruction on the Warden's queue. Returns a sentence when it cannot be queued. Spends nothing. */
+export function queueInstr(g: Game, u: Unit, def: AbilityDef, target?: Pos): string | null {
+  if (!hasTag(u, "program") || def.kind !== "program") return "Only the Warden runs a program.";
+  const prog = u.program ?? (u.program = []);
+  if (prog.length >= PROGRAM_SLOTS) return "Its program is full. Rewrite to start again.";
+  const p = def.param;
+  if (p.op !== "beam" && prog.some((i) => i.id === def.id)) return `${def.name} is already queued.`;
+  const shape = programShape(p.op, p, programOrigin(u.pos, prog), target, gridOf(g));
+  if (typeof shape === "string") return shape;
+  if (prog.some((i) => i.id === def.id && i.dir === shape.dir && i.tiles[0] && shape.tiles[0] && samePos(i.tiles[0], shape.tiles[0]))) return "That beam is already queued.";
+  // once the hive has its gears, the last instruction of the round comes out as noise
+  const hidden = prog.length === PROGRAM_SLOTS - 1 && u.hp <= u.maxHp * GLITCH_HIDE;
+  const ins: Instr = { id: def.id, tiles: shape.tiles };
+  if (shape.dir !== undefined) ins.dir = shape.dir;
+  if (shape.end) ins.end = shape.end;
+  if (hidden) ins.hidden = true;
+  if (p.op === "repair") ins.hpAt = u.hp;
+  prog.push(ins);
+  return null;
+}
+
+/**
+ * The journal line for a finished program. Written when the hive's turn ends (and when combat begins), never while the
+ * DM is still drafting. Everyone reads the journal, so an unreadable order stays unreadable there too.
+ */
+function announce(g: Game, u: Unit) {
+  const prog = u.program ?? [];
+  if (!prog.length) return;
+  const words = prog.map((i, n) => `${n + 1} ${i.hidden ? "an order nobody can read" : ABILITIES[i.id].name.toUpperCase() + (i.dir !== undefined ? " " + DIR_NAMES[i.dir] : "")}`);
+  log(g, `${u.name} announces: ${words.join(", ")}.`);
+  emit({ t: "sfx", name: "progannounce", pos: { ...u.pos }, id: u.id }); // the orders chatter out (heard only with a recording)
+}
+
+/** Fill whatever the DM left empty: the Warden picks for itself, by where the heroes stand now. */
+export function autoProgram(g: Game, u: Unit) {
+  if (!alive(u) || !hasTag(u, "program")) return;
+  const grid = gridOf(g);
+  const tried = new Set<string>();
+  for (let guard = 0; guard < 12 && (u.program?.length ?? 0) < PROGRAM_SLOTS; guard++) {
+    const prog = u.program ?? [];
+    const from = programOrigin(u.pos, prog);
+    const hs = liveHeroes(g);
+    if (!hs.length) return;
+    const queued = (id: string) => prog.some((i) => i.id === id);
+    const usesLeft = (id: string) => (ABILITIES[id].uses ? u.uses[id] ?? 0 : 1);
+    const on = (tiles: Pos[]) => hs.filter((h) => tiles.some((t) => samePos(t, h.pos))).length;
+    const nearest = [...hs].sort((a, b) => dist(a.pos, from) - dist(b.pos, from))[0];
+    const cands: { id: string; target?: Pos; score: number }[] = [];
+    const shapeOf = (id: string, target?: Pos) => {
+      const s = programShape(ABILITIES[id].param.op, ABILITIES[id].param, from, target, grid);
+      return typeof s === "string" ? null : s;
+    };
+    if (!queued("progRepair") && usesLeft("progRepair") > 0 && u.hp < u.maxHp * 0.6) cands.push({ id: "progRepair", score: 5 });
+    const clampN = on(shapeOf("progClamp")?.tiles ?? []);
+    if (!queued("progClamp") && clampN) cands.push({ id: "progClamp", score: 6 });
+    const slamN = on(shapeOf("progSlam")?.tiles ?? []);
+    if (!queued("progSlam") && slamN) cands.push({ id: "progSlam", score: 3 + 1.5 * slamN });
+    for (let d = 0; d < 4; d++) {
+      const target = { x: from.x + [1, 0, -1, 0][d], y: from.y + [0, 1, 0, -1][d] };
+      const s = shapeOf("progBeam", target);
+      if (s && on(s.tiles)) cands.push({ id: "progBeam", target, score: 2 + 2 * on(s.tiles) });
+    }
+    if (!queued("progMarch") && dist(nearest.pos, from) > 4) {
+      const s = shapeOf("progMarch", nearest.pos);
+      if (s) cands.push({ id: "progMarch", target: nearest.pos, score: 2.2 + 2 * on(s.tiles) });
+    }
+    if (!queued("progAssemble") && usesLeft("progAssemble") > 0 && enemies(g).filter((e) => e.templ === "drone").length < 3) {
+      // (off its own row and column, so a drone is never built in the path of its Beam or its March)
+      const spot = freeAdjacent(g, from, 3).filter((p) => p.x !== from.x && p.y !== from.y).sort((a, b) => dist(a, nearest.pos) - dist(b, nearest.pos))[0];
+      if (spot) cands.push({ id: "progAssemble", target: spot, score: 2.5 });
+    }
+    // nothing better: fire down the line the nearest hero is closest to, close the distance, or guard itself. (Slam and
+    // Clamp can always be queued, so a slot is never left empty.)
+    cands.push({ id: "progBeam", target: nearest.pos, score: 1 });
+    if (!queued("progMarch")) cands.push({ id: "progMarch", target: nearest.pos, score: 0.9 });
+    if (!queued("progSlam")) cands.push({ id: "progSlam", score: 0.7 });
+    if (!queued("progClamp")) cands.push({ id: "progClamp", score: 0.6 });
+    const pickC = cands.filter((c) => !tried.has(c.id + JSON.stringify(c.target ?? ""))).sort((a, b) => b.score - a.score)[0];
+    if (!pickC) return;
+    tried.add(pickC.id + JSON.stringify(pickC.target ?? ""));
+    const def = ABILITIES[pickC.id];
+    if (queueInstr(g, u, def, pickC.target) === null && def.uses) u.uses[def.id] = Math.max(0, (u.uses[def.id] ?? 0) - 1);
+  }
+}
+
+/** Move a unit off a tile to the nearest free one that is not in `avoid` (the path of a March). */
+function knockAside(g: Game, v: Unit, avoid: Pos[]): boolean {
+  const spot = freeAdjacent(g, v.pos, 3)
+    .filter((p) => !avoid.some((a) => samePos(a, p)) && isFinite(stepCost(g, v, p.x, p.y)))
+    .sort((a, b) => dist(a, v.pos) - dist(b, v.pos))[0];
+  if (!spot) return false;
+  emit({ t: "move", id: v.id, path: [{ ...v.pos }, { ...spot }], slide: true });
+  v.pos = { ...spot };
+  if (alive(v)) enterTile(g, v);
+  return true;
+}
+
+/** The hive's turn begins: the Warden runs what it announced, in order, on the tiles each instruction was locked to. */
+function runProgram(g: Game, u: Unit) {
+  const prog = u.program ?? [];
+  u.program = [];
+  const heroesOn = (tiles: Pos[]) => g.units.filter((h) => isHero(h) && alive(h) && !h.burrowed && tiles.some((t) => samePos(t, h.pos)));
+  prog.forEach((ins, slot) => {
+    if (!alive(u) || !g.units.includes(u)) return;
+    const def = ABILITIES[ins.id];
+    const p = def.param;
+    emit({ t: "program", id: u.id, op: p.op, name: def.name, slot, tiles: ins.tiles, from: { ...u.pos }, dir: ins.dir });
+    log(g, `${u.name} runs ${def.name.toUpperCase()}.`);
+    switch (p.op) {
+      case "beam": {
+        const roll = rollDice(g, p.dmg);
+        for (const v of heroesOn(ins.tiles)) damage(g, u, v, saveRoll(g, v, p.dc) ? Math.floor(roll / 2) : roll, p.type);
+        break;
+      }
+      case "slam": {
+        emit({ t: "shake", amount: 7 });
+        const roll = rollDice(g, p.dmg);
+        for (const v of heroesOn(ins.tiles)) {
+          const saved = saveRoll(g, v, p.dc);
+          damage(g, u, v, saved ? Math.floor(roll / 2) : roll, p.type);
+          if (!saved && alive(v)) shoveAway(g, u, v, p.push, false);
+        }
+        break;
+      }
+      case "clamp": {
+        const v = heroesOn(ins.tiles).sort((a, b) => dist(a.pos, u.pos) - dist(b.pos, u.pos) || a.hp - b.hp)[0];
+        if (!v) { emit({ t: "text", pos: u.pos, msg: "Clamps on nothing", color: "#ccc" }); break; }
+        emit({ t: "arc", from: { ...u.pos }, to: { ...v.pos } });
+        damage(g, u, v, rollDice(g, p.dmg), p.type);
+        if (alive(v)) hold(g, v, p.dc, p.rounds, "The Warden's clamp");
+        break;
+      }
+      case "assemble": {
+        const at = ins.tiles[0];
+        const blocker = at ? unitAt(g, at, true) ?? bodyAt(g, at) ?? echoAt(g, at) : undefined;
+        const made = at && !blocker ? spawnUnit(g, p.templ, at) : null;
+        if (!made) {
+          if (at) emit({ t: "text", pos: at, msg: "Blocked!", color: "#cfe0ff" });
+          log(g, blocker ? `${blocker.name} is standing where the drone should be built: nothing is assembled.` : "The assembly fails.");
+        }
+        break;
+      }
+      case "march": {
+        if (u.status.restrained) { emit({ t: "text", pos: u.pos, msg: "Held: cannot march", color: "#ccc" }); break; }
+        const path: Pos[] = [{ ...u.pos }];
+        const roll = rollDice(g, p.dmg);
+        for (const t of ins.tiles) {
+          if (!alive(u) || dist(u.pos, t) !== 1) break; // shoved off its line: the march is over
+          const echo = echoAt(g, t);
+          if (echo) kill(g, u, echo);
+          const o = unitAt(g, t, true);
+          if (o && o !== u) {
+            if (o.isObject || o.burrowed) break; // it will not walk through a machine, a sac or a worm in the ground
+            if (isHero(o)) {
+              const saved = saveRoll(g, o, p.dc);
+              damage(g, u, o, saved ? Math.floor(roll / 2) : roll, p.type);
+              if (alive(o)) {
+                if (!knockAside(g, o, ins.tiles)) break;
+                if (!saved && alive(o)) { o.status.prone = 1; emit({ t: "text", pos: o.pos, msg: "Knocked prone", color: "#ffd" }); }
+              }
+            } else if (!knockAside(g, o, ins.tiles)) break;
+            if (unitAt(g, t, true)) break;
+          }
+          u.pos = { ...t };
+          path.push({ ...t });
+        }
+        if (path.length > 1) { emit({ t: "move", id: u.id, path, slide: true }); emit({ t: "shake", amount: 5 }); }
+        break;
+      }
+      case "repair": {
+        const lost = (ins.hpAt ?? u.hp) - u.hp;
+        if (lost >= p.interrupt) {
+          emit({ t: "text", pos: u.pos, msg: "Repair interrupted!", color: "#cfe0ff" });
+          log(g, `The party dealt it ${lost} since it began: the repair is interrupted.`);
+        } else heal(g, u, u, p.heal);
+        break;
+      }
+    }
+  });
+}
+
+// ================================================================ abilities
+function spend(u: Unit, def: AbilityDef): string | null {
+  const key = def.param?.group ?? def.id;
+  if (def.uses) {
+    if ((u.uses[key] ?? 0) <= 0) return "No uses left.";
+  }
+  if (def.cost === "action") {
+    if (u.actions <= 0) return "No action left.";
+  } else if (def.cost === "bonus") {
+    if (u.bonus <= 0) return "No bonus action left.";
+  } else if (def.cost === "free") {
+    if (u.free <= 0) return "No free action left.";
+  }
+  return null;
+}
+function commit(u: Unit, def: AbilityDef) {
+  const key = def.param?.group ?? def.id;
+  if (def.uses) u.uses[key]--;
+  if (def.cost === "action" && def.param?.allActions) u.actions = 0; // Dash: every attack that is left
+  else if (def.cost === "action") u.actions--;
+  else if (def.cost === "bonus") u.bonus--;
+  else if (def.cost === "free") u.free--;
+}
+
+function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, byDm: boolean): string | null {
+  let def = ABILITIES[a.ability];
+  if (!def) return "Unknown ability.";
+  if (!kitOf(u).abilities.includes(def.id)) return allAbilities(u.templ).includes(def.id) ? "Not in this shape." : "Unknown ability.";
+  // Re-positioning an echo that already exists is a free action; the first conjuring costs a bonus action.
+  if (def.id === "echoPlace" && echoOf(g, u)) def = { ...def, cost: "none" as any };
+  if (def.param?.glitch && u.hp > u.maxHp * GLITCH_ACT) return "Only once it is below a third of its health.";
+  const err0 = spend(u, def);
+  if (err0) return err0;
+  if (def.kind === "program") {
+    // The Warden never does anything at once: this goes on its queue and runs when the hive's next turn begins.
+    const e = queueInstr(g, u, def, a.target);
+    if (e) return e;
+    commit(u, def);
+    u.moveLeft = 0; // the shapes are measured from where it stands, so it stays there
+    return null;
+  }
+
+  let tgtUnit = a.targetUnit ? unitById(g, a.targetUnit) : a.target ? unitAt(g, a.target) ?? bodyAt(g, a.target) : undefined;
+  if ((def.kind === "heal" || def.kind === "revive") && a.target && !a.targetUnit) {
+    // A fallen ally often has a monster standing over them: healing aimed at that tile is meant for the ally.
+    const body = bodyAt(g, a.target);
+    if (body && body.side === u.side && (!tgtUnit || tgtUnit.side !== u.side)) tgtUnit = body;
+  }
+  let err: string | null = null;
+
+  switch (def.kind) {
+    case "attack": {
+      if (!tgtUnit || tgtUnit.hp <= 0 && !tgtUnit.down) return "Pick a target.";
+      if (tgtUnit.side === u.side && !byDm) return "That's an ally.";
+      if (tgtUnit.down) return "Target is down.";
+      if (tgtUnit.burrowed) return "Target is underground.";
+      if (!byDm && u.side === "hero" && tgtUnit.hidden) return "Can't target that.";
+      err = attackAbility(g, u, def, tgtUnit);
+      break;
+    }
+    case "aoe":
+    case "aoeSelf": {
+      const center = def.kind === "aoeSelf" ? { ...u.pos } : a.target;
+      if (!center) return "Pick a tile.";
+      if (def.kind === "aoe") {
+        if (dist(u.pos, center) > def.range) return "Out of range.";
+        if (def.needsLos && !los(g, u.pos, center)) return "No line of sight.";
+      }
+      const p = def.param;
+      const radius = def.radius ?? 2;
+      u.hidden = false;
+      emit({ t: "cast", id: u.id, ability: def.id, from: { ...u.pos }, to: { ...center }, books: p.books ?? 0, aoe: true, radius, type: p.type });
+      emit({ t: "burst", pos: center, color: p.type === "fire" ? "#ff7a3a" : "#9b6ad8", radius, boom: !!p.boom });
+      emit({ t: "shake", amount: 4 });
+      if (p.clearRubble) {
+        // dynamite blows loose rubble flat
+        for (let y = center.y - radius; y <= center.y + radius; y++)
+          for (let x = center.x - radius; x <= center.x + radius; x++) {
+            const tl = tileAt(g, { x, y });
+            if (tl && tl.t === "rubble" && inCircle(center, { x, y }, radius)) tl.t = "sand";
+          }
+      }
+      const roll = rollDice(g, p.dmg);
+      const victims = g.units.filter((x) => x !== u && x.hp > 0 && !x.down && !x.burrowed && inCircle(center, x.pos, radius));
+      for (const v of victims) {
+        if (u.side === "enemy" && v.side === "enemy") continue;
+        if (v.templ === "echo") continue;
+        const saved = saveRoll(g, v, p.dc);
+        damage(g, u, v, saved ? Math.floor(roll / 2) : roll, p.type);
+        if (p.fright && !saved && alive(v) && !auraProtected(g, v)) v.status.frightened = 2;
+      }
+      break;
+    }
+    case "heal": {
+      if (!tgtUnit) return "Pick a target.";
+      if (def.range && dist(u.pos, tgtUnit.pos) > def.range) return "Out of range.";
+      if (def.needsLos && !los(g, u.pos, tgtUnit.pos)) return "No line of sight.";
+      if (tgtUnit.side !== u.side) return "Heal an ally.";
+      if (tgtUnit.templ === "echo") return "Can't heal that.";
+      if (tgtUnit.down && !canHealUp(g, tgtUnit)) return `${tgtUnit.name} has been down too long for healing. Only a revive will do.`;
+      let amt = Math.round(rollDice(g, def.param.dice) * healMult(u));
+      if (u.side === "enemy") amt = Math.floor(amt * (1 + adaptationBonus(g).heal));
+      emit({ t: "cast", id: u.id, ability: def.id, from: { ...u.pos }, to: { ...tgtUnit.pos }, books: def.param.books ?? 0, heal: true });
+      heal(g, u, tgtUnit, amt);
+      if (def.param.hot && alive(tgtUnit)) addHot(g, u, tgtUnit, def);
+      break;
+    }
+    case "hot": {
+      // A heal that is all trickle (Rejuvenation). It mends the standing; it cannot raise the fallen.
+      if (!tgtUnit || tgtUnit.side !== u.side || tgtUnit.templ === "echo") return "Pick an ally.";
+      if (def.range && dist(u.pos, tgtUnit.pos) > def.range) return "Out of range.";
+      if (def.needsLos && !los(g, u.pos, tgtUnit.pos)) return "No line of sight.";
+      if (!alive(tgtUnit)) return `${tgtUnit.name} is down: ${def.name} cannot get anyone up. Use a heal that works at once.`;
+      emit({ t: "cast", id: u.id, ability: def.id, from: { ...u.pos }, to: { ...tgtUnit.pos }, books: 0, heal: true });
+      addHot(g, u, tgtUnit, def);
+      break;
+    }
+    case "massHeal": {
+      emit({ t: "cast", id: u.id, ability: def.id, from: { ...u.pos }, to: { ...u.pos }, books: def.param.books, heal: true, aoe: true, radius: def.range });
+      for (const v of g.units.filter((x) => isHero(x) && dist(x.pos, u.pos) <= def.range)) heal(g, u, v, Math.round(rollDice(g, def.param.dice) * healMult(u)));
+      break;
+    }
+    case "roots": {
+      // Entangling Roots: one Vir held fast, and crushed a little more each time the hive's turn begins (rootsTurn).
+      if (!tgtUnit || tgtUnit.side === u.side || !alive(tgtUnit)) return "Pick an enemy.";
+      if (tgtUnit.isObject) return "Roots cannot hold that.";
+      if (dist(u.pos, tgtUnit.pos) > def.range) return "Out of range.";
+      if (def.needsLos && !los(g, u.pos, tgtUnit.pos)) return "No line of sight.";
+      if (tgtUnit.burrowed) return "Target is underground.";
+      const p = def.param;
+      u.hidden = false;
+      emit({ t: "cast", id: u.id, ability: def.id, from: { ...u.pos }, to: { ...tgtUnit.pos }, books: 0, ranged: true, type: "plant" });
+      emit({ t: "burst", pos: tgtUnit.pos, color: "#4fb04a", radius: 1 });
+      const roll = rollDice(g, p.dmg);
+      if (saveRoll(g, tgtUnit, p.dc)) {
+        damage(g, u, tgtUnit, Math.floor(roll / 2), p.type);
+        emit({ t: "text", pos: tgtUnit.pos, msg: "Tears free", color: "#ccc" });
+        log(g, `${u.name}'s ${def.name}: ${tgtUnit.name} tears out of the roots (saved against DC ${p.dc}).`);
+      } else {
+        damage(g, u, tgtUnit, roll, p.type);
+        if (alive(tgtUnit) && g.units.includes(tgtUnit)) {
+          tgtUnit.status.restrained = Math.max(tgtUnit.status.restrained ?? 0, p.rounds);
+          tgtUnit.status.rooted = p.rounds;
+          tgtUnit.rootBy = u.id;
+          tgtUnit.moveLeft = 0;
+          emit({ t: "text", pos: tgtUnit.pos, msg: "Rooted!", color: "#8fe060" });
+          log(g, `${u.name}'s ${def.name} holds ${tgtUnit.name}: restrained for ${p.rounds} rounds, and crushed for ${p.dmg} each time the hive's turn begins.`);
+        }
+      }
+      break;
+    }
+    case "sunbeam": {
+      // Borc's Sunbeam: three lanes of sunlight to the far wall. It burns the hive and nothing else.
+      if (!a.target || samePos(a.target, u.pos)) return "Click a tile in the direction the beam should go.";
+      const p = def.param;
+      const tiles = laneTiles(u.pos, dirToward(u.pos, a.target), gridOf(g), p.half ?? 1);
+      if (!tiles.length) return "Rock is in the way.";
+      u.hidden = false;
+      emit({ t: "zap", id: u.id, tiles, from: { ...u.pos }, op: "sun", color: "#ffd86a" });
+      emit({ t: "shake", amount: 9 });
+      const r1 = rollDice(g, p.dmg), r2 = rollDice(g, p.dmg2);
+      const inIt = g.units.filter((v) => v.side === "enemy" && v.hp > 0 && !v.burrowed && tiles.some((t) => samePos(t, v.pos)));
+      let burned = 0;
+      for (const v of inIt) {
+        if (!g.units.includes(v) || v.hp <= 0) continue;
+        if (v.templ === "eggsac") { // burned to ash where it hangs: nothing crawls out
+          g.units = g.units.filter((x) => x !== v);
+          emit({ t: "death", id: v.id, pos: v.pos, templ: v.templ, silent: true });
+          emit({ t: "text", pos: v.pos, msg: "Burned away", color: "#ffd86a" });
+          burned++;
+          continue;
+        }
+        const saved = saveRoll(g, v, p.dc);
+        damage(g, u, v, saved ? Math.floor(r1 / 2) : r1, p.type);
+        if (v.hp > 0 && g.units.includes(v)) damage(g, u, v, saved ? Math.floor(r2 / 2) : r2, p.type2);
+      }
+      log(g, `${u.name}'s ${def.name} burns down the room: ${inIt.length - burned} Vir caught in it${burned ? `, and ${burned} egg sac${burned === 1 ? "" : "s"} burned to ash` : ""}.`);
+      break;
+    }
+    case "recycle": {
+      // Borc's Recycle: 1d6 of the reagents the party holds each stretch into two. The extra ones are reagents like any other.
+      const inv = g.campaign.inventory;
+      if (inv.reagents <= 0) return "No reagents to recycle. Harvest some Vir remains first.";
+      const roll = rollDice(g, def.param.dice), n = Math.min(roll, inv.reagents);
+      inv.reagents += n;
+      g.ledger.reagents += n;
+      emit({ t: "burst", pos: u.pos, color: "#8fe060", radius: 1 });
+      emit({ t: "text", pos: u.pos, msg: `+${n} tonic${n === 1 ? "" : "s"}`, color: "#9be04a" });
+      emit({ t: "sfx", name: "tonic", special: def.id, pos: u.pos, id: u.id }); // its own recording if there is one, else the tonic's
+      log(g, `${u.name} recycles (rolled ${roll}): ${n} of the party's reagents stretch into two. The pack holds ${inv.reagents} now.`);
+      break;
+    }
+    case "revive": {
+      // Zidrani's Last Page: raises a fallen ally however long they have been down.
+      if (!tgtUnit || tgtUnit.side !== u.side || tgtUnit.templ === "echo") return "Pick a fallen ally.";
+      if (!tgtUnit.down) return `${tgtUnit.name} is still standing.`;
+      if (dist(u.pos, tgtUnit.pos) > def.range) return "Out of range.";
+      emit({ t: "cast", id: u.id, ability: def.id, from: { ...u.pos }, to: { ...tgtUnit.pos }, books: def.param.books ?? 0, heal: true });
+      emit({ t: "sfx", name: "bless", pos: tgtUnit.pos, id: tgtUnit.id });
+      log(g, `${u.name} turns the last page. ${tgtUnit.name} draws breath again!`);
+      heal(g, u, tgtUnit, Math.ceil(tgtUnit.maxHp * (def.param.pct ?? 0.4)), { revive: true });
+      break;
+    }
+    case "surge": {
+      // Knife Handle's Action Surge: a second round of attacks, once per room.
+      const more = kitOf(u).actions;
+      u.actions += more;
+      emit({ t: "text", pos: u.pos, msg: "Action Surge!", color: "#ffd25a" });
+      emit({ t: "burst", pos: u.pos, color: "#ffd25a", radius: 1 });
+      emit({ t: "sfx", name: "surge", pos: u.pos, id: u.id });
+      log(g, `${u.name} surges: ${more} more attacks this turn.`);
+      break;
+    }
+    case "disarm": {
+      // Fahar's Deft Hands: remove a trap, or make one tile of acid, quicksand, spores or vapor safe.
+      if (!a.target) return "Pick a tile.";
+      if (dist(u.pos, a.target) > def.range) return "Too far. Get within 2 tiles.";
+      const r = g.room!;
+      const tile = tileAt(g, a.target);
+      if (!tile) return "Pick a tile.";
+      const trap = r.traps.find((t) => samePos(t.pos, a.target!));
+      const fxHere = r.fx.filter((f) => samePos(f.pos, a.target!) && !f.by); // a friend's plants and spirits are not a hazard to clear
+      let what = "";
+      if (trap) {
+        r.traps = r.traps.filter((t) => t !== trap);
+        what = `disarms the ${TRAP_COSTS[trap.kind].name.toLowerCase()}`;
+      } else if (tile.t === "quicksand" || tile.t === "acid") {
+        what = tile.t === "acid" ? "neutralises the acid" : "packs the quicksand firm";
+        tile.t = "sand";
+        r.fx = r.fx.filter((f) => !fxHere.includes(f));
+      } else if (fxHere.length) {
+        r.fx = r.fx.filter((f) => !fxHere.includes(f));
+        what = "clears the air";
+      } else return "Nothing to disarm there.";
+      emit({ t: "text", pos: a.target, msg: trap ? "Disarmed" : "Made safe", color: "#bfe8a0" });
+      emit({ t: "burst", pos: a.target, color: "#bfe8a0", radius: 1 });
+      emit({ t: "sfx", name: "disarm", pos: a.target });
+      log(g, `${u.name} ${what}.`);
+      break;
+    }
+    case "bless": {
+      emit({ t: "cast", id: u.id, ability: def.id, from: { ...u.pos }, to: { ...u.pos }, books: def.param.books, heal: true, aoe: true, radius: def.range });
+      for (const v of g.units.filter((x) => isHero(x) && alive(x) && dist(x.pos, u.pos) <= def.range)) {
+        v.status.blessed = 3;
+        emit({ t: "text", pos: v.pos, msg: "Blessed", color: "#ffeaa0" });
+      }
+      break;
+    }
+    case "bind": {
+      if (!tgtUnit || tgtUnit.side === u.side) return "Pick an enemy.";
+      if (dist(u.pos, tgtUnit.pos) > def.range) return "Out of range.";
+      if (def.needsLos && !los(g, u.pos, tgtUnit.pos)) return "No line of sight.";
+      if (tgtUnit.burrowed) return "Target is underground.";
+      emit({ t: "cast", id: u.id, ability: def.id, from: { ...u.pos }, to: { ...tgtUnit.pos }, books: def.param.books, ranged: true });
+      if (saveRoll(g, tgtUnit, def.param.dc)) {
+        emit({ t: "text", pos: tgtUnit.pos, msg: "Resisted", color: "#ccc" });
+        log(g, `${u.name}'s ${def.name}: ${tgtUnit.name} tears through the pages (saved against DC ${def.param.dc}).`);
+      } else {
+        tgtUnit.status.restrained = Math.max(tgtUnit.status.restrained ?? 0, 2);
+        tgtUnit.moveLeft = 0;
+        emit({ t: "text", pos: tgtUnit.pos, msg: "Restrained!", color: "#d9a8ff" });
+        emit({ t: "burst", pos: tgtUnit.pos, color: "#d9a8ff", radius: 1 });
+        log(g, `${u.name}'s ${def.name} wraps ${tgtUnit.name}: restrained for 2 rounds (cannot move, 2 easier to hit).`);
+      }
+      break;
+    }
+    case "lore": {
+      emit({ t: "cast", id: u.id, ability: def.id, from: { ...u.pos }, to: { ...u.pos }, books: 6, heal: true, aoe: true, radius: def.range });
+      let n = 0;
+      for (const e of enemies(g)) {
+        if (dist(e.pos, u.pos) <= def.range) {
+          e.scanned = true;
+          if (e.burrowed || e.ambush) { e.status.revealed = 2; e.ambush = false; }
+          n++;
+        }
+      }
+      for (const t of g.room!.traps) if (dist(t.pos, u.pos) <= (def.param?.trapRange ?? 6)) t.revealed = true;
+      log(g, `${u.name} reads the hive: ${n} foe${n === 1 ? "" : "s"} laid bare.`);
+      break;
+    }
+    case "hide": {
+      for (const e of enemies(g)) if (dist(e.pos, u.pos) <= 1 && !e.burrowed) return "An enemy is too close to hide.";
+      u.hidden = true;
+      g.ledger.flags.hide = (g.ledger.flags.hide ?? 0) + 1;
+      emit({ t: "text", pos: u.pos, msg: "Hidden", color: "#ccd" });
+      emit({ t: "sfx", name: "hide", pos: u.pos, id: u.id });
+      break;
+    }
+    case "dash": {
+      u.moveLeft += u.speed;
+      emit({ t: "text", pos: u.pos, msg: "Dash!", color: "#ffd" });
+      emit({ t: "sfx", name: "dash", pos: u.pos, id: u.id });
+      break;
+    }
+    case "zone": {
+      // Plant Growth: the ground itself changes for a few rounds.
+      if (!a.target) return "Pick a tile.";
+      if (dist(u.pos, a.target) > def.range) return "Out of range.";
+      if (def.needsLos && !los(g, u.pos, a.target)) return "No line of sight.";
+      const p = def.param, radius = def.radius ?? 2, r = g.room!;
+      const made: Fx[] = [];
+      for (let y = a.target.y - radius; y <= a.target.y + radius; y++)
+        for (let x = a.target.x - radius; x <= a.target.x + radius; x++) {
+          const q = { x, y };
+          const tl = tileAt(g, q);
+          if (!tl || tl.t === "wall" || tl.t === "climb" || tl.t === "pit" || !inCircle(a.target, q, radius)) continue;
+          made.push({ id: newId(g, "fx"), kind: p.fx, pos: q, turns: p.turns, by: u.id });
+        }
+      if (!made.length) return "Nothing can grow there.";
+      r.fx = r.fx.filter((f) => f.kind !== p.fx || !made.some((m) => samePos(m.pos, f.pos))).concat(made);
+      u.hidden = false;
+      emit({ t: "cast", id: u.id, ability: def.id, from: { ...u.pos }, to: { ...a.target }, books: 0, aoe: true, radius, type: "plant" });
+      emit({ t: "burst", pos: a.target, color: "#4fb04a", radius });
+      emit({ t: "sfx", name: "growth", pos: a.target });
+      break;
+    }
+    case "pack":
+    case "packMove": {
+      // Conjure Animals, and sending the pack somewhere else. The pack is a spirit: it stands on any tile that is not
+      // solid rock, occupied or not, and blocks nobody.
+      if (!a.target) return "Pick a tile.";
+      if (dist(u.pos, a.target) > def.range) return "Out of range.";
+      if (def.needsLos && !los(g, u.pos, a.target)) return "No line of sight.";
+      const tl = tileAt(g, a.target);
+      if (!tl || tl.t === "wall" || tl.t === "climb") return "The pack can't go into solid rock.";
+      const r = g.room!;
+      const mine = packsOf(g, u), to = a.target;
+      let pk: Fx;
+      if (def.kind === "packMove") {
+        if (!mine.length) return "Call a pack first (Conjure Animals).";
+        if (mine.some((f) => samePos(f.pos, to))) return "A pack is already there.";
+        // with two packs out, the nearer one answers
+        pk = mine.slice().sort((p1, p2) => dist(p1.pos, to) - dist(p2.pos, to) || Math.hypot(p1.pos.x - to.x, p1.pos.y - to.y) - Math.hypot(p2.pos.x - to.x, p2.pos.y - to.y))[0];
+        emit({ t: "pack", from: { ...pk.pos }, to: { ...a.target } });
+        pk.pos = { ...a.target };
+      } else {
+        if (mine.some((f) => samePos(f.pos, to))) return "A pack is already there. Call the second one somewhere else.";
+        // each casting is a pack of its own (should there ever be more castings than packs allowed, the oldest goes)
+        const most = ABILITIES.conjurePack.uses ?? 1;
+        if (mine.length >= most) r.fx = r.fx.filter((f) => f !== mine[0]);
+        pk = { id: newId(g, "fx"), kind: "pack", pos: { ...a.target }, turns: 999, by: u.id, bit: [] };
+        r.fx.push(pk);
+        u.hidden = false;
+        emit({ t: "cast", id: u.id, ability: def.id, from: { ...u.pos }, to: { ...a.target }, books: 0, aoe: true, radius: 1, type: "plant" });
+        emit({ t: "pack", to: { ...a.target } });
+        emit({ t: "sfx", name: "pack", pos: a.target });
+      }
+      emit({ t: "burst", pos: a.target, color: "#7fe8d0", radius: 1 });
+      packBite(g, pk, enemies(g));
+      break;
+    }
+    case "elemental": {
+      // Conjure Elemental: an earth spirit that stays where it is called and holds one Vir at a time in its grip.
+      if (!a.target) return "Pick a tile.";
+      if (dist(u.pos, a.target) > def.range) return "Out of range.";
+      if (def.needsLos && !los(g, u.pos, a.target)) return "No line of sight.";
+      const tl = tileAt(g, a.target);
+      if (!tl || tl.t === "wall" || tl.t === "climb" || tl.t === "pit") return "The earth spirit needs solid floor to rise from.";
+      const r = g.room!;
+      const old = elementalOf(g, u);
+      if (old) { letGo(g, old); r.fx = r.fx.filter((f) => f !== old); }
+      const el: Fx = { id: newId(g, "fx"), kind: "elemental", pos: { ...a.target }, turns: 999, by: u.id, bit: [] };
+      r.fx.push(el);
+      u.hidden = false;
+      emit({ t: "cast", id: u.id, ability: def.id, from: { ...u.pos }, to: { ...a.target }, books: 0, aoe: true, radius: 1, type: "plant" });
+      emit({ t: "burst", pos: a.target, color: "#c9a060", radius: 1 });
+      emit({ t: "shake", amount: 5 });
+      emit({ t: "text", pos: a.target, msg: "Earth spirit", color: "#e0b070" });
+      log(g, `${u.name} calls an earth spirit up out of the floor.`);
+      elementalSeize(g, el, enemies(g));
+      break;
+    }
+    case "shape": {
+      // Wild Shape, and back again. The unit stays who it is (same seat, same wounds); its kit changes.
+      const to: string | undefined = def.param?.form || undefined;
+      if (u.form === to) return to ? "Already in that shape." : "You are in your own shape.";
+      const had = kitOf(u).actions, wasSpeed = u.speed;
+      u.form = to;
+      if (!to) u.mounted = false; // the mount only carries the small shape
+      applyKit(u);
+      const now = kitOf(u).actions;
+      // an untouched turn becomes the new shape's; a turn already spent on an attack or a spell stays spent
+      u.actions = u.actions >= had ? now + (u.actions - had) : now < had ? 0 : u.actions;
+      if (!u.status.restrained) u.moveLeft = Math.max(0, u.moveLeft + u.speed - wasSpeed);
+      emit({ t: "burst", pos: u.pos, color: "#6fd05a", radius: 1 });
+      emit({ t: "text", pos: u.pos, msg: to ? kitOf(u).form?.name ?? "Changed" : "Himself again", color: "#bfe8a0" });
+      emit({ t: "sfx", name: "shape", special: def.id, pos: u.pos, id: u.id }); // a shape with its own recording (treeForm) uses it
+      if (!to) settle(g, u);
+      break;
+    }
+    case "mount": {
+      // Call a flying friend to ride (Bill the Bird): over pits, rubble, quicksand, acid and traps, and faster.
+      if (u.mounted) return `${def.param?.name ?? "Your mount"} is already carrying you.`;
+      const wasSpeed = u.speed;
+      u.mounted = true;
+      applyKit(u);
+      delete u.status.sunk; // lifted clear of the sand
+      if (!u.status.restrained) u.moveLeft += u.speed - wasSpeed;
+      emit({ t: "burst", pos: u.pos, color: "#f0d9a0", radius: 1 });
+      emit({ t: "text", pos: u.pos, msg: `${def.param?.name ?? "Mount"}!`, color: "#f0d9a0" });
+      emit({ t: "sfx", name: "mount", pos: u.pos, id: u.id });
+      break;
+    }
+    case "dive": {
+      // Falcon Dive: the mount stoops on a foe some way off, and the rider's lance arrives first.
+      if (!u.mounted) return "Call Bill first.";
+      if (!tgtUnit || tgtUnit.side === u.side || tgtUnit.hp <= 0 || tgtUnit.down) return "Pick an enemy.";
+      if (tgtUnit.burrowed) return "Target is underground.";
+      if (!byDm && tgtUnit.hidden) return "Can't target that.";
+      if (u.status.restrained) return "You are restrained.";
+      const d = dist(u.pos, tgtUnit.pos);
+      if (d > def.range) return "Out of range.";
+      if (def.needsLos && !los(g, u.pos, tgtUnit.pos)) return "No line of sight.";
+      if (d > 1) {
+        const spots: Pos[] = [];
+        for (let dy = -1; dy <= 1; dy++)
+          for (let dx = -1; dx <= 1; dx++) {
+            const q = { x: tgtUnit.pos.x + dx, y: tgtUnit.pos.y + dy };
+            const tl = tileAt(g, q);
+            if ((!dx && !dy) || !tl || tl.t === "wall" || tl.t === "climb") continue;
+            if (unitAt(g, q, true) || bodyAt(g, q) || echoAt(g, q)) continue;
+            spots.push(q);
+          }
+        spots.sort((p1, p2) => dist(p1, u.pos) - dist(p2, u.pos) || Math.hypot(p1.x - u.pos.x, p1.y - u.pos.y) - Math.hypot(p2.x - u.pos.x, p2.y - u.pos.y));
+        if (!spots.length) return "No room to land beside it.";
+        emit({ t: "move", id: u.id, path: [{ ...u.pos }, { ...spots[0] }], slide: true });
+        u.pos = { ...spots[0] };
+        enterTile(g, u);
+      }
+      err = attackAbility(g, u, { ...def, range: 1, needsLos: false }, tgtUnit);
+      break;
+    }
+    case "dashAll": {
+      // Any hero: trade every attack left this turn for a second move.
+      if (u.status.restrained) return "You are restrained.";
+      const more = turnSpeed(u);
+      if (more <= 0) return "You can't move.";
+      u.moveLeft += more;
+      emit({ t: "text", pos: u.pos, msg: "Dash!", color: "#ffd" });
+      emit({ t: "sfx", name: "dash", pos: u.pos, id: u.id });
+      log(g, `${u.name} dashes.`);
+      break;
+    }
+    case "haste": {
+      u.status.haste = 3;
+      u.actions += 1;
+      u.moveLeft += 4;
+      emit({ t: "text", pos: u.pos, msg: "Hasted", color: "#ffe066" });
+      emit({ t: "burst", pos: u.pos, color: "#ffe066", radius: 1 });
+      emit({ t: "sfx", name: "haste", pos: u.pos, id: u.id });
+      break;
+    }
+    case "smite": {
+      u.smite = true;
+      emit({ t: "text", pos: u.pos, msg: "Smite ready", color: "#fff3a8" });
+      break;
+    }
+    case "challenge": {
+      let n = 0;
+      for (const e of enemies(g)) {
+        if (dist(e.pos, u.pos) <= def.range && los(g, u.pos, e.pos) && !e.isObject) {
+          e.taunt = u.id;
+          e.status.challenged = 2;
+          n++;
+        }
+      }
+      emit({ t: "burst", pos: u.pos, color: "#ffd25a", radius: def.range });
+      emit({ t: "sfx", name: "challenge", pos: u.pos, id: u.id });
+      emit({ t: "shake", amount: 3 });
+      emit({ t: "text", pos: u.pos, msg: n ? "Challenge!" : "No one to challenge", color: "#ffd25a" });
+      break;
+    }
+    case "echoPlace": {
+      if (!a.target) return "Pick a tile.";
+      const t = tileAt(g, a.target);
+      if (!t || t.t === "wall" || t.t === "climb") return "Invalid tile.";
+      if (dist(u.pos, a.target) > def.range) return "Too far.";
+      if (unitAt(g, a.target, true)) return "Tile is occupied.";
+      if (!los(g, u.pos, a.target)) return "No line of sight.";
+      let echo = echoOf(g, u);
+      if (!echo) {
+        echo = createUnit(g, "echo", a.target);
+        echo.owner = u.id;
+        g.units.push(echo);
+      } else {
+        echo.pos = { ...a.target };
+        echo.hp = echo.maxHp;
+      }
+      emit({ t: "spawn", id: echo.id, pos: echo.pos, templ: "echo" });
+      emit({ t: "text", pos: echo.pos, msg: "Echo", color: "#8ee" });
+      break;
+    }
+    case "swap": {
+      const echo = echoOf(g, u);
+      if (!echo) return "No echo placed.";
+      const a1 = { ...u.pos }, b1 = { ...echo.pos };
+      u.pos = b1;
+      echo.pos = a1;
+      emit({ t: "tele", id: u.id, from: a1, to: b1 });
+      emit({ t: "tele", id: echo.id, from: b1, to: a1 });
+      g.ledger.flags.tele = (g.ledger.flags.tele ?? 0) + 1;
+      enterTile(g, u);
+      break;
+    }
+    case "feed": {
+      const gem = a.opt as GemType;
+      if (!gem || !GEM_TYPES.includes(gem)) return "Choose a gem.";
+      if (g.campaign.inventory.gems[gem] <= 0) return "You have none of that gem.";
+      g.campaign.inventory.gems[gem]--;
+      u.imbue = gem;
+      g.ledger.flags.gem = (g.ledger.flags.gem ?? 0) + 1;
+      emit({ t: "text", pos: u.pos, msg: `${GEM_INFO[gem].name} devoured!`, color: GEM_INFO[gem].color });
+      emit({ t: "burst", pos: u.pos, color: GEM_INFO[gem].color, radius: 1 });
+      emit({ t: "sfx", name: "feed", pos: u.pos, id: u.id });
+      log(g, `The sword gulps down a ${GEM_INFO[gem].name} and gleams (${GEM_INFO[gem].type}).`);
+      break;
+    }
+    case "shove": {
+      if (!tgtUnit || tgtUnit.side === u.side) return "Pick an enemy.";
+      if (dist(u.pos, tgtUnit.pos) > 1) return "Must be adjacent.";
+      if (tgtUnit.burrowed) return "Target is underground.";
+      emit({ t: "cast", id: u.id, ability: def.id, from: { ...u.pos }, to: { ...tgtUnit.pos }, melee: true });
+      emit({ t: "shake", amount: 4 });
+      shoveAway(g, u, tgtUnit, 4, true);
+      break;
+    }
+    case "summon": {
+      const p = def.param;
+      if (p.templ === "maggotling" && broodOut(g) >= BROOD_CAP) return `The brood is already out in force (${BROOD_CAP} or more maggotlings and sacs). It can't be called again until some die.`;
+      let n = 0;
+      emit({ t: "cast", id: u.id, ability: def.id, from: { ...u.pos }, to: { ...u.pos }, books: 0 });
+      for (const spot of freeAdjacent(g, u.pos, 3)) {
+        if (n >= p.n) break;
+        if (spawnUnit(g, p.templ, spot)) n++;
+      }
+      log(g, `${u.name} calls ${n} ${TEMPLATES[p.templ].name}${n === 1 ? "" : "s"}!`);
+      break;
+    }
+    case "eggs": {
+      if (broodOut(g) >= BROOD_CAP) return `The brood is already out in force (${BROOD_CAP} or more maggotlings and sacs). It can't be called again until some die.`;
+      let n = 0;
+      const targets = liveHeroes(g);
+      for (let tries = 0; tries < 40 && n < def.param.n; tries++) {
+        const h = pick(g, targets);
+        if (!h) break;
+        const q = { x: h.pos.x + randInt(g, -4, 4), y: h.pos.y + randInt(g, -4, 4) };
+        if (dist(q, h.pos) < 2) continue;
+        if (spawnUnit(g, "eggsac", q)) n++;
+      }
+      emit({ t: "shake", amount: 5 });
+      emit({ t: "sfx", name: "eggBarrage", pos: u.pos, id: u.id });
+      log(g, `${u.name} sprays ${n} egg sacs across the chamber!`);
+      break;
+    }
+    case "drain": {
+      if (!tgtUnit || tgtUnit.side === u.side || !alive(tgtUnit)) return "Pick a target.";
+      if (dist(u.pos, tgtUnit.pos) > def.range) return "Out of range.";
+      if (def.needsLos && !los(g, u.pos, tgtUnit.pos)) return "No line of sight.";
+      if (tgtUnit.burrowed) return "Target is underground.";
+      const p = def.param;
+      u.hidden = false;
+      emit({ t: "cast", id: u.id, ability: def.id, from: { ...u.pos }, to: { ...tgtUnit.pos }, books: 0, ranged: true, type: p.type });
+      const roll = rollDice(g, p.dmg);
+      const dealt = damage(g, u, tgtUnit, saveRoll(g, tgtUnit, p.dc) ? Math.floor(roll / 2) : roll, p.type);
+      if (dealt > 0 && alive(u)) {
+        emit({ t: "arc", from: { ...tgtUnit.pos }, to: { ...u.pos } });
+        heal(g, u, u, dealt);
+      }
+      break;
+    }
+    case "grasp": {
+      if (!tgtUnit || tgtUnit.side === u.side || !alive(tgtUnit)) return "Pick a target.";
+      if (dist(u.pos, tgtUnit.pos) > def.range) return "Out of range.";
+      if (def.needsLos && !los(g, u.pos, tgtUnit.pos)) return "No line of sight.";
+      if (tgtUnit.burrowed) return "Target is underground.";
+      const p = def.param;
+      u.hidden = false;
+      emit({ t: "cast", id: u.id, ability: def.id, from: { ...u.pos }, to: { ...tgtUnit.pos }, books: 0, ranged: true, type: p.type });
+      emit({ t: "burst", pos: tgtUnit.pos, color: "#b58ae8", radius: 1 });
+      damage(g, u, tgtUnit, rollDice(g, p.dmg), p.type);
+      if (alive(tgtUnit)) hold(g, tgtUnit, p.dc, p.rounds, "The dead hands");
+      break;
+    }
+    case "recall": {
+      const ph = phylacteryOf(g, u);
+      if (!ph) return "His phylactery is gone.";
+      if (dist(u.pos, ph.pos) <= 1) return "He is already beside it.";
+      const spot = freeAdjacent(g, ph.pos, 3).sort((x, y) => dist(x, ph.pos) - dist(y, ph.pos))[0];
+      if (!spot) return "There is no room beside the phylactery.";
+      for (const el of g.room!.fx) if (el.kind === "elemental" && el.held === u.id) letGo(g, el); // nothing holds a cloud of grubs
+      delete u.status.restrained;
+      delete u.status.rooted;
+      const from = { ...u.pos };
+      u.pos = { ...spot };
+      emit({ t: "tele", id: u.id, ability: def.id, from, to: { ...spot } });
+      break;
+    }
+    case "progClear": {
+      const prog = u.program ?? [];
+      if (!prog.length) return "Nothing is queued.";
+      for (const ins of prog) {
+        const d = ABILITIES[ins.id];
+        if (d?.uses) u.uses[d.id] = Math.min(d.uses, (u.uses[d.id] ?? 0) + 1);
+      }
+      u.actions = Math.min(kitOf(u).actions, u.actions + prog.length);
+      u.program = [];
+      break;
+    }
+    case "burrow": {
+      if (u.burrowed) return "Already underground.";
+      const t = tileAt(g, u.pos);
+      if (t && t.t === "pit") return "Can't burrow here.";
+      u.burrowed = true;
+      emit({ t: "text", pos: u.pos, msg: "Burrows", color: "#c9a060" });
+      emit({ t: "sfx", name: "burrow", pos: u.pos });
+      emit({ t: "burst", pos: u.pos, color: "#c9a060", radius: 1 });
+      break;
+    }
+    case "tunnel": {
+      if (!hasTag(u, "vir")) return "Only Vir can use tunnels.";
+      const r = g.room!;
+      if (!a.target) return "Pick a tunnel mouth.";
+      const here = r.mouths.some((m) => dist(m, u.pos) <= 1);
+      if (!here) return "You must be at a tunnel mouth.";
+      if (!r.mouths.some((m) => samePos(m, a.target!))) return "That isn't a tunnel mouth.";
+      if (unitAt(g, a.target, true)) return "Mouth is occupied.";
+      const from = { ...u.pos };
+      u.pos = { ...a.target };
+      emit({ t: "tele", id: u.id, from, to: { ...u.pos } });
+      break;
+    }
+    default:
+      return "Not implemented.";
+  }
+  if (err) return err;
+  commit(u, def);
+  if (def.kind !== "attack" && def.kind !== "progClear") log(g, `${u.name} uses ${def.name}.`); // (a Rewrite is the DM's draft, not news)
+  return null;
+}
+
+// ================================================================ client-facing actions
+export function checkEnd(g: Game) {
+  if (!g.room || (g.phase !== "players" && g.phase !== "dm")) return;
+  if (liveHeroes(g).length === 0) {
+    g.phase = "delveEnd";
+    g.delve!.result = "defeat";
+    log(g, "The party has fallen. The hive swallows the light.");
+    finalizeDelve(g);
+    return;
+  }
+  // Egg sacs can't act. Once nothing else is left the fight is over: nobody should have to walk the room popping them.
+  const left = enemies(g);
+  // (a phylactery whose lich lies collapsed is the fight itself: he comes back unless it is broken)
+  if (left.length && left.every((e) => e.isObject) && !left.some((e) => e.husk)) {
+    g.units = g.units.filter((u) => !(u.side === "enemy" && u.isObject));
+    log(g, "Nothing is left to guard the egg sacs. The party burns them where they hang.");
+  }
+  if (enemies(g).length === 0) roomCleared(g);
+}
+
+function roomCleared(g: Game) {
+  const r = g.room!;
+  // Scavenge anything in explored territory.
+  markExplored(g);
+  const anyHero = liveHeroes(g)[0];
+  for (const it of [...r.items]) {
+    if (it.kind === "remains") {
+      g.campaign.inventory.reagents += it.amount ?? 1;
+      g.ledger.reagents += it.amount ?? 1;
+      r.items = r.items.filter((i) => i !== it);
+      log(g, `The party scavenges ${it.amount ?? 1} reagent(s) from the remains.`);
+    } else if (r.explored[it.pos.y * r.w + it.pos.x] && anyHero) {
+      pickUp(g, anyHero, it);
+    }
+  }
+  r.items = [];
+  // Behind a boss lies its hoard, by the boss's challenge rating.
+  if (r.kind === "boss" && anyHero) {
+    const boss = TEMPLATES[bossRoomBoss(g)];
+    const hoard = rollGold(g, "hoard", boss?.cr ?? 11);
+    gainGold(g, hoard);
+    g.ledger.lines.push(`The ${boss?.name ?? "guardian"}'s hoard: ${hoard.toLocaleString("en-US")} gold.`);
+    log(g, `Behind the ${boss?.name ?? "guardian"} lies its hoard: ${hoard.toLocaleString("en-US")} gold.`);
+    emit({ t: "loot", pos: anyHero.pos, kind: "gold", amount: hoard });
+  }
+  g.ledger.roomsCleared++;
+  g.phase = "cleared";
+  log(g, `Room ${g.delve!.index + 1}/${g.delve!.rooms} cleared!`);
+  emit({ t: "cleared" });
+  if (g.delve!.index + 1 >= g.delve!.rooms) {
+    g.delve!.result = "victory";
+    g.phase = "delveEnd";
+    log(g, "The last guardian is dead. The delve is won!");
+    finalizeDelve(g);
+  }
+}
+
+export function ledgerSummary(g: Game) {
+  const total = Object.values(g.ledger.dmgByType).reduce((a, b) => a + b, 0) || 1;
+  const pct: Record<string, number> = new Proxy({}, { get: (_t, k: string) => 0 }) as any;
+  const real: Record<string, number> = {};
+  for (const [k, v] of Object.entries(g.ledger.dmgByType)) real[k] = v / total;
+  const p = new Proxy(real, { get: (t, k: string) => t[k] ?? 0 });
+  let kills = 0, heals = 0;
+  for (const s of Object.values(g.ledger.heroStats)) { kills += s.kills; heals += s.heals; }
+  return { pct: p, kills, heals, flags: new Proxy(g.ledger.flags, { get: (t, k: string) => t[k] ?? 0 }) };
+}
+
+function finalizeDelve(g: Game) {
+  const c = g.campaign;
+  const d = g.delve!;
+  if (d.result === "defeat") {
+    // Lose half of what was carried this delve (except gems).
+    const lostGold = Math.floor(g.ledger.gold / 2);
+    const lostReag = Math.floor(g.ledger.reagents / 2);
+    c.inventory.gold -= lostGold;
+    c.inventory.reagents -= lostReag;
+    g.ledger.gold -= lostGold;
+    g.ledger.reagents -= lostReag;
+    g.ledger.lines.push(`Retreating cost ${lostGold} gold and ${lostReag} reagents.`);
+  }
+  if (d.result === "victory") c.delvesCompleted++;
+  for (const [h, s] of Object.entries(g.ledger.heroStats)) {
+    const l = c.lifetime[h] ?? (c.lifetime[h] = emptyStats());
+    for (const k of Object.keys(s) as (keyof HeroStats)[]) l[k] += s[k];
+  }
+  // Hive memory suggestions. On the overworld the hive only learns from a full delve, not from every small fight.
+  const hex = mapHex(g);
+  const sum = ledgerSummary(g);
+  d.pending = hex && hex.kind !== "delve" ? [] : ADAPTATIONS.filter((a) => !c.adaptations.includes(a.id) && a.test(sum)).map((a) => a.id);
+  if (hex) finishMapEncounter(g, hex);
+  c.history.push({
+    date: new Date().toISOString(),
+    result: d.result!,
+    rooms: g.ledger.roomsCleared,
+    summary: `${g.ledger.roomsCleared}/${d.rooms} rooms, ${g.ledger.gold} gold, ${g.ledger.reagents} reagents`,
+  });
+}
+
+/** Numbers for the overworld, kept in one place so they are easy to tune after a real game night. */
+export const MAP_RULES = {
+  breather: 0.2, // share of max HP every hero gets back after winning a hex
+  beaten: 0.3, // share of max HP everyone is left with after losing a fight
+  downed: 0.3, // share of max HP a hero who ended a won fight on the floor gets up with
+  clockBudget: 1, // extra DM budget in every later room, per hive generation
+  ringBudget: [5, 2, 0], // extra DM budget by ring: the Heart, the inner ring, the rim
+};
+
+/** A map encounter ended: write the result back to the map (wounds, the hex, nodes, the hive's clock). */
+function finishMapEncounter(g: Game, hex: MapHex) {
+  const m = g.campaign.map!;
+  const d = g.delve!;
+  const won = d.result === "victory";
+  for (const hu of heroes(g)) {
+    let hp = hu.hp;
+    if (d.result === "defeat") hp = Math.ceil(hu.maxHp * MAP_RULES.beaten);
+    else if (hu.down || hp <= 0) hp = Math.ceil(hu.maxHp * MAP_RULES.downed);
+    if (won) hp = Math.min(hu.maxHp, hp + Math.ceil(hu.maxHp * MAP_RULES.breather));
+    m.heroes[hu.id] = { hp };
+  }
+  m.resurrectUsed = d.resurrectUsed;
+  if (won) {
+    hex.cleared = true;
+    if (hex.kind === "delve") {
+      m.nodes++;
+      log(g, `A primordium node is claimed (${m.nodes} of ${m.nodesNeeded} needed to unseal the Heart).`);
+      if (m.nodes === m.nodesNeeded) log(g, "The seals on the Heart crack open.");
+    }
+    if (hex.kind === "heart") {
+      m.won = true;
+      log(g, "The Primordium Heart is claimed. The portal to Mechanus gutters out, and time in the hive slows to a crawl.");
+    }
+  } else if (d.result === "defeat") {
+    m.clock++;
+    log(g, "The party is driven back, bloodied. While they recover the hive breeds another generation.");
+  }
+}
+
+function actorOwnsUnit(g: Game, actor: string, u: Unit): boolean {
+  if (actor === "dm") return u.side === "enemy";
+  return u.id === actor;
+}
+
+export function applyAction(g: Game, actor: string, a: Action): Result {
+  EV = [];
+  const ok = (): Result => ({ ok: true, events: EV });
+  const fail = (error: string): Result => ({ ok: false, error, events: [] });
+  try {
+    const u = unitById(g, (a as any).unit);
+    if (!u) return fail("Unknown unit.");
+    if (!actorOwnsUnit(g, actor, u)) return fail("Not your unit.");
+    if (u.down || u.hp <= 0) return fail("That unit is down.");
+    if (u.side === "hero" && g.phase !== "players") return fail("Not the players' phase.");
+    if (u.side === "enemy" && g.phase !== "dm") return fail("Not the DM's phase.");
+    if (u.done && u.side === "hero") return fail("That hero already ended their turn.");
+    const byDm = actor === "dm";
+
+    if (a.type === "move") {
+      if (u.moveLeft <= 0) return fail("No movement left.");
+      const err = doMove(g, u, a.to);
+      if (err) return fail(err);
+    } else if (a.type === "ability") {
+      const err = useAbility(g, u, a, byDm);
+      if (err) return fail(err);
+      if (u.side === "enemy") u.ambush = false; // acting reveals an ambusher
+    } else if (a.type === "endTurn") {
+      if (u.side === "hero") u.done = true;
+      else u.actions = u.bonus = u.moveLeft = 0;
+    } else if (a.type === "harvest") {
+      if (u.bonus <= 0) return fail("No bonus action left.");
+      const it = g.room!.items.find((i) => i.id === a.item && i.kind === "remains");
+      if (!it) return fail("Nothing to harvest.");
+      if (dist(it.pos, u.pos) > 1) return fail("Too far to harvest.");
+      u.bonus--;
+      g.room!.items = g.room!.items.filter((i) => i !== it);
+      const n = it.amount ?? 1;
+      g.campaign.inventory.reagents += n;
+      g.ledger.reagents += n;
+      const hs = g.ledger.heroStats[u.templ];
+      if (hs) hs.harvested += n;
+      u.hidden = false;
+      emit({ t: "loot", pos: it.pos, kind: "reagent", amount: n });
+      log(g, `${u.name} harvests ${n} reagent${n > 1 ? "s" : ""} from the remains.`);
+    } else if (a.type === "useReagent") {
+      if (u.bonus <= 0) return fail("No bonus action left.");
+      if (g.campaign.inventory.reagents <= 0) return fail("No reagents.");
+      const tgt = a.target ? unitById(g, a.target) : u;
+      if (!tgt || tgt.side !== "hero" || tgt.templ === "echo") return fail("Pick an ally.");
+      if (dist(tgt.pos, u.pos) > 1) return fail("Must be adjacent.");
+      if (tgt.down && !canHealUp(g, tgt)) return fail(`${tgt.name} has been down too long for a tonic. Only a revive will do.`);
+      u.bonus--;
+      g.campaign.inventory.reagents--;
+      emit({ t: "text", pos: tgt.pos, msg: "Tonic!", color: "#9be04a" });
+      emit({ t: "sfx", name: "tonic", pos: tgt.pos, id: tgt.id });
+      heal(g, u, tgt, 35);
+      g.ledger.flags.tonic = (g.ledger.flags.tonic ?? 0) + 1;
+    } else if (a.type === "freeAlly") {
+      // Anyone can pull a restrained friend loose: it costs an action (one attack), and the friend can move again.
+      if (!isHero(u)) return fail("Only a hero can do that.");
+      if (u.actions <= 0) return fail("No action left.");
+      const tgt = unitById(g, a.target);
+      if (!tgt || !isHero(tgt) || tgt === u || !alive(tgt)) return fail("Pick an ally.");
+      if (dist(tgt.pos, u.pos) > 1) return fail("Must be adjacent.");
+      if (!tgt.status.restrained) return fail(`${tgt.name} is not restrained.`);
+      u.actions--;
+      delete tgt.status.restrained;
+      if (!tgt.done) tgt.moveLeft = Math.max(tgt.moveLeft, Math.ceil(turnSpeed(tgt) * FREED_MOVE));
+      emit({ t: "text", pos: tgt.pos, msg: "Freed!", color: "#cfe0ff" });
+      emit({ t: "sfx", name: "freed", pos: tgt.pos, id: tgt.id });
+      log(g, `${u.name} pulls ${tgt.name} free.`);
+    }
+    markExplored(g);
+    checkEnd(g);
+    if (g.phase === "players" && liveHeroes(g).every((h) => h.done)) {
+      // auto-advance handled by the server (DM may want a beat); mark here.
+    }
+    return ok();
+  } catch (e: any) {
+    return fail("Engine error: " + (e?.message ?? e));
+  }
+}
+
+// ================================================================ phases
+function ensureHeroes(g: Game) {
+  g.units = g.units.filter((u) => !isHero(u) && u.templ !== "echo");
+}
+
+/** An encounter on the overworld map: the room list is given outright, and the delve remembers its hex. */
+export interface EncounterOpts { hex: number; kinds: RoomKind[]; bonus?: number; boss?: string }
+
+export function startDelve(g: Game, rooms: number, heroIds: string[], seed?: number, enc?: EncounterOpts): Result {
+  EV = [];
+  let kinds: RoomKind[] = [];
+  if (enc) {
+    kinds = [...enc.kinds];
+    rooms = kinds.length;
+  } else {
+    rooms = Math.max(4, Math.min(7, rooms | 0));
+    for (let i = 0; i < rooms - 1; i++) kinds.push("skirmish");
+    kinds.push("boss");
+    if (rooms >= 4) kinds[Math.min(1, rooms - 2)] = "ambush";
+    if (rooms >= 5) kinds[rooms - 2] = "elite";
+  }
+  g.campaign.delvesAttempted++;
+  g.ledger = emptyLedger();
+  const map = enc ? g.campaign.map : null;
+  g.delve = { rooms, index: 0, kinds, seed: seed ?? Math.floor(rand(g) * 1e9), resurrectUsed: !!map?.resurrectUsed, pending: [] };
+  if (enc) { g.delve.hex = enc.hex; g.delve.bonus = enc.bonus ?? 0; g.delve.boss = enc.boss; }
+  g.heroOrder = ROSTER.filter((h) => heroIds.includes(h)).slice(0, PARTY_MAX); // main characters first, four at most
+  g.units = [];
+  g.round = 0;
+  log(g, rooms === 1 ? "A fight in the tunnels." : `A ${rooms}-room delve into the hive begins.`);
+  buildRoom(g, true);
+  return { ok: true, events: EV };
+}
+
+function bossRoomBoss(g: Game) {
+  return g.delve!.boss ?? BOSSES[(g.delve!.seed + g.campaign.delvesAttempted) % BOSSES.length];
+}
+
+/** The overworld hex this delve is being fought on, if it is a map encounter. */
+function mapHex(g: Game) {
+  const m = g.campaign.map;
+  return m && g.delve?.hex !== undefined ? m.hexes[g.delve.hex] ?? null : null;
+}
+
+/** Every room starts with two or three small finds lying about: mostly gold, sometimes a reagent, now and then a gem. */
+function seedTreasure(g: Game) {
+  const r = g.room!;
+  const open: Pos[] = [];
+  for (let y = 1; y < r.h - 1; y++)
+    for (let x = 1; x < r.w - 1; x++) {
+      const p = { x, y };
+      if (tileAt(g, p)?.t !== "sand") continue;
+      if (r.start.some((s) => dist(s, p) < 6) || r.mouths.some((m) => dist(m, p) < 2)) continue;
+      if (unitAt(g, p, true) || r.items.some((i) => samePos(i.pos, p)) || r.traps.some((t) => samePos(t.pos, p))) continue;
+      open.push(p);
+    }
+  const want = 2 + (rand(g) < 0.5 ? 1 : 0);
+  for (let n = 0; n < want && open.length; n++) {
+    const pos = open.splice(Math.floor(rand(g) * open.length), 1)[0];
+    if (r.items.some((i) => dist(i.pos, pos) < 4)) { n--; continue; } // spread them out
+    const roll = rand(g);
+    const it: Item = { id: newId(g, "it"), pos, kind: roll < 0.6 ? "gold" : roll < 0.9 ? "reagent" : "gem" };
+    if (it.kind === "gem") it.gem = pick(g, GEM_TYPES);
+    if (it.kind === "gold") it.amount = rollGold(g, "carried", TREASURE.pouchCr);
+    if (it.kind === "reagent") it.amount = 1;
+    r.items.push(it);
+  }
+}
+
+function buildRoom(g: Game, fresh: boolean) {
+  const d = g.delve!;
+  const kind = d.kinds[d.index];
+  const room = generateRoom(d.seed + d.index * 1013, kind, d.index);
+  g.room = room;
+  ensureHeroes(g);
+  g.units = g.units.filter((u) => u.side !== "enemy");
+  const prior = new Map<string, Unit>();
+  for (const id of g.heroOrder) {
+    const hu = createUnit(g, id, room.start[g.heroOrder.indexOf(id) % room.start.length]);
+    g.units.push(hu);
+  }
+  // restore carried hp between rooms
+  if (!fresh) for (const hu of heroes(g)) {
+    const carry = (g as any)._carry?.[hu.id];
+    if (carry) { hu.hp = Math.min(hu.maxHp, carry.hp); if (carry.hp <= 0) hu.hp = Math.ceil(hu.maxHp * 0.3); hu.uses = { ...hu.uses, ...carry.keepUses }; }
+  }
+  delete (g as any)._carry;
+  // On the overworld, wounds carry from hex to hex: the first room starts with whatever the party walked in with.
+  if (fresh && mapHex(g)) for (const hu of heroes(g)) {
+    const kept = g.campaign.map!.heroes[hu.id];
+    if (kept) hu.hp = Math.max(1, Math.min(hu.maxHp, Math.round(kept.hp)));
+  }
+  g.round = 0;
+  g.phase = "setup";
+  const ad = adaptationBonus(g);
+  // More to work with in the first rooms, a gentler climb after that, and a flat trickle per round. (It was
+  // 10 + 3 per room with +6 in a boss room and +3 a round late on, which starved room one and flooded the last.)
+  g.budget = 14 + 2 * d.index + (kind === "ambush" ? 3 : kind === "elite" ? 4 : kind === "boss" ? 2 : 0) + ad.budget + (d.bonus ?? 0);
+  g.income = 2;
+  seedTreasure(g);
+  if (kind === "boss") {
+    const bossT = bossRoomBoss(g);
+    const spot = room.mouths.length ? room.mouths[room.mouths.length - 1] : { x: room.w - 4, y: 9 };
+    const place = freeAdjacent(g, spot, 4);
+    const bpos = unitAt(g, spot) ? place[0] : spot;
+    const b = createUnit(g, bossT, bpos);
+    b.purse = true;
+    g.units.push(b);
+    if (b.templ === "lich") dropPhylactery(g, b);
+    log(g, mapHex(g)?.kind === "heart" ? `${b.name} guards the Primordium Heart.` : `${b.name} guards a primordium node here.`);
+    if (mapHex(g)?.kind === "heart") placeDevice(g);
+  }
+  markExplored(g);
+  log(g, `Room ${d.index + 1}/${d.rooms}: ${room.name}.`);
+}
+
+/** Heal and refresh heroes between rooms, then build the next room. */
+export function nextRoom(g: Game): Result {
+  EV = [];
+  const d = g.delve!;
+  const carry: Record<string, any> = {};
+  for (const hu of heroes(g)) {
+    let hp = hu.hp;
+    if (hu.down) hp = Math.ceil(hu.maxHp * 0.3);
+    else hp = Math.min(hu.maxHp, hp + Math.ceil(hu.maxHp * 0.4));
+    // persistent per-delve uses are kept; the rest refresh.
+    // (what is once a delve stays spent from room to room; everything else is fresh in the next room)
+    const keepUses: Record<string, number> = {};
+    for (const aid of allAbilities(hu.templ)) {
+      const ab = ABILITIES[aid];
+      if (ab?.perDelve && ab.uses) keepUses[ab.param?.group ?? ab.id] = hu.uses[ab.param?.group ?? ab.id] ?? 0;
+    }
+    carry[hu.id] = { hp, keepUses };
+  }
+  d.index++;
+  (g as any)._carry = carry;
+  buildRoom(g, false);
+  return { ok: true, events: EV };
+}
+
+export function beginCombat(g: Game): Result {
+  if (g.phase !== "setup") return { ok: false, error: "Not in setup.", events: [] };
+  if (enemies(g).length === 0) return { ok: false, error: "Place at least one enemy first.", events: [] };
+  EV = [];
+  g.round = 1;
+  g.phase = "players";
+  for (const e of g.units.filter((u) => u.side === "enemy")) {
+    e.ambush = e.ambush;
+  }
+  for (const w of enemies(g).filter((u) => hasTag(u, "program"))) { w.ambush = undefined; autoProgram(g, w); announce(g, w); } // its opening orders, so round one is announced too
+  startPlayersPhase(g);
+  log(g, "Combat begins!");
+  emit({ t: "banner", text: "COMBAT BEGINS" });
+  return { ok: true, events: EV };
+}
+
+function startPlayersPhase(g: Game) {
+  for (const u of g.units.filter((x) => x.side === "hero")) {
+    if (u.down) continue;
+    resetTurn(u);
+  }
+  markExplored(g);
+}
+
+export function endPlayersPhase(g: Game): Result {
+  EV = [];
+  if (g.phase !== "players") return { ok: false, error: "Not the players' phase.", events: [] };
+  g.phase = "dm";
+  const surge = surgeIn(g) === 0;
+  if (surge) timeSurge(g); // before the hive's turn is dealt out, so the quickened and the newly hatched act in it
+  elementalTurn(g); // what an earth spirit holds strains to break out; one with empty hands goes for a Vir beside it
+  rootsTurn(g); // whatever Entangling Roots hold is crushed a little more
+  reformLiches(g); // a collapsed lich whose time has come pours back together beside his phylactery
+  for (const w of g.units.filter((u) => u.side === "enemy" && hasTag(u, "program") && alive(u))) runProgram(g, w); // what the Warden announced last round
+  for (const e of g.units.filter((u) => u.side === "enemy")) {
+    resetTurn(e);
+    if (e.status.challenged && !e.taunt) delete e.status.challenged;
+  }
+  emit({ t: "banner", text: surge ? "TIME SURGE" : "THE HIVE MOVES" });
+  checkEnd(g);
+  return { ok: true, events: EV };
+}
+
+export function endDmPhase(g: Game): Result {
+  EV = [];
+  if (g.phase !== "dm") return { ok: false, error: "Not the DM's phase.", events: [] };
+  for (const w of enemies(g).filter((u) => hasTag(u, "program"))) { autoProgram(g, w); announce(g, w); } // slots the DM left empty fill themselves
+  tickRound(g);
+  if (g.phase === "dm") {
+    g.round++;
+    g.phase = "players";
+    startPlayersPhase(g);
+    emit({ t: "banner", text: `ROUND ${g.round}` });
+    if (surgeIn(g) === 0) {
+      // a round's warning, so the party can go for a conduit or brace
+      const names = conduits(g).map((c) => c.name.replace(" Conduit", "")).join(", ");
+      emit({ t: "banner", text: "THE DEVICE WINDS UP" });
+      log(g, `The device winds up: a time surge hits when the hive moves this round. Conduits standing: ${names}.`);
+    }
+    checkEnd(g);
+  }
+  return { ok: true, events: EV };
+}
+
+function tickRound(g: Game) {
+  const r = g.room!;
+  // The hive's turn is over: a spirit pack bites whatever is still within its reach, then forgets who it bit this round.
+  for (const pk of r.fx.filter((f) => f.kind === "pack")) { packBite(g, pk, enemies(g)); pk.bit = []; }
+  for (const el of r.fx.filter((f) => f.kind === "elemental")) el.bit = []; // a new round: it may try each Vir again
+  // Damage over time and hazards.
+  for (const u of [...g.units]) {
+    if (u.hp <= 0 || u.down) continue;
+    if (u.status.burning) damage(g, null, u, rollDice(g, "2d4"), "fire", { label: "burning", noStats: false });
+    if (u.hp <= 0 || u.down) continue;
+    if (u.burrowed || u.templ === "echo") continue;
+    for (const fx of r.fx) {
+      if (!samePos(fx.pos, u.pos)) continue;
+      if (hasTag(u, "vir") && fx.kind !== "acidpool") continue; // Vir are at home in their own vapors
+      if (fx.kind === "vapor") damage(g, null, u, rollDice(g, "1d6"), "poison", { label: "vapor" });
+      else if (fx.kind === "sporecloud") damage(g, null, u, rollDice(g, "2d6"), "poison", { label: "spores" });
+      else if (fx.kind === "acidpool" && !isFlyer(u)) damage(g, null, u, rollDice(g, "2d6"), "acid", { label: "acid" });
+      if (u.hp <= 0 || u.down) break;
+    }
+    if (u.hp <= 0 || u.down) continue;
+    const t = tileAt(g, u.pos);
+    if (t?.t === "acid" && !isFlyer(u)) damage(g, null, u, rollDice(g, "2d6"), "acid", { label: "acid" });
+  }
+  hotsTick(g); // Rejuvenation and Regrowth mend a little, after the hive has done its worst
+  // Decay fx, items, statuses.
+  for (const fx of r.fx) fx.turns--;
+  r.fx = r.fx.filter((f) => f.turns > 0);
+  for (const it of r.items) if (it.ttl !== undefined) it.ttl--;
+  const faded = r.items.filter((i) => i.kind === "remains" && (i.ttl ?? 1) <= 0);
+  if (faded.length) {
+    r.items = r.items.filter((i) => !faded.includes(i));
+    log(g, "Remains sublimate into vapor.");
+  }
+  for (const u of g.units) {
+    for (const k of Object.keys(u.status)) {
+      u.status[k]--;
+      if (u.status[k] <= 0) {
+        delete u.status[k];
+        if (k === "challenged") u.taunt = undefined;
+      }
+    }
+    if (u.hp > 0 && u.status.revealed === undefined && u.ambush === false) delete u.ambush;
+  }
+  // (a Vir in an earth spirit's grip stays restrained for as long as it is held, not for a count of rounds)
+  for (const el of r.fx) {
+    const v = el.kind === "elemental" && el.held ? unitById(g, el.held) : undefined;
+    if (v && alive(v)) v.status.restrained = HELD;
+  }
+  // Budget income (hive time runs fast).
+  g.budget += g.income;
+  log(g, `Round ${g.round} ends. The hive stirs (+${g.income} budget).`);
+  if (liveHeroes(g).length === 0) checkEnd(g);
+}
+
+export function concedeRoom(g: Game): Result {
+  EV = [];
+  if (g.phase !== "players" && g.phase !== "dm" && g.phase !== "setup") return { ok: false, error: "Nothing to end.", events: [] };
+  g.units = g.units.filter((u) => u.side === "hero" || u.templ === "echo");
+  log(g, "The remaining Vir retreat into the tunnels.");
+  if (g.phase === "setup") { g.phase = "players"; g.round = 1; }
+  roomCleared(g);
+  return { ok: true, events: EV };
+}
+
+// ================================================================ DM tools
+export type DmAction =
+  | { type: "spawn"; templ: string; pos: Pos; ambush?: boolean }
+  | { type: "trap"; kind: TrapKind; pos: Pos }
+  | { type: "terrain"; kind: keyof typeof TERRAIN_COSTS; pos: Pos }
+  | { type: "treasure"; kind: "gem" | "reagent" | "gold"; pos: Pos }
+  | { type: "remove"; id: string }
+  | { type: "setHp"; id: string; hp: number }
+  | { type: "moveUnit"; id: string; pos: Pos }
+  | { type: "addBudget"; amount: number }
+  | { type: "healAll" };
+
+function dmCanPlaceHere(g: Game, pos: Pos, kind: string): string | null {
+  const t = tileAt(g, pos);
+  if (!t) return "Off the map.";
+  if (t.t === "wall" || t.t === "climb") return "That's solid rock.";
+  if (kind === "spawn") {
+    if (unitAt(g, pos, true)) return "Tile occupied.";
+    if (g.phase === "setup") return null;
+    const vis = visibleSet(g);
+    const seen = vis.has(pos.y * g.room!.w + pos.x);
+    const mouth = g.room!.mouths.some((m) => samePos(m, pos));
+    if (seen && !mouth) return "Players can see that tile. Spawn in darkness or at a tunnel mouth.";
+  }
+  return null;
+}
+
+export function dmAction(g: Game, a: DmAction): Result {
+  EV = [];
+  const fail = (error: string): Result => ({ ok: false, error, events: [] });
+  const r = g.room;
+  if (!r) return fail("No active room.");
+  try {
+    switch (a.type) {
+      case "spawn": {
+        const tpl = TEMPLATES[a.templ];
+        if (!tpl || tpl.side !== "enemy") return fail("Unknown creature.");
+        const boss = BOSSES.includes(a.templ);
+        const cost = boss ? 0 : tpl.cost + (a.ambush ? 1 : 0);
+        if (g.phase !== "setup" && g.phase !== "dm" && g.phase !== "players") return fail("Not now.");
+        if (g.budget < cost) return fail(`Need ${cost} budget.`);
+        const e = dmCanPlaceHere(g, a.pos, "spawn");
+        if (e) return fail(e);
+        const u = spawnUnit(g, a.templ, a.pos);
+        if (!u) return fail("Can't place there.");
+        if (a.ambush && !hasTag(u, "program")) { u.ambush = true; } // (the Warden calls its orders out loud: it cannot lie in ambush)
+        u.purse = true; // bought by the DM: it has coin on it
+        if (u.templ === "lich") dropPhylactery(g, u);
+        g.budget -= cost;
+        if (g.phase === "setup") {
+          const tmpl = TEMPLATES[u.templ];
+          u.moveLeft = 0;
+        }
+        break;
+      }
+      case "trap": {
+        const c = TRAP_COSTS[a.kind];
+        if (!c) return fail("Unknown trap.");
+        if (g.budget < c.cost) return fail(`Need ${c.cost} budget.`);
+        const e = dmCanPlaceHere(g, a.pos, "trap");
+        if (e) return fail(e);
+        const t = tileAt(g, a.pos)!;
+        if (t.t === "pit") return fail("Not on a pit.");
+        if (r.traps.some((x) => samePos(x.pos, a.pos))) return fail("Already trapped.");
+        r.traps.push({ id: newId(g, "tr"), pos: { ...a.pos }, kind: a.kind, revealed: false });
+        g.budget -= c.cost;
+        break;
+      }
+      case "terrain": {
+        const c = TERRAIN_COSTS[a.kind];
+        if (!c) return fail("Unknown terrain.");
+        if (g.budget < c.cost) return fail(`Need ${c.cost} budget.`);
+        const e = dmCanPlaceHere(g, a.pos, "terrain");
+        if (e) return fail(e);
+        const t = tileAt(g, a.pos)!;
+        if (a.kind === "vapor") {
+          for (let dy = -1; dy <= 1; dy++)
+            for (let dx = -1; dx <= 1; dx++) {
+              const p = { x: a.pos.x + dx, y: a.pos.y + dy };
+              const tt = tileAt(g, p);
+              if (!tt || tt.t === "wall" || tt.t === "climb") continue;
+              r.fx.push({ id: newId(g, "fx"), kind: "vapor", pos: p, turns: 3 });
+            }
+        } else {
+          if (t.t !== "sand" && t.t !== "rubble") return fail("Needs open floor.");
+          t.t = a.kind === "acidpool" ? "acid" : a.kind;
+        }
+        g.budget -= c.cost;
+        break;
+      }
+      case "treasure": {
+        const c = TREASURE_COSTS[a.kind];
+        if (!c) return fail("Unknown treasure.");
+        const e = dmCanPlaceHere(g, a.pos, "treasure");
+        if (e) return fail(e);
+        const t = tileAt(g, a.pos)!;
+        if (t.t === "pit") return fail("Not on a pit.");
+        if (r.items.some((x) => samePos(x.pos, a.pos))) return fail("Something is already there.");
+        const it: Item = { id: newId(g, "it"), pos: { ...a.pos }, kind: a.kind };
+        if (a.kind === "gem") it.gem = pick(g, GEM_TYPES);
+        if (a.kind === "gold") it.amount = rollGold(g, "carried", TREASURE.pouchCr);
+        if (a.kind === "reagent") it.amount = 1;
+        r.items.push(it);
+        g.budget += c.gain; // treasure is a bargain with the party: more loot for them, more monsters for the DM
+        break;
+      }
+      case "remove": {
+        const u = unitById(g, a.id);
+        if (!u || u.side !== "enemy") return fail("Pick an enemy.");
+        // a lich and his phylactery go together
+        const other = u.templ === "lich" ? phylacteryOf(g, u) : hasTag(u, "phylactery") ? lichOf(g, u) : undefined;
+        if (other) { g.units = g.units.filter((x) => x !== other); emit({ t: "death", id: other.id, pos: other.pos, templ: other.templ, silent: true }); }
+        g.units = g.units.filter((x) => x !== u);
+        if (g.phase === "setup") g.budget += TEMPLATES[u.templ].cost;
+        emit({ t: "death", id: u.id, pos: u.pos, templ: u.templ, silent: true });
+        break;
+      }
+      case "setHp": {
+        const u = unitById(g, a.id);
+        if (!u) return fail("Unknown unit.");
+        u.hp = Math.max(0, Math.min(u.maxHp, a.hp | 0));
+        if (u.hp <= 0 && (u.side === "enemy" || (isHero(u) && !u.down))) kill(g, null, u); // 0 HP downs a hero too
+        else if (u.hp > 0 && u.down) { u.down = false; resetTurn(u); }
+        break;
+      }
+      case "moveUnit": {
+        const u = unitById(g, a.id);
+        if (!u) return fail("Unknown unit.");
+        const t = tileAt(g, a.pos);
+        if (!t || t.t === "wall") return fail("Invalid tile.");
+        if ((unitAt(g, a.pos, true) && unitAt(g, a.pos, true) !== u) || (echoAt(g, a.pos) && echoAt(g, a.pos) !== u)) return fail("Occupied.");
+        const from = { ...u.pos };
+        u.pos = { ...a.pos };
+        emit({ t: "tele", id: u.id, from, to: { ...a.pos } });
+        break;
+      }
+      case "addBudget":
+        g.budget = Math.max(0, g.budget + (a.amount | 0));
+        break;
+      case "healAll":
+        for (const hu of heroes(g)) { hu.hp = hu.maxHp; if (hu.down) { hu.down = false; resetTurn(hu); } }
+        break;
+    }
+    markExplored(g);
+    checkEnd(g);
+    return { ok: true, events: EV };
+  } catch (e: any) {
+    return fail("Engine error: " + (e?.message ?? e));
+  }
+}
+
+export function approveAdaptations(g: Game, ids: string[]): Result {
+  const c = g.campaign;
+  for (const id of ids) if (ADAPTATIONS.some((a) => a.id === id) && !c.adaptations.includes(id)) c.adaptations.push(id);
+  if (g.delve) g.delve.pending = [];
+  return { ok: true, events: [] };
+}
+
+/** The party walks out mid-delve: no win, no loss, loot and stats so far are kept, the hive still learns. */
+export function retreatDelve(g: Game): Result {
+  EV = [];
+  if (!g.delve || !["setup", "players", "dm", "cleared"].includes(g.phase)) return { ok: false, error: "No delve is running.", events: [] };
+  g.delve.result = "retreat";
+  g.phase = "delveEnd";
+  log(g, "The party withdraws from the hive. The delve ends here.");
+  finalizeDelve(g);
+  return { ok: true, events: EV };
+}
+
+/** Leave a finished or called-off delve: back to the overworld map if it was fought there, otherwise the lobby. */
+export function leaveDelve(g: Game, wasMapEncounter = g.delve?.hex !== undefined): Result {
+  returnToLobby(g);
+  const m = g.campaign.map;
+  if (wasMapEncounter && m && m.started) g.phase = "map";
+  return { ok: true, events: [] };
+}
+
+export function returnToLobby(g: Game): Result {
+  g.phase = "lobby";
+  g.room = null;
+  g.delve = null;
+  g.units = [];
+  g.round = 0;
+  g.budget = 0;
+  return { ok: true, events: [] };
+}
+
+export { SPAWNABLE };

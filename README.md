@@ -1,0 +1,301 @@
+# VIRBAND
+
+A creepy, D&D-inspired tactics game for one Dungeon Master and four players, played in the browser.
+Heroes delve through the Vir hive beneath Sanspire; the DM spends a per-room budget on enemies, traps, hazards and treasure.
+
+## Run it (DM)
+1. Double-click `start.bat`. It builds the client and starts the server.
+2. It prints two links: the **player** link and your **DM** link (it ends with `?dm=TOKEN`).
+3. Friends on your network use the LAN link. For friends elsewhere, run `tunnel.bat` in a second window
+   (needs `winget install Cloudflare.cloudflared` once). Send them the `https://...trycloudflare.com` link.
+   You open that same link with `?dm=TOKEN` appended.
+   If the tunnel hiccups, every remote player drops at once while you (on localhost) stay connected. Their pages say "reconnecting…"
+   and rejoin by themselves within a second or two, keeping their heroes; the big "Not connected" window only appears after 4 seconds offline.
+   `tunnel.bat` runs the tunnel over TCP (`--protocol http2`), which rides out short hiccups better than the default.
+4. Everyone opens the link, picks a name, players choose a hero. DM picks 4-7 rooms and clicks **Descend**.
+5. Discord for voice, as planned.
+
+The DM link stays the same between launches (the token is kept in `saves/dm-token.txt`), so you can bookmark it.
+
+**Trying it alone, or a player is missing:** on the DM link, click hero cards in the lobby to run those heroes yourself.
+During the hero phase, click a hero to select it, then play it like a player would. Players can take a DM-held hero over in the lobby.
+
+**One player, several heroes:** a player can run two heroes, or the whole party, from one page. In the lobby (or the map's party list)
+they click **Play every open hero**, or click a second hero and choose "Play … as well". Clicking one of their own heroes lets it go
+(not once an expedition on the hive map is under way: see below).
+In a fight they take a turn with each: ending one hero's turn selects the next, and clicking a hero (on the board or its card) switches.
+If their page reloads they keep them all; if their link changes mid-fight, **Take every free hero** in the "Rejoin the delve" window gets them back.
+
+**The party is four at most.** The lobby lists the four main characters and, under them, the **mercenaries** (so far: Muddle and Borc).
+A mercenary is hired for a share of the gold and can come along in place of one of the four; in play they are a party member like any other.
+Once four heroes are picked the remaining cards say "The party is full": let one go to pick another. Fewer than four is allowed,
+but rooms stay balanced for four, so a small party will have a hard time.
+
+**Your own art:** drop pictures into the `art/` folder, named after the hero or monster (`zidrani.png`, `fahar.jpg`, `brute.png`…).
+They become that unit's token and portrait. See `art/README.txt` for the names. Everyone refreshes the page to see them.
+
+**Your own sounds:** drop sound files into the `sounds/` folder, named after a sound (`squelch.mp3`, `rifle.mp3`, `fireball.mp3`…).
+Each one replaces the built-in synthesized sound of that name; anything without a file keeps the built-in sound.
+The folder already holds a full set made with ElevenLabs. To hear every take, open `http://localhost:3000/soundcheck.html` while the game runs;
+delete any file that sounds wrong. See `sounds/README.txt` for the names and `sounds/PROMPTS.md` for the prompts that were used. Everyone refreshes the page to hear changes.
+
+**Music:** the `music/` folder holds one piece per moment of the game (`lobby`, `explore`, `combat`, `boss`, `victory`, `defeat`, `retreat`).
+The game fades between them by itself; extra files such as `combat_2.mp3` take turns. Each player can switch music off with the ♪ button
+in the top right corner (the speaker button next to it mutes everything). See `music/README.txt`; the prompts used are in `music/PROMPTS.md`.
+
+If a red "Not connected to the game server" box appears, the `start.bat` window was closed. Start it again.
+
+**A delve survives a restart.** The running delve is saved after every change (`saves/delve-current.json`), together with who plays which hero.
+If the server stops mid-session, start it again: it comes back in the same room, round and phase, and everyone's page reconnects by itself
+to their own hero. Only Undo history is lost. (A hero is remembered per web address, so if the tunnel link changes after a restart,
+players open the new link and pick their hero again in the "Rejoin the delve" window.) To end a delve early, use **Abandon delve** (see DM tools).
+
+## The hive map (the campaign)
+The Vir are feeding **primordium** into a device at the heart of the hive. It holds a portal to Mechanus open, and through it
+they beam accelerated time: that is why the hive breeds and adapts so fast. Take the **Primordium Heart** and the portal shuts,
+time slows, and the Vir are left listless and disoriented. That is how the hive dies, and it is the goal of the map.
+
+In the lobby the DM clicks **Chart the hive**. The map is 19 hexes joined by tunnels, sized for two or three game nights.
+The party starts at a random hex on the rim and works inward.
+
+- **Hexes:** a **Cache** (treasure, picked up on arrival), a **Nest** (a one-room fight that starts when you walk in),
+  a **Strange Place** (a lore card the DM tells, then settles with gift or setback buttons), a **Primordium Node**
+  (a three-room delve with a boss; the party chooses when to go in), and **the Heart** at the centre (four rooms, the Matriarch).
+- **The Heart is sealed** until the party has claimed **2 nodes** (the map holds 3).
+- **Paths:** you can only walk along a tunnel. Every hex can always be reached: the tunnels are built as one connected web
+  first, and barred paths only ever sit on shortcuts or in front of a dead-end cache.
+- **Barred paths** each have a hero who opens them for free: a sealed gate (**Knife Handle** forces it), a collapsed tunnel
+  (**Fahar** blows it open), a lightless way (**Zidrani** casts Guiding Bolt, or **Borc** brings down his Silver Beam; either also shows what is at the far end),
+  a sheer drop (**Zaxon** climbs down and fixes a rope; **Muddle** does the same as a spider monkey). If nobody in the party has the knack,
+  or that hero is not at the table, the party can force a way through, which costs a hive generation. The map's key shows who in *this* party opens what.
+- **Moving:** any seated player (or the DM) clicks a glowing hex, then clicks it again to go. An unbeaten nest, node or the Heart
+  blocks the way on: win there, or go back the way you came.
+- **Wounds carry** from hex to hex. Winning gives everyone a 20% breather; losing drives the party back at 30% and loses half
+  that fight's gold and reagents. A tonic (one reagent) heals 35 on the map. **Make camp** restores everyone and Knife Handle's gift.
+- **Hive generations:** time runs fast in here. Every camp, every defeat and every path forced the slow way adds a generation,
+  and each generation gives the DM +1 budget in every later room. Deeper hexes are richer for the DM too (+2 on the inner ring, +5 in the Heart).
+- **The device at the Heart:** the Heart's last room is a fight against the machine as well as the Matriarch. Three brass **conduits**
+  stand in the room, and every third round (3, 6, 9...) the device **surges** as the hive begins to move. Everyone is warned at the start
+  of that round, and the top bar shows which conduits stand and how long until the next surge. Each conduit still standing adds its part:
+  - **Quickening** (gold »): the lesser Vir act as if hasted that round: one more attack and 4 more movement.
+  - **Hatching** (green ✣): every egg sac hatches at once, two maggotlings crawl out beside it, and the hive gains 4 budget.
+  - **Mending** (blue ✚): the Matriarch heals 40 and every other Vir 10.
+
+  A conduit has 55 HP and never fights back. Smash all three and the device falls silent: no more surges, and the Matriarch is cut off,
+  slowed and at -2 defense for the rest of the fight. Killing the Matriarch still wins with conduits standing. The DM does nothing to run it.
+- **The hive adapts** only after a full node delve, not after every small fight.
+- **The party is fixed when the expedition begins.** While the DM is still arranging the map, everyone picks their hero in the party list
+  (four at most, mercenaries included). **Begin the expedition** names the party and asks the DM to confirm; from then on those are the
+  heroes for the whole campaign. Only charting a new map frees the choice again. (With the map put away, a single delve from the lobby
+  may still take anyone; a hero from outside the expedition steps out again when you return to the map.)
+- **Seats are kept once the expedition is under way.** A player cannot let go of a hero by clicking it, and picking up a second hero
+  adds it instead of swapping (a stray click once sent a party into a fight a hero short). The DM can still free a seat (click it in the
+  party list) or **Reset all seats**, for a player who has to leave.
+- **The whole party goes into every fight,** whoever is at the table. A hero with no player is marked "no player": the DM can run it
+  (click it in the hero phase), or a player can press **Play … too** on its card in the Party panel, even mid-fight. The DM is told when it happens.
+- The map is saved after every step. **Put the map away** returns to the lobby and keeps it for next week.
+
+**For the DM, before the expedition begins:** you see the whole map; the players see only fog. Drag one hex onto another to swap
+what they hold (or use **Swap with another hex**), change what a hex is from the panel, or **Roll a different map**. The Heart stays
+at the centre. Once you click **Begin the expedition** the layout is fixed, and you make no moves on the map yourself.
+
+**Lore cards** stay editable until the party has played them. Click a Strange Place: pick a card from the library, or type a title,
+the text everyone reads, and notes only you see, then **Put on this hex**. **Save to library** keeps a card for other maps.
+The library is the file `lore.json` beside `start.bat` (created with 14 starter cards the first time the DM connects); you can edit it in Notepad,
+and the game picks the change up without a restart. A picture named `art/lore_<card id>.jpg` is shown on that card; otherwise `art/lore.jpg`.
+
+Gold is the `TREASURE` block in `shared/data.ts` (the dice for each row, which row a pouch and a cache use) and the `cr` on each monster there
+(the challenge ratings are estimates from each monster's HP and damage, not from a book).
+Numbers to tune after a real night are in two blocks: `MAP_PLAN` in `shared/overworld.ts` (how many of each hex, rooms per delve, nodes needed)
+and `MAP_RULES` in `shared/engine.ts` (breather, defeat, budget per generation and per ring). The Heart's device is the `DEVICE` block
+in `shared/engine.ts` (rounds between surges, healing, spawns) and the three conduit entries in `shared/data.ts` (their HP).
+Bots take 10 to 16 rooms (11 or 12 on average) going straight for the Heart and 18 clearing everything; how long a room takes at your table is the unknown.
+
+## How a room plays
+- **Setup:** the DM spends the room's budget (spawns, hidden traps, terrain), then **Begin combat**. Every room already has
+  two or three small treasures lying about. The DM can add more for free, and each one *raises* the budget (gold +1, reagent +2, gem +3):
+  more loot for the party, more monsters to earn it.
+- **Hero phase:** the four heroes act in any order (move, action, bonus action). The phase ends when all click End turn.
+- **Hive phase:** the DM moves enemies by hand or hits **Auto-act minions** (bosses are always manual; select one and use its ability bar).
+  Then spend income, spawn from darkness or tunnel mouths, and **End hive phase**.
+- Clear the room (or **Concede**) to rest and descend. The last room holds a boss guarding a primordium node.
+- Budget income arrives each round (hive time runs fast), so stalling makes the next wave bigger.
+  A room starts with 14 budget, plus 2 for each room already cleared, plus a little for ambush, elite and boss rooms; income is 2 a round.
+- **Tonics:** a reagent is a tonic, a bonus action: 35 HP for yourself, or for an ally beside you who is hurt or down
+  (a **Tonic → name** button appears in the bar when there is one).
+- **Downed heroes:** any healing (Healing Page, Mass Healing, a tonic from a friend beside them) gets a hero back up if they fell this round or last round.
+  After that they are *fallen* and only Zidrani's **Last Page** (once a room) raises them. The hero's card says which. Everyone is back up for the next room.
+- **Ping:** anyone can show the table a spot. **Alt+click** a tile, or press the 📍 button (or **P**) and then click. Everyone sees rings and
+  your name there for a few seconds. It works on the hexes of the map too, and never moves or attacks anything.
+- **Hover cards:** hover any ability, or anything in the DM's palette, for the full rule (cost, uses left, range, why it is greyed out).
+  Hovering an ability also shows its reach on the board; abilities with no target (Scholar's Insight, Mass Healing, Blessed Margin,
+  Iron Challenge) show the area they cover. While you aim an area spell its blast has a bright pulsing outline, everything in it is ringed,
+  and a friend inside a harmful blast is marked FRIEND!.
+- **On the board:** a climber on a tall wall wears a "▲ +2" badge (high ground: +2 to hit, +2 defense; Muddle keeps it on Bill's back).
+  A restrained unit wears violet bands marked HELD with the rounds left.
+- **The hive's turn** is played back one monster at a time, half a second apart (`MONSTER_BEAT` in `client/render.ts`); HP bars and
+  falling heroes follow the playback instead of jumping ahead.
+- **The guidance line** sits in its own strip above the board and never covers a tile.
+- **The DM lets go of a selected unit** with Esc, a right-click on the board, or **✕ deselect** in the Selected panel, so a click on the
+  board does not move a hero by accident.
+- **Summoning has a ceiling:** nothing can call more brood while 8 or more maggotlings and egg sacs are on the field.
+- **Freeing a held friend:** a hero who is restrained (the lich's Grasping Dead, the Warden's Clamp, a barbed snare) cannot move. Any ally
+  standing beside them gets a **Free name** button in the bar: one action (one attack), the friend is loose and can move half their speed.
+
+## Bosses
+The last room of a delve draws one of four bosses (the Heart always has the Matriarch). The DM can also place any of them for free
+from the palette, and plays them by hand. Numbers for the two new ones are first guesses; all of them are in `shared/data.ts`.
+- **Maw of Sanspire** and **Hive Matriarch:** two actions a turn from a short bar (claws or lash, a wail, a brood call, hellfire or egg sacs).
+- **Infested Lich** (260 HP): seven spells, two a turn: Grave Bolt, Bloom of Rot (area), Life Drain (heals him), Grasping Dead
+  (restrains a hero through their next turn), Hollow Scream (fear), Raise the Hollow (two Hollow Archers) and Phylactery's Call
+  (a bonus action: back beside his phylactery).
+  - **The phylactery is what has to die.** It drops beside the tile he is placed on: 180 HP, in plain sight (nothing hides it, but
+    it is under the same fog as everything else: the party sees it once it is in their sight). While he stands it is *warded* and takes half damage.
+  - At 0 HP he **collapses** and leaves the board. The phylactery then takes full damage, and the top bar counts down: he **reforms
+    beside it when the hive moves two rounds later**, at half health, with whatever spells he had left.
+  - Break the phylactery and he is gone for good, standing or collapsed. A room is not won while a collapsed lich's phylactery stands.
+- **Clockwork Warden** (520 HP, speed 3): a machine from Mechanus with the hive in its casing. It never acts at once. Each hive turn it
+  **runs the two instructions queued the round before**, takes its short step, and then the DM **queues the next two** from its bar.
+  Queued instructions lock to their tiles (measured from where it stands, so writing a program roots it for the turn) and are painted on
+  the floor for everyone, numbered, until they run; the top bar reads them out too. A hero standing in one is ringed in red and warned
+  in their guidance line. Whatever is locked is what gets hit, even if the Warden has been shoved since.
+  - **Beam:** a line one tile wide in one of four directions, to the rock: 10d10 force (DC 17 half).
+  - **Slam:** everything within 2: 8d8, and thrown 2 tiles on a failed save.
+  - **Clamp:** the nearest hero in the 5×5 round it: 4d8 and restrained through their next turn (DC 17: no hold). Follow it with a Beam.
+  - **Assemble** (3 a room): builds a Gear-Grub Drone on a tile within 3, unless someone is standing there (the party can block it).
+  - **March:** up to 6 tiles in a straight line, trampling heroes (6d8, knocked aside, prone on a failed save). What is queued after it
+    is measured from where the March ends.
+  - **Repair** (2 a room): mends 60, unless the party deals it 40 or more between the queueing and the running.
+  - **Rewrite** wipes this turn's queue. Slots left empty when the DM ends the hive's turn fill themselves, and its first two orders are
+    written for it when combat begins, so every round is announced. **Auto-act selected** has it step and write its own program.
+  - **No shelter up high, and no hiding:** Slam and Clamp reach a climber on a tall wall, and a Beam strikes the first tall wall it
+    meets (and whoever is on it) before it stops. The Warden cannot be placed as a hidden ambush. The journal announces a program when
+    the hive's turn ends, never while the DM is still writing or rewriting it.
+  - **The infestation:** below two thirds of its health its second instruction reaches the players as "???" (not painted, not named in
+    the journal; the DM still sees it). Below one third it also gets one unannounced Vir action a turn: Maggot Spray or Casing Splits.
+
+## Heroes
+An "attack" is one click on one enemy. A hero with several attacks can spread them over different enemies.
+Every hero can **Dash**: give up every attack left this turn (at least one) to move again, up to their speed. Bonus actions are kept.
+- **Knife Handle** - **three attacks a turn** with the Mimic Blade (feed gems for elements), from himself or his echo; Titan Shove uses one of them.
+  **Action Surge** once a room for three more. Conjure Echo / Swap, free resurrection once per delve.
+- **Fahar** - one Fel Shot a turn, and it is the biggest hit in the party (5d10+10, crit 18+ for triple dice, bonus vs demons).
+  **Sneak attack** adds 5d6 once a turn when he fires from hiding, a friend stands beside the target, or the target is prone, restrained or frightened.
+  Twin Revolvers (four shots that move to the next enemy when one drops, but never onto an egg sac unless he aimed at one), maneuvers, Slip Away,
+  Cunning Dash (a bonus-action dash, twice a room). **Dynamite**, once a room: 6d8 fire in a 3×3 area up to 8 tiles away, DC 17 for half.
+  It hurts friends, bursts egg sacs and flattens rubble.
+  **Deft Hands** disarms a trap or makes a tile of acid, quicksand, spores or vapor safe; he spots hidden traps within 2 tiles and will not step on one.
+- **Zaxon** - **two attacks a turn** with Frostbrand, **three while hasted**; Divine Smite, Iron Challenge, auras (+2 def nearby).
+  **Eldritch Blast** is his one ranged option and a modest one, as on his sheet: three beams of 1d10 force at up to 12 tiles, for every attack
+  he has left that turn (at least one). No smite or frost rides on it, and a plain click on a far enemy never fires it: pick it from the bar.
+  **Spider climb:** only he can walk onto a tall wall (rock with bone rungs). Up there he has the high ground: +2 to hit and +2 defense,
+  and nothing on the floor can follow him, though enemies beside the wall can still strike at him. Tall walls block sight like any wall.
+- **Muddle** (mercenary) - gnome druid with a staff. As a gnome: **Thorn Whip** (3d6+6 at 6 tiles, and a hit drags the target 2 tiles toward him;
+  brutes come 1, bosses none), **Conjure Animals** (twice a room: a pack of spirit animals appears on a tile within 10 and stays for the whole room;
+  a second casting is a second pack), **Conjure Elemental** (once a room: an earth spirit, see below),
+  **Plant Growth** (once a room: within 3 tiles for 4 rounds the Vir pay 3 movement a tile; it parts for the party),
+  **Forest Remedy** (bonus action, 2d8+8, three a room, gets the freshly downed up).
+  **The spirit pack** bites any Vir within 1 tile of it for 4d10 slashing (DC 16 for half): when it arrives, when a Vir comes within reach
+  (walking in, or dragged in by Thorn Whip or Titan Shove), and when the hive's turn ends. Each Vir is bitten once a round at most by each pack,
+  so a Vir between two packs is bitten twice.
+  **Send the Pack** (bonus action, in either shape) moves a pack to any tile within 10 that Muddle can see; with two out, the one nearer that tile goes.
+  A pack never bites the party, ignores egg sacs and the Heart's conduits, blocks nobody, and fades if Muddle goes down.
+  (It is the 2024 rules' Conjure Animals with the damage turned up a die.)
+  **The earth spirit** (Conjure Elemental, range 8) stays on the tile where it rises. It seizes the nearest Vir within 1 tile: 8d8 bludgeoning
+  and restrained in its grip (DC 16: half damage, and it slips away). Each time the hive's turn begins the Vir it holds strains to break out
+  (DC 16); if it fails it is crushed for 4d8 and stays held, for as long as that goes on. With its hands empty the spirit goes for the next Vir
+  that comes within 1 tile, or one beside it when the hive's turn begins: one Vir at a time, one try at each Vir a round. A Vir dragged or thrown
+  out of its reach is let go. It never touches the party, ignores egg sacs and conduits, and crumbles if Muddle goes down.
+  (The 2024 rules' Conjure Elemental with the book's dice; the half damage on a save is ours. Bosses save on a 4 or better, so it rarely holds one.)
+  **Wild Shape** (bonus action, twice a room) turns him into a **spider monkey**: speed 7, DEF 17, two **Monkey Lance** attacks a turn
+  (1d10+6 plus 1d8 piercing, 2 tiles of reach), and he climbs tall walls like Zaxon. No new spells as a monkey; the heal and Send the Pack still work.
+  As a monkey he can **Call Bill** (free): Bill the Bird carries him, so he flies over pits, rubble, quicksand, acid and traps, 3 tiles faster,
+  and can **Falcon Dive** twice a room: land beside an enemy up to 8 tiles away for 3d10+6 and knock it prone. **Gnome Again** (bonus action) changes him back;
+  he also changes back if he goes down. He has no character sheet behind him yet, so all of these numbers are a first pass.
+- **Borc** (mercenary) - firbolg druid in robes with a great cloud of green hair, and the best healer in the game. 130 HP, DEF 15, speed 6.
+  **Silver Beam** (at will, 12 tiles): 2d8 force + 2d8 radiant on one foe.
+  **Rejuvenation** (bonus action, four a room): an ally within 10 heals 12 at the end of each round for 3 rounds.
+  **Regrowth** (action, three a room): 4d8+12 now and 6 a round for 3 rounds; it gets a freshly downed ally up.
+  The two trickles stack with each other; recasting one refreshes it. A trickle only mends the standing: it ends when its hero goes down and
+  cannot raise anyone. A hero with one wears a breathing green ring and a "+N" by their health bar, and their card says what is running.
+  **Entangling Roots** (action, three a room, 10 tiles, DC 17): 3d8 piercing and restrained for 2 rounds, and 3d8 more each time the hive's turn
+  begins while the roots hold; on a save, half damage and no hold. Not on egg sacs or machines.
+  **Tree of Life** (bonus action, twice a room) roots him as a tree: every heal he casts is half as much again (a trickle keeps the bonus it was
+  cast with), DEF 17, speed 3, and no Silver Beam or Sunbeam. Roots, both heals and Recycle still work, and the tree alone has
+  **Tranquility** (once a room): he and every ally within 4 tiles heal 3d8, half as much again. **Walk Again** (bonus action) changes him back.
+  **Sunbeam** (action, once a delve): a beam of sunlight three tiles wide from him to the far wall, in one of four directions: 5d8 radiant and
+  5d8 fire to every Vir in it (DC 18 for half). It passes over the party without harm, burns egg sacs to ash (nothing hatches), and each of its
+  three lanes stops at its own rock. Aim it by moving the mouse over a lane: the outline shows what burns as far as the party has explored, and the beam carries on through any dark beyond, to the wall.
+  **Recycle** (bonus action, once a delve): roll 1d6; that many of the reagents the party holds (never more than it holds) each stretch into two.
+  The extra ones are reagents like any other, on the delve's report too. He needs at least one in the pack.
+  *Once a delve* means what it says: spent in room one, still spent in room four. On the hive map every hex's fight is a delve of its own, so there
+  both come back each time the party goes in somewhere. He cannot raise the long fallen; that is still Zidrani's Last Page. He has no character
+  sheet behind him, so every number is a first pass.
+- **Zidrani** - phantom-book spells: Page Cut, **Guiding Bolt** (7d6 radiant, three a room; the target glows, so the next attack on it gets +5 to hit and Fahar gets his sneak attack), Tome-Fireball, Binding Pages, Scholar's Insight (reveals stats/traps/burrowers), heals, Blessed Margin,
+  and **Last Page**: raise a fallen ally within 2 tiles, once a room.
+
+## Rewards and the hive's memory
+- Remains dropped by Vir vaporize in 3 rounds; harvest them (bonus action, adjacent) for reagents (a reagent is a 35 HP tonic).
+- Gems feed Knife Handle's sword. Gold, gems, reagents and per-hero stats persist in `saves/campaign.json`.
+- **Gold follows the 2024 Dungeon Master's Guide** (the treasure tables in chapter 7), read by challenge rating and kept in gold pieces:
+  - **Carried treasure:** every monster the DM places has coin on it, paid out when it dies. CR 0-4 (maggotling to soldier): 3d6 gp.
+    CR 5-10 (priest, mage, brute, champion): 2d8 × 10 gp. A boss (CR 11-16): 2d10 × 10 pp, counted as 2d10 × 100 gp
+    (this one row is from memory and was not confirmed against a copy of the table: check it against page 120 of your book).
+    What hatches, bleeds out of a brute or is summoned mid-fight carries nothing. The DM's spawn list shows each monster's CR.
+  - **A pouch** on the floor (the ones every room starts with, and the ones the DM places) is a dead delver's purse: 2d8 × 10 gp.
+  - **A cache** on the hive map is a small hoard: 2d4 × 100 gp on the rim, 8d10 × 100 gp on the inner ring. A lore card's gift of gold is worth the same.
+  - **A boss's hoard** is paid when its room is won: 8d8 × 1,000 gp (the book prints "× 10,000" beside an average of 36,000; the average only fits × 1,000).
+  - Losing a fight still costs half the gold picked up in it. Gold buys nothing inside the game: it is for your table.
+- After each delve the game proposes **adaptations** based on how the party fought (fire-heavy -> fire-resistant Vir, etc.). The DM approves them.
+- **Copy tabletop summary** on the end screen exports the loot and stats as text for your real D&D game.
+
+## DM tools
+- Click enemy or hero to inspect. Teleport, +/- HP, remove, and budget +5 / +1 / −1 are in the right panel.
+  The budget buttons are silent: players never see the budget and nothing is written to the log. Setting a hero to 0 HP downs them.
+- **Undo** rewinds the last action (up to 40). **Concede room** ends a room instantly.
+- **Abandon delve…** (right panel, and on the "Room cleared" window) ends the whole delve early. It asks which way:
+  - **Retreat with the loot:** the summary screen appears. Loot and stats so far are kept, the hive may still adapt, it is not counted as a win and nothing is lost.
+  - **Erase this delve:** back to the lobby as if it never started. Loot, spent gems and tonics, and stats from this delve are rolled back. Good for a test run.
+  Neither can be undone. Players keep their heroes.
+- **Seats:** a player who closes their page keeps their hero, so they get it back when they return; their card says **(away)**.
+  In the lobby or on the map, click a hero a player holds to free that seat, or use **Reset all seats** to empty every seat
+  and put everyone back at "Choose your hero". Nothing else changes (map, loot and campaign stay).
+- Spawn rules after setup: only in darkness (tiles the party can't see) or on tunnel mouths. Ambush spawns start hidden.
+
+## Adding a mercenary
+Everything about a hero is in `shared/data.ts`:
+1. Add its abilities to the ability list and a hero entry to the unit list (stats, `abilities`, `color`, and optionally `threat`, how much the Vir
+   single it out, and `talents`, the barred map paths it opens for free with the journal line for each).
+2. Put its id in `MERCENARIES`. It then appears in the lobby and the map's party list, can be seated, carries wounds on the map and has its own stats.
+3. A hero that changes shape lists its other shapes under `forms` (their own ability bar, attacks a turn, speed, defense, extra tags).
+   Traits are tags: `climber` (tall walls, no quicksand), `aura` (+2 defense to friends within 2), `godgift` (the free resurrection),
+   `trapsense`, `sneak`, `books`, `flying`.
+4. Pictures: `art/<id>.jpg` for the token and portrait, `art/<id>_<form>.jpg` for another shape, `art/<id>_mounted.jpg` while it rides,
+   and `art/icon_<ability id in lower case>.jpg` for each ability button. Without them the game draws something simple itself.
+A kit made of abilities the game already has needs no other code. A new kind of ability is a new `case` in `useAbility` in `shared/engine.ts`.
+Borc's kit shows the other hooks: a heal over time is `param.hot: { amt, turns }` on a `heal` ability (or kind `hot` for one that is all trickle),
+`healMult` on a form multiplies the healing its owner casts, `perDelve: true` makes an ability's uses last the whole delve, and a spell shaped
+like a wide line uses `laneTiles` in `shared/program.ts` for both the server and the aiming outline.
+A sound the engine asks for by name (`emit({ t: "sfx", name, special })`) tries a recording called `special` first, which is how Recycle and
+Tree of Life have their own sounds and still fall back to the tonic's and the shape change's.
+Plant Growth is the `ZONES` block in `shared/data.ts` (movement cost), with its size and duration on the ability. The spirit pack's damage,
+save and reach are on the Conjure Animals ability in the same file (its `uses` is how many packs he may have), and the earth spirit's
+are on the Conjure Elemental ability. A spell that leaves something on the board which acts for its caster is an `Fx` with `by` set:
+see `packBite`, `elementalSeize` and `elementalTurn` in `shared/engine.ts`.
+
+## Dev
+- `npm run build` (client), `npm run server`, `npm run check` (types), `npm run sim` (headless bot delves), `node scripts/nettest.mjs` (protocol test, server must be running).
+- `npx tsx scripts/maptest.ts` checks the hive map: 1,000 generated maps (every hex reachable, nothing leaked to players), each map rule, and whole expeditions played by bots.
+- `scripts/sliceart.ps1` cuts a sheet of several small pictures into separate files in `art/` (used for the hex and path icons).
+- A room where only egg sacs are left now ends by itself (nobody has to walk round popping them).
+- Auto-acting minions wade through quicksand or acid when it is the only way to the party, and still take a dry way round when one is close.
+- `npx tsx scripts/balancetest.ts` checks the balance rules one by one (attacks, heal window and revive, sneak attack, traps, budget, treasure, brood ceiling).
+- `npx tsx scripts/soundaudit.ts` lists what still has no recording in `sounds/`: abilities, monsters' deaths and roars, and every sound the code asks for by name.
+- `npx tsx scripts/borctest.ts` checks Borc rule by rule (trickles, the tree, Roots, Sunbeam, Recycle, once-a-delve) and has bots play delves with him.
+- `npx tsx scripts/bosstest.ts` checks the lich and the Warden rule by rule and has bots fight each boss alone; with `COMPARE=1` it also
+  prints how the four bosses compare in a full room.
+- The lich's rules are under "the lich and his phylactery" in `shared/engine.ts`; the Warden's under "the Clockwork Warden" there, with the
+  shapes of its instructions in `shared/program.ts` (shared with the DM's screen, so the preview is what the server locks). A new boss
+  goes in `BOSSES` in `shared/data.ts`; give it an `ai` branch in `shared/ai.ts` so the bots and Auto-act selected can play it.
+- Click-bots (`scripts/clickbot.js`, run from the DM tab at a fresh lobby): `runBosses`, `runDelve`, `runAbandon`, `runMap`, `runMerc`, `runBorc`, `run`.
+- Rules engine is `shared/engine.ts`; abilities and enemies are data in `shared/data.ts`.

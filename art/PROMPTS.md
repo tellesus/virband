@@ -1,0 +1,186 @@
+# Virband picture list
+
+> **Status (2026-11-16):** every picture below has been generated with ChatGPT and saved in this folder as `.jpg`.
+> `zidrani.jpg` and `fahar.jpg` are stand-ins made from descriptions of your players' concept art; replace them with
+> the players' originals if you prefer (same file name). Use the prompts below to redo any picture you don't like.
+> Note: ChatGPT refused prompts that described wounds or sounded violent, so keep the wording calm ("creature design for a tabletop game, not gory").
+
+Generate these with the same free image tool your players used for Zidrani and Fahar, save each one
+into this `art` folder with the file name shown, then refresh the game. PNG, JPG or WEBP all work.
+Any picture you skip keeps its built-in drawing, so you can do them a few at a time.
+
+Start with the two textures and the four heroes. Those change the look the most.
+
+## Style line (paste at the start of every prompt)
+
+> dark fantasy concept art, painterly, dramatic rim lighting, deep shadows, muted earthy palette with sickly green accents, highly detailed, grim and unsettling
+
+## 1. Ground textures (biggest change)
+
+The game repeats these across the whole cave, so they must be **seamless** and seen **straight from above**.
+Square, about 1024 x 1024.
+
+| File | Prompt (after the style line) |
+|---|---|
+| `floor.jpg` | seamless tileable texture, top-down view straight from above, packed sand and grit cave floor, fine cracks, scattered tiny bone fragments, patches of pale green mold, even flat lighting, no objects, no shadows, no perspective |
+| `wall.jpg` | seamless tileable texture, top-down view straight from above, dark fleshy organic rock, wet and ribbed like the inside of a hive, thin pulsing red veins, even flat lighting, no objects, no perspective |
+
+If a texture shows visible seams or looks too busy in the game, try again with "subtle, low contrast" added.
+
+## 2. Heroes
+
+Portrait-shaped is fine. The game shows a round crop from the upper part of the picture, so keep the **face in the upper third and centred**.
+Add to each: *head and shoulders portrait, facing the viewer, plain dark background*.
+
+| File | Prompt |
+|---|---|
+| `zidrani.png` | (use the art your player already made) |
+| `fahar.png` | (use the art your player already made) |
+| `knife.png` | half-elf echo knight, dark hair, pointed ears, teal plate armor with bright trim, holding a pale living sword with teeth along the blade and a single watching eye in the crossguard |
+| `zaxon.png` | warforged paladin, hulking construct of dark iron plate, horned skull-shaped helm with burning red eyes, spiked shoulders, holding a greatsword of blue-white frost |
+
+Knife Handle's echo uses `knife.png` automatically, tinted ghostly blue.
+
+## 3. The Vir
+
+Add to each: *single creature, centred, plain dark background, square*.
+
+| File | Creature | Prompt |
+|---|---|---|
+| `maggotling.png` | Maggotling | giant pale maggot the size of a dog, glistening segmented body, round lamprey mouth ringed with teeth, no eyes |
+| `soldier.png` | Unfurled Soldier | giant maggot rearing up with a pale humanoid torso unfolding from its front, gaunt eyeless face, gripping a blade of soapy green metal |
+| `champion.png` | Unfurled Champion | huge maggot with an armored humanoid torso unfolded from it, crested helm of green-black chitin, greatblade of glowing soapy green metal |
+| `spitter.png` | Acid Spitter | bloated green maggot with a swollen translucent sac of acid, row of small glowing eyes, dripping mouth |
+| `burrower.png` | Tunneler Worm | thick sand-colored burrowing worm bursting out of sandy ground, circular maw of grinding teeth |
+| `archer.png` | Hollow Archer | undead skeleton archer, ribcage and skull crawling with pale maggots, drawing a longbow |
+| `priest.png` | Infested Priest | undead robed priest, hollow skull face, maggots spilling from the hood, staff topped with a violet light |
+| `mage.png` | Maggot-Mage | undead robed sorcerer, hollow skull face, maggots writhing in the robes, staff topped with sickly green fire |
+| `brute.png` | Infested Brute | massive mutated horned beast, hide split with wounds full of writhing maggots, one glowing green eye |
+| `imp.png` | Summoned Imp | small red winged imp demon, yellow eyes, veins of green infection under the skin |
+| `eggsac.png` | Egg Sac | pulsing translucent yellow-green egg sac stuck to the ground, dark shapes squirming inside |
+
+## 4. Bosses
+
+| File | Creature | Prompt |
+|---|---|---|
+| `pitfiend.png` | Maw of Sanspire | towering horned winged demon, red-black hide torn open and riddled with pale maggots, green infected eyes, fire and rot, single creature, centred, dark background |
+| `matriarch.png` | Hive Matriarch | colossal pale queen maggot with a gaunt humanoid torso rising from its front, long acid-dripping tendrils, surrounded by egg sacs, single creature, centred, dark background |
+
+## 5. Hazards and props (generated 2026-11-17)
+
+| File | What | Prompt |
+|---|---|---|
+| `acid.jpg` | Acid pool surface | seamless tileable square texture, seen straight from above, edge to edge: thick corrosive sickly green acid glowing faintly from within, slow swirls, pale froth, scattered bubbles, darker murky green in the depths, even lighting, no objects, no shore, no border, no text |
+| `quicksand.jpg` | Quicksand surface | seamless tileable square texture, seen straight from above, edge to edge: dark wet quicksand, soupy brown-ochre mud with slow concentric swirls, wet sheen, a few half-sunk pebbles and small sinkholes, even lighting, no creatures, no shore, no border, no text |
+| `terrain.jpg` | 3 x 3 object sheet | square sprite sheet, 3 x 3 grid of nine equal cells on a pure black background, each object centered with a clear black margin, seen straight from above, lit from the upper left, no text, no borders, no grid lines. Cells: three different rubble heaps (boulders; cracked stone with old bones; sandy rocks with splintered mine timber), a round burrow hole ringed with pale inward-pointing fangs and a faint green glow, a rusty barbed-wire snare laid in a loop, a cluster of bulging yellow-green fungus pods dusted with spores, a round patch of cracked sagging ground, a small pile of skulls and bones, a broken miner's lantern and rusty pickaxe |
+
+## 6. Ability icon sheets (3 x 3 grids)
+
+Start each sheet with this, then list the nine cells:
+
+> Generate a square image: a 3x3 grid of nine game ability icons for a dark fantasy tabletop game. Painterly, dramatic lighting, muted dark palette, each icon a simple bold symbol on a dark background. All nine cells exactly the same size, perfectly aligned in three rows and three columns, separated by thin dark borders. No text, no numbers, no labels. Cells from left to right, top to bottom:
+
+For the Vir sheets add "creature design emblems, not gory" and describe objects rather than attacks.
+
+| File | Cells (generated 2026-11-17) |
+|---|---|
+| `icons4.jpg` | a round lamprey mouth seen head-on, a ring of pale fangs; a curved blade of glistening soapy green metal with an oily rainbow sheen; a glob of bright green acid flying through the air; a sand-colored worm rising out of cracked sandy ground; a worm's tail slipping into a spiral whirlpool of sand; a dark round tunnel with a soft green glow deep inside; a skeletal hand raised in blessing under a violet halo; a streaking bolt of violet-black energy shaped like a pale grub; a curved bone horn with small pale grubs spiralling out of it |
+| `icons5.jpg` | an expanding ring of dark violet smoke and spores; a bolt of sickly green fire with a comet tail; a horned beast's clawed paw pressing down on cracked stone; three sweeping bright green crescent arcs; the barbed red tip of an imp's tail with one green droplet; a longbow of bone with an arrow breaking into splinters; a dark red demon hand with long black talons and embers; a skull with an open jaw sending out rings of violet sound; a pale cocoon splitting along a glowing green seam |
+| `icons6.jpg` | a ring of red-orange hellfire bursting from a dark pit; a long pale tendril curled like a whip, dripping green acid; three translucent yellow-green eggs arcing through the air; a ghostly blue gauntlet pointing forward above a blue compass rune; then five spares: brass hourglass with green sand, horned skull crest, brass war horn, brass badge with a coiled grub, iron lantern with a green flame |
+
+## 7. Interface surfaces (generated 2026-11-17)
+
+| File | Prompt |
+|---|---|
+| `panel.jpg` | tall portrait image (2:3): a flat, evenly lit surface texture that fills the whole frame, for the side panel of a game interface in a dark gothic-horror western style. Very dark worn black-brown leather, tooled with faint low-contrast filigree scrollwork, subtle scuffs and fine cracks, a few tiny tarnished brass studs. Very dark and low contrast so pale text stays readable on top of it. Seen flat, straight on, no perspective, no vignette, no objects, no text |
+| `bar.jpg` | wide landscape image (3:2): a flat, evenly lit surface filling the whole frame: five broad dark weathered black-brown wooden planks running horizontally the full width, old saloon bar wood, fine grain and faint scratches, small black iron nail heads. Very dark and low contrast. Seen flat, straight on, no perspective, no frame, no vignette, no objects, no text |
+| `frame.jpg` | square image: an ornate rectangular window frame for the menu of a dark fantasy game, gothic-horror western style, seen flat and straight on. The frame runs right along all four edges of the image and touches them, like a picture frame: a band of black wrought iron with tarnished brass trim, about one tenth of the image wide, the same thickness on all four sides. Each corner has an ornate brass filigree corner piece with a small rivet. Between the corners the four sides are plain straight bars with one thin brass inlay line and a few evenly spaced rivets, nothing sticking inward. Everything inside the frame is completely flat pure black and empty. Evenly lit, no perspective, no vignette, no text, no objects |
+
+## 8. Single ability icons (generated 2026-11-17)
+
+To redo one ability picture without redoing its whole sheet, make one square picture and save it as `icon_<ability>.jpg`
+(the short names are listed in `README.txt`).
+
+| File | Prompt |
+|---|---|
+| `icon_eggBarrage.jpg` | square image: a single game ability icon for a dark fantasy tabletop game. Painterly, dramatic lighting, muted dark palette, one simple bold symbol filling the whole square on a dark background, no frame, no border. The symbol: three leathery yellow-green egg sacs tumbling through the air in an arc, with faint motion trails behind them. The shells are opaque, cloudy and mottled like wet leather, solid, with nothing visible inside them. Creature design emblem, not gory. No text |
+
+| `icon_surge.jpg` | (2026-11-18, same opening as above) The symbol: a steel gauntlet gripping a longsword hilt, with three bright golden streaks of speed curving around it like a burst of sudden energy. No text. |
+| `icon_disarm.jpg` | (2026-11-18) The symbol: two slim steel lockpicks crossed over a rusty loop of barbed wire that has been neatly snipped open, with one small bright spark where it was cut. No text. |
+| `icon_revive.jpg` | (2026-11-18) The symbol: an old open book turned to its very last page, the page glowing with warm golden light, and a small bright wisp of light rising gently from it like a breath returning. No text. |
+
+| `icon_dynamite.jpg` | (2026-11-19, same opening as above) The symbol: a single old stick of dynamite wrapped in faded red paper and tied with twine, tumbling through the air, its short fuse lit with a bright orange sparking flame and a thin curl of smoke trailing behind. Old west gunslinger feel. No text. |
+| `icon_dashall.jpg` | (2026-11-19, asked for in the same chat: "another square icon in exactly the same style") The symbol: a worn leather adventurer's boot with a steel toe cap, mid-stride and kicking up a spray of desert sand, with three bold pale streaks of speed behind it. No text. |
+
+| `icon_eldritchblast.jpg` | (2026-11-19, same opening as above) The symbol: an armored steel gauntlet with the palm thrust forward, a crackling beam of violet and pale blue arcane force bursting from the palm toward the viewer's right, with small forks of energy around it. No text. |
+
+`conduit.jpg` (2026-11-19) is the token and hover picture for all three conduits of the Heart's device; the game adds a coloured ring and a sign to tell them apart.
+Prompt: the style line, then "Subject: a single strange machine, centred, plain dark background, square: a squat brass clockwork pylon about the height of a person, built from interlocking gears and riveted plates, with a glowing amber-gold core where a ring of small cogs turns, thick pale ribbed organic cables grown into its base like roots, faint golden light and motes rising from the top. Ancient, precise and out of place in a cave. Object design for a tabletop game. No text."
+
+Avoid the word "translucent" for eggs: the first Egg Barrage icon came back with a shape inside the largest egg.
+
+## 9. Screen backdrops
+
+| File | Prompt (generated 2026-11-18) |
+|---|---|
+| `retreat.jpg` | wide landscape image (3:2). Dark fantasy concept art, painterly, gothic-horror western style, backdrop for a game menu. View from just inside the mouth of a huge cave, looking outward: the dark ragged rock of the cave mouth frames the picture, with a faint sickly green glow on the rock in the foreground. Outside, four small silhouetted adventurers seen from behind walk away across a desert canyon at dusk, one carrying a lantern, heading toward a distant frontier town with a tall dark spire on the horizon. Oxblood and tarnished brass sky, deep shadows, muted earthy palette. Quiet, weary mood. No text, no logos, no border |
+
+## Tips
+
+- If a face is cut off in the game, crop the picture to a square around the face and save it again.
+- Keep one tool and the same style line for everything so the set looks like it belongs together.
+- To go back to the built-in drawing for something, delete its file.
+
+## The hive map (added 2026-11-19)
+
+All start with the style line. The hex and path pictures were painted as one sheet each and cut apart with `scripts\sliceart.ps1`.
+
+| Files | Prompt |
+|---|---|
+| `hex_entrance`, `hex_cache`, `hex_fight`, `hex_lore`, `hex_delve`, `hex_heart`, `hex_unknown`, `map_camp`, `map_gear` (.jpg) | A square sheet of icons for a tabletop game map: a 3 by 3 grid of nine square illustrations of exactly equal size, separated by thin black lines, each one a single centred subject on a very dark background, no text. Row 1: a broken hole in a sandstone cave wall with a hanging lantern beside it; an old iron-bound treasure chest half buried in sand with gold coins spilling out; a nest of pale giant grubs curled around clustered eggs (creature design for a tabletop game, not gory). Row 2: an open ancient book glowing violet with pages floating above it; a tall jagged crystal of glowing green ore growing out of sand; a huge brass clockwork heart machine with gears, glowing red and pink from inside. Row 3: a dark tunnel mouth filled with swirling fog; a small campfire with bedrolls in a cave; a large brass gear half sunk in sand. |
+| `path_gate`, `path_rubble`, `path_dark`, `path_climb`, `icon_guidingbolt` (.jpg) | Same sheet idea, three columns and two rows: a heavy slab door of wet green metal sealing a round tunnel; a tunnel completely blocked by a heap of fallen boulders and sand; a pitch black tunnel with one small bright star of golden light hanging far inside it; a sheer smooth amber cliff dropping into darkness with a knotted rope hanging down it; a bolt of radiant golden-white light streaking from an open floating spellbook; (sixth cell unused). Cut with `-Square`. |
+| `map_bg.jpg` (wide) | A bird's-eye view straight down onto a vast desert crater at night: rippled dunes, cracked dry earth, scattered dark tunnel openings, and faint pale green veins spreading across the ground toward a dim red glow at the very centre. Like an old weathered expedition map made of the land itself. Very dark, low contrast, heavy vignette fading to black. No text, no labels, no grid, no figures. |
+| `lore.jpg` (wide) | Four small travellers seen from behind with one raised lantern, standing at the mouth of a sandy tunnel that opens into a strange round chamber. In the chamber a huge brass gear lies half sunk in the sand, a cairn of smooth stones stands in a ring of untouched sand, and violet motes of light drift in the still air. Mysterious and quiet. No text. |
+| `heartwon.jpg` (wide) | The moment a great victory is won deep underground: in a vast cavern a huge brass clockwork heart machine stands dark and still, its red glow fading, and above it a circular portal of golden gears and light is closing to a thin ring. Four small adventurers stand before it seen from behind. Around the cavern, pale insect-like creatures stand frozen and listless, heads bowed. Dust hangs motionless in the air as if time has slowed. No text. |
+
+A lore card can have its own picture: save it as `lore_<card id>.jpg` (the id is in `lore.json`). `map_camp.jpg` and `map_gear.jpg` are spares, not used yet.
+
+## Muddle, the first mercenary (2026-11-19)
+
+Made in one ChatGPT conversation, so the three pictures share a face, a hat and a staff. Square, about 1254 x 1254.
+
+| File | Prompt |
+|---|---|
+| `muddle.jpg` | Dark fantasy concept art, painterly, dramatic rim lighting, deep shadows, muted earthy palette, highly detailed. Square picture, head and shoulders portrait, facing the viewer, plain dark background, the face in the upper third and centred. A forest gnome druid: kindly weathered face, bright blue hair and a big bushy bright blue beard with twigs and leaves caught in it, a battered floppy pointed red hat, a blue vest over a tattered linen shirt, disheveled, holding a gnarled wooden staff with a softly glowing green knot at its top. |
+| `muddle_monkey.jpg` | (same conversation) The same gnome druid has shapeshifted into a small spider monkey: a lanky brown spider monkey with long limbs and a long curling tail, a tuft of bright blue fur on its chin like a little beard, still wearing the same battered floppy pointed red hat and a tiny blue vest, gripping a slender wooden lance (his staff, shrunk) with a softly glowing green knot near the tip. Alert, clever, a little mischievous. |
+| `muddle_mounted.jpg` | (same conversation) The same small spider monkey now rides on the back of a large falcon in flight, wings spread wide, like a tiny knight on a mount. The monkey levels its slender wooden lance forward, the green knot glowing near the tip. The falcon is a fierce, handsome brown and cream bird with a yellow beak. Both fully in frame and centred, the monkey's face in the upper third of the picture. |
+| nine `icon_*.jpg` | (same conversation) A square sheet with a 3 by 3 grid of nine square game ability icons, thin dark borders, no text: a whip of thorny vine; thorns bursting from the ground; tangled vines and roots; a cupped hand with moss, berries and a golden glow; a gnome twisting into a monkey in a swirl of leaves; a slender lance with a green knot; a falcon's head screeching; a falcon diving with talons out; a red pointed hat above a blue beard. Cut with `scripts\sliceart.ps1 -Names icon_thornwhip,icon_spikegrowth,icon_plantgrowth,icon_remedy,icon_wildshape,icon_monkeylance,icon_callbill,icon_falcondive,icon_revert`. |
+
+**The spirit pack (2026-11-20, replaces Spike Growth; `icon_spikegrowth.jpg` was removed).** Same conversation: a square sheet with a 2 by 2 grid, all four showing translucent, glowing pale teal-green ghosts of forest animals. Top left: spirit wolves and a stag bursting out of green mist (`icon_conjurepack.jpg`). Top right: a trail of glowing spirit paw prints racing forward (`icon_sendpack.jpg`). Bottom left: the whole pack gathered tight (two wolves, a stag, a fox, an owl), centred, on pure black (`pack.jpg`, the board marker). Bottom right: a howling spirit wolf's head (spare, not used). Cut with `scripts\sliceart.ps1 -Cols 2 -Rows 2 -Names icon_conjurepack,icon_sendpack,pack,- -Size 512`.
+
+## Borc, the second mercenary (2026-11-27)
+
+Made in one ChatGPT conversation ("Generate Firbolg Portrait"), so the face and the hair carry over. Square, 1254 x 1254. The description given was
+"robes and a big afro of green hair"; the mossy beard was the painter's idea.
+
+| File | Prompt |
+|---|---|
+| `borc.jpg` | Dark fantasy concept art, painterly, dramatic rim lighting, deep shadows, muted earthy palette, highly detailed. Square picture, head and shoulders portrait, facing the viewer, plain dark background, the face centred in the upper half of the picture with the whole hairdo in frame. A firbolg druid for a tabletop game: a gentle giant with soft grey-blue skin, a broad flat nose, long pointed ears and kind sleepy eyes, an enormous round afro of bright leaf-green hair with a few small leaves and tiny white flowers caught in it, wearing layered earth-brown and moss-green robes with a rope belt, holding a living wooden staff with a single green leaf sprouting at its top. Calm and warm. No text. |
+| `borc_tree.jpg` | (same conversation) Another square picture in exactly the same style, same plain dark background, same framing with the subject centred. The same firbolg druid has shapeshifted into a Tree of Life: a stout, friendly old tree with a kind sleepy face formed in the bark of its trunk (the same broad nose and gentle smile), thick roots spreading at its base, and a big round crown of bright leaf-green foliage shaped exactly like his afro, with the same small leaves and tiny white flowers and a few motes of warm golden light drifting among the leaves. Two short branch-arms held open in welcome. No text. |
+| nine `icon_*.jpg` | (same conversation) A square sheet with a 3 by 3 grid of nine square game ability icons, thin dark borders, no text: a column of silvery-white moonlight striking down; a small glowing green sprout with rising motes; big grey-blue hands cupped round a blooming flower; thick roots coiled into a knot; a round leafy tree with a sleepy face; rings of green-gold light spreading from a small tree; a big bare grey-blue foot stepping out of roots; a broad beam of golden sunlight sweeping left to right; three green arrows circling a small bottle of green liquid. Cut with `scripts\sliceart.ps1 -Names icon_silverbeam,icon_rejuvenation,icon_regrowth,icon_entanglingroots,icon_treeform,icon_tranquility,icon_borcrevert,icon_sunbeam,icon_recycle`. |
+
+## The lich, the Clockwork Warden and the earth spirit (2026-11-28)
+
+All made in one ChatGPT conversation ("Paint Undead Sorcerer King"), where the full-size originals still are. Square, 1254 x 1254
+unless noted. Every prompt asks for a creature or object "design for a tabletop game, not gory".
+
+| File | Prompt |
+|---|---|
+| `lich.jpg` | Please paint a picture. Dark fantasy concept art, painterly, dramatic rim lighting, deep shadows, muted earthy palette with sickly green accents, highly detailed, grim and unsettling. Square picture, a single figure centred on a plain dark background, head and upper body filling the frame, facing the viewer. Creature design for a tabletop game, not gory: an ancient undead sorcerer-king, a gaunt robed skeleton in tattered black and violet vestments with tarnished gold trim and a tall cracked crown, cold violet light burning in the eye sockets, one bony hand raised with violet witch-fire curling round the fingers. Small pale grubs nest in the folds of the robe and peer from a crack in the skull, glowing faintly sickly green. No text. |
+| `phylactery.jpg` | Another square picture in exactly the same style, same plain dark background. A single object, centred and filling most of the frame: that sorcerer-king's phylactery, a squat reliquary jar of dark glass and yellowed bone bound in tarnished gold bands, with a swirling violet soul-light glowing inside and a small skull worked into the lid, standing on bare stone. A few small pale grubs cling to its base, glowing faintly sickly green. Object design for a tabletop game. No text. |
+| `warden.jpg` | Now a different creature, another square picture in exactly the same painterly style, same plain dark background, a single figure centred and filling the frame, facing the viewer. Creature design for a tabletop game, not gory: a towering clockwork guardian built for a realm of perfect order, a hulking squared body of riveted brass plates and exposed gears, one large round amber lens for an eye, two heavy piston arms, one ending in an iron clamp and one in a short cannon barrel, small gears turning across its chest, warm amber light in its core. The hive has overrun it: pale ribbed organic cables and clusters of small grubs grow through the seams of its casing, glowing faintly sickly green. Ancient, precise, and wrong. No text. (It came back as a collage of all three pictures so far; ChatGPT then cut the guardian out itself at 620 x 620. That cut was shrunk to 88% and moved to the bottom of a 620 x 620 canvas of its own background colour, so the head and eye sit inside the round token.) |
+| `drone.jpg` | Another square picture in exactly the same style, same plain dark background, a single small creature centred and filling the frame. One of that guardian's little helpers: a scuttling clockwork drone the size of a dog, a round riveted brass body on four thin jointed legs, one arm ending in a circular saw blade, one small amber lens for an eye, and a fat pale grub sitting in a glass dome on its back like a pilot, glowing faintly sickly green. Creature design for a tabletop game, not gory. No text. |
+| `elemental.jpg` | Now something different: one single square picture (not a collage) in the same painterly style, on a pure black background, a single figure centred and filling the frame, facing the viewer. A forest druid's summoned earth spirit: a hunched, broad guardian made of mossy boulders, packed soil and thick tree roots, two ember-orange eyes glowing in a rough stone face, one huge stone fist raised and clenched, small ferns and mushrooms growing on its shoulders, warm amber light in the cracks between the stones. Mighty, and on the heroes' side. No text. (The file in the game is a cut of the face and shoulders, 720 pixels from the left 250, top 0, scaled to 800: the whole figure was a brown blur at board size.) |
+| `icon_conjureelemental.jpg` | One more single square picture (not a collage): a square game ability icon in a painterly dark fantasy style with a thin dark border, no text. The symbol: a huge fist of mossy boulders and tree roots bursting up out of cracked ground, warm amber light glowing in the cracks between the stones, dark earthy background. |
+| nine `icon_*.jpg` (the lich, and the Warden's two glitches) | Now one square sheet: a 3 by 3 grid of nine square game ability icons in the same painterly dark fantasy style, thin dark borders between the cells, no text. Left to right, top to bottom: (1) a bolt of cold violet grave-light streaking forward with a small skull at its head; (2) a rotten green and violet blossom of spores bursting open; (3) a skeletal hand drawing a stream of pale golden light out of a small glowing heart; (4) bony hands reaching up out of the ground; (5) a crowned skull with rings of violet sound spreading from its open jaws; (6) two skeleton archers rising from a grave mound; (7) a dark glass reliquary jar with a spiral of violet soul-light being pulled into it; (8) a cracked brass pipe spraying a jet of pale green slime; (9) a riveted brass plate splitting open with small pale grubs spilling out. Cut with `scripts\sliceart.ps1 -Names icon_gravebolt,icon_rotbloom,icon_lifedrain,icon_graspingdead,icon_hollowscream,icon_raisehollow,icon_phylacterycall,icon_glitchspray,icon_glitchburst`. |
+| eight `icon_*.jpg` (the Warden and its drone) | One more square sheet in exactly the same style: a 3 by 3 grid of nine square game ability icons, thin dark borders between the cells, no text, brass and amber colours. Left to right, top to bottom: (1) a brass cannon barrel firing a thick beam of amber light; (2) a huge riveted iron fist slamming down with a ring of dust; (3) a pair of iron clamp jaws snapping shut; (4) small brass gears and plates assembling into a little four-legged drone; (5) a heavy armoured brass foot stamping forward with streaks of speed behind it; (6) a welding torch throwing bright sparks onto a brass plate; (7) a punch card with rows of holes being fed into a brass slot; (8) a spinning circular saw blade on a brass arm throwing sparks; (9) a single round amber lens eye set in riveted brass. Cut with `-Names icon_progbeam,icon_progslam,icon_progclamp,icon_progassemble,icon_progmarch,icon_progrepair,icon_progclear,icon_dronesaw,-` (the ninth cell, the lens, is a spare and was not kept). |

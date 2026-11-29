@@ -1,0 +1,1690 @@
+import type { Pos, AbilityDef, GemType } from "../shared/types";
+import type { View, ViewUnit } from "../shared/view";
+import {
+  ABILITIES, TEMPLATES, DAMAGE_COLORS, SPAWNABLE, BOSSES, TRAP_COSTS, TRAP_TIPS, TRAP_RULES, TERRAIN_COSTS, TREASURE_COSTS, GEM_INFO, MAIN_HEROES, MERCENARIES, ROSTER, PARTY_MAX, ZONES, kitOf, TREASURE, treasureDice, crText,
+} from "../shared/data";
+import { GEM_TYPES } from "../shared/types";
+import { DIRS, DIR_NAMES, GLITCH_ACT, PROGRAM_SLOTS, dirToward, laneTiles, programOrigin, programShape, type Grid } from "../shared/program";
+import { R, draw, drawToken, lookOf, playEvents, computeLayout, displayPos, HERO_COLOR, loadArt, artUrl, frameUrl, sheetGrid, biomeOf, BIOME_INFO, CONDUIT_LOOK, PROGRAM_COL } from "./render";
+import type { Layout, Ui } from "./render";
+import { sfx, setMuted, muted, loadSounds, sfxLog, soundNames, soundInfo, outputPeak, ignoredFiles } from "./sfx";
+import { loadMusic, setMusic, setMusicOn, musicOn, musicState } from "./music";
+import { initMap, renderMap, playMapEvents, setLoreLibrary, mapClick, mapState } from "./mapui";
+
+// ============================================================== connection
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const params = new URLSearchParams(location.search);
+const dmToken = params.get("dm");
+// The DM gets a separate id from players so a DM tab and a player tab in one browser never collide.
+const cidKey = dmToken ? "virband-cid-dm" : "virband-cid";
+let cid = params.get("cid") ?? "";
+if (!cid) try { cid = localStorage.getItem(cidKey) ?? ""; } catch {}
+if (!cid) {
+  cid = Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 10);
+  try { localStorage.setItem(cidKey, cid); } catch {}
+}
+let myName = "";
+try { myName = localStorage.getItem("virband-name") ?? ""; } catch {}
+if (!myName) myName = dmToken ? "DM" : "Player";
+
+let ws: WebSocket | null = null;
+let connected = false;
+let me: { role: string; heroId?: string } = { role: dmToken ? "dm" : "player" };
+let mine: string[] = []; // a player's heroes: usually one, but one player may run several (or all four)
+let view: View | null = null;
+let lastViewRaw = "";
+
+function connect() {
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  const url = `${proto}://${location.host}/ws?cid=${cid}&name=${encodeURIComponent(myName)}${dmToken ? "&dm=" + encodeURIComponent(dmToken) : ""}`;
+  ws = new WebSocket(url);
+  ws.onopen = () => {
+    connected = true;
+    if (offlineSince && Date.now() - offlineSince > 1200) toast("Back online.");
+    // tell the server how the last connection ended, as this browser saw it (for saves/connections.log)
+    if (lastClose) { try { ws!.send(JSON.stringify({ type: "netnote", ...lastClose, downMs: offlineSince ? Date.now() - offlineSince : 0 })); } catch {} lastClose = null; }
+    offlineSince = 0; retries = 0;
+    showOffline(false); renderTop();
+  };
+  // A dropped connection (a tunnel hiccup drops every remote player at once) is retried at once, then every second and
+  // a half. The big "not connected" window only comes up if it has not come back after a few seconds.
+  ws.onclose = (ev) => {
+    connected = false;
+    if (!offlineSince) { offlineSince = Date.now(); lastClose = { code: ev.code, clean: ev.wasClean, reason: String(ev.reason ?? "").slice(0, 80), hidden: document.hidden }; }
+    renderTop();
+    setTimeout(connect, retries++ === 0 ? 300 : 1500);
+  };
+  ws.onmessage = (ev) => {
+    const msg = JSON.parse(ev.data);
+    if (msg.type === "hello") { me = { role: msg.role, heroId: msg.heroId }; }
+    else if (msg.type === "view") {
+      // Periodic resyncs usually carry nothing new; skip re-rendering when identical.
+      const raw = JSON.stringify(msg.view);
+      if (!(msg.events ?? []).length && raw === lastViewRaw) return;
+      lastViewRaw = raw;
+      onView(msg.view, msg.events ?? []);
+    }
+    else if (msg.type === "lore") setLoreLibrary(msg.cards ?? []);
+    else if (msg.type === "error") toast(msg.error);
+  };
+}
+let offlineSince = 0, retries = 0;
+let lastClose: { code: number; clean: boolean; reason: string; hidden: boolean } | null = null;
+const OFFLINE_GRACE = 4000;
+function send(m: any) {
+  if (ws && ws.readyState === 1) { ws.send(JSON.stringify(m)); return; }
+  if (m?.type !== "sync") toast("Reconnecting to the game server… that click was not sent. Try again in a moment.");
+}
+function showOffline(on: boolean) {
+  const el = document.getElementById("offline");
+  if (el) el.style.display = on ? "flex" : "none";
+}
+setInterval(() => showOffline(!connected && offlineSince > 0 && Date.now() - offlineSince > OFFLINE_GRACE), 500);
+
+function toast(text: string) {
+  const el = $("toast");
+  el.textContent = text;
+  el.style.display = "block";
+  clearTimeout((toast as any)._t);
+  (toast as any)._t = setTimeout(() => (el.style.display = "none"), 2600);
+}
+
+// A small in-page question window (instead of the browser's own pop-up, which looks foreign and blocks the page).
+type AskBtn = { label: string; cls?: string; hint?: string; fn?: () => void };
+function ask(title: string, text: string, buttons: AskBtn[]) {
+  const el = $("ask");
+  el.innerHTML = `<div class="askbox"><h1>${title}</h1><div class="sub">${text}</div><div class="askopts">` +
+    buttons.map((b, i) => `<div class="askopt"><button class="btn ${b.cls ?? ""}" data-ask="${i}">${b.label}</button><div class="sub">${b.hint ?? ""}</div></div>`).join("") + `</div></div>`;
+  el.className = "show";
+  el.querySelectorAll<HTMLElement>("[data-ask]").forEach((b) => (b.onclick = () => { closeAsk(); buttons[+b.dataset.ask!].fn?.(); }));
+  el.onclick = (e) => { if (e.target === el) closeAsk(); };
+}
+const escHtml = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
+/** DM: free a seat a player holds. Someone whose page is closed is freed at once; someone connected gets a question first. */
+function freeSeat(id: string, by: string, gone: boolean) {
+  const name = TEMPLATES[id]?.name ?? id;
+  const go = () => { send({ type: "kick", hero: id }); toast(`${name}'s seat is open again.`); };
+  if (gone) return go();
+  ask(`Free ${name}'s seat?`, `${escHtml(by)} is connected and will be sent back to choose a hero.`, [{ label: "Free the seat", fn: go }, { label: "Cancel" }]);
+}
+/**
+ * A player clicks a hero in the lobby or on the map. Their own hero is let go; an open one is taken, and if they
+ * already play somebody they are asked whether to play both or to switch (one player may run several heroes).
+ */
+function pickSeat(id: string, takenBy?: string) {
+  const name = TEMPLATES[id]?.name ?? id;
+  // An expedition that has begun keeps its seats: a stray click must not send the party into a fight a hero short.
+  const underWay = view?.phase === "map" && !!view.map?.started && !view.map.won;
+  if (mine.includes(id)) {
+    if (underWay) return toast(`The expedition is under way, so ${name} stays yours. If you have to leave, the DM can free the seat.`);
+    return send({ type: "pickHero", hero: id, drop: true });
+  }
+  if (takenBy && takenBy !== "DM") return toast(`${name} is taken by ${takenBy}.`);
+  if (underWay && mine.length) {
+    return ask(`Play ${name} too?`, `You are playing ${mine.map((h) => TEMPLATES[h].name).join(", ")}. One player can run several heroes and takes a turn with each. (Seats are kept once the expedition is under way, so this adds ${name} to yours.)`, [
+      { label: `Play ${name} as well`, fn: () => send({ type: "pickHero", hero: id, also: true }) },
+      { label: "Cancel" },
+    ]);
+  }
+  // Four are picked already and this hero is not one of them: somebody has to step out for them.
+  const full = !view?.lobby?.party && !takenBy && Object.keys(view?.lobby?.taken ?? {}).length >= PARTY_MAX;
+  if (full) {
+    if (!mine.length) return toast(`The party is full (${PARTY_MAX} heroes). Someone has to let a hero go before ${name} can come.`);
+    return ask("The party is full", `A party is ${PARTY_MAX} at most. For ${name} to come along, one of your heroes has to stay behind.`, [
+      ...mine.map((h) => ({ label: `${name} in place of ${TEMPLATES[h].name}`, fn: () => { send({ type: "pickHero", hero: h, drop: true }); send({ type: "pickHero", hero: id, also: true }); } })),
+      { label: "Cancel" },
+    ]);
+  }
+  if (!mine.length) return send({ type: "pickHero", hero: id });
+  const now = mine.map((h) => TEMPLATES[h].name).join(", ");
+  ask(`Play ${name} too?`, `You are playing ${now}. One player can run several heroes and takes a turn with each.`, [
+    { label: `Play ${name} as well`, fn: () => send({ type: "pickHero", hero: id, also: true }) },
+    { label: `Switch to ${name}`, hint: mine.length > 1 ? "Lets go of all the others." : "", fn: () => send({ type: "pickHero", hero: id }) },
+    { label: "Cancel" },
+  ]);
+}
+/** DM: empty every seat. Asks first only when a connected player would lose theirs. */
+function resetSeats(taken: Record<string, string>, away: string[]) {
+  const go = () => { send({ type: "clearSeats" }); toast("Every seat is open."); };
+  const live = Object.keys(taken).filter((h) => taken[h] !== "DM" && !away.includes(h)).map((h) => taken[h]);
+  if (!live.length) return go();
+  ask("Reset all seats?", `${live.map(escHtml).join(", ")} will be sent back to choose a hero. Nothing else changes.`, [{ label: "Reset seats", fn: go }, { label: "Cancel" }]);
+}
+function askOpen() { return $("ask").className === "show"; }
+function closeAsk() { const el = $("ask"); el.className = ""; el.innerHTML = ""; }
+function askAbandon() {
+  const v = view;
+  if (!v?.delve) return;
+  ask("Abandon the delve?", `Room ${v.delve.index + 1} of ${v.delve.rooms}. Choose how it ends.`, [
+    { label: "Retreat with the loot", cls: "go", hint: "The delve ends now on the summary screen. Loot and stats so far are kept. It is not a win, and nothing is lost.", fn: () => send({ type: "abandon", keep: true }) },
+    { label: "Erase this delve", cls: "danger", hint: `Back to the ${v.mapHex ? "map" : "lobby"} as if it never started. Loot, spent gems and tonics, and stats from this delve are rolled back.`, fn: () => send({ type: "abandon", keep: false }) },
+    { label: "Cancel", hint: "Keep playing." },
+  ]);
+}
+
+// ============================================================== state
+let sel: string | null = null;
+/** The DM let go of whatever was selected (Esc, a right-click, the deselect button): nothing is picked up again until the DM clicks something. */
+let handsOff = false;
+/** Select a unit, or nothing. A player always has a hero of their own selected, so only the DM can end up with nothing. */
+function select(id: string | null) {
+  sel = id; echoSel = false; armed = null;
+  handsOff = id === null;
+  if (id === null && me.role === "player" && mine.length) sel = mine[0];
+}
+/** The ability whose button the mouse is over: its range or area is previewed on the board. */
+let hoverAbility: string | null = null;
+let armed: { ability: string } | null = null;
+let echoSel = false; // true while the selected hero's echo is the thing being commanded
+let placing: { kind: "spawn" | "trap" | "terrain" | "treasure" | "teleport"; key: string; label: string } | null = null;
+let ambushToggle = false;
+let hoverTile: Pos | null = null;
+let mouse = { x: 0, y: 0 };
+let layout: Layout | null = null;
+let lastOverlayKey = "";
+let tabOpen: Record<string, boolean> = { spawn: true, hazards: true, treasure: false };
+
+/** Which music fits what this player can see right now: [names to try in order, play once?]. */
+function musicFor(v: View | null): [string[], boolean] {
+  if (!v || v.phase === "lobby") return [["lobby"], false];
+  if (v.phase === "map") return [v.map?.won ? ["mapwon", "lobby"] : ["map", "explore", "lobby"], false];
+  if (v.phase === "delveEnd") {
+    const r = v.delve?.result;
+    if (r === "victory" && v.mapHex === "heart") return [["heartwon", "victory"], true];
+    return [r === "victory" ? ["victory"] : r === "retreat" ? ["retreat"] : ["defeat"], true];
+  }
+  if (v.phase === "players" || v.phase === "dm") {
+    // only a boss this player can actually see changes the music, so it gives nothing away
+    const boss = v.units.some((u) => u.side === "enemy" && u.hp > 0 && u.tags.includes("boss"));
+    return [boss ? ["boss", "combat"] : ["combat"], false];
+  }
+  return [["explore", "lobby"], false]; // setting up a room, or a room just cleared
+}
+
+function onView(v: View, events: any[]) {
+  const prev = view;
+  view = v;
+  setMusic(...musicFor(v));
+  me.role = v.role;
+  me.heroId = v.heroId;
+  mine = v.mine?.length ? v.mine : v.heroId && v.role === "player" ? [v.heroId] : [];
+  // Animation must never be able to stop the panels from updating.
+  try {
+    const board = events.filter((e) => e.t !== "map");
+    if (board.length) playEvents(board, v.units);
+    if (board.length !== events.length) playMapEvents(events);
+  } catch (e) { console.error("playEvents failed", e); }
+  R.prevUnits = new Map(v.units.map((u) => [u.id, u]));
+  if (prev && prev.phase !== v.phase) {
+    armed = null; placing = null;
+    if (["lobby", "map", "delveEnd", "cleared"].includes(v.phase)) closeAsk(); // the question no longer applies
+  }
+  // default selection
+  if (me.role === "player" && mine.length) {
+    if (!sel || !v.units.find((u) => u.id === sel)) sel = mine[0];
+    // A player running several heroes: when one finishes, the next that still has a turn is selected.
+    if (v.phase === "players") {
+      const cur = v.units.find((u) => u.id === sel);
+      if (!cur || (mine.includes(cur.id) && (cur.done || cur.down)) || (prev && prev.phase !== "players")) {
+        const next = v.units.find((u) => mine.includes(u.id) && !u.done && !u.down);
+        if (next) sel = next.id;
+      }
+    }
+  }
+  // A DM running heroes personally: keep a hero that still has a turn selected.
+  if (prev && prev.phase !== v.phase) handsOff = false;
+  if (me.role === "dm" && v.phase === "players" && !handsOff) {
+    const cur = sel ? v.units.find((u) => u.id === sel) : null;
+    if (!cur || (cur.side === "hero" && (cur.done || cur.down)) || (prev && prev.phase !== "players")) {
+      const mine = v.units.find((u) => u.side === "hero" && u.templ !== "echo" && !u.done && !u.down && v.lobby?.taken[u.id] === "DM");
+      if (mine) sel = mine.id;
+    }
+  }
+  if (sel && !v.units.find((u) => u.id === sel)) sel = null;
+  if (echoSel && !(sel && v.units.some((u) => u.templ === "echo" && u.owner === sel))) echoSel = false;
+  // entering a new room: show its entrance card (not when simply reloading the page mid-fight)
+  const roomKey = v.room ? `${v.delve?.index ?? 0}|${v.room.name}` : "";
+  if (roomKey !== lastRoomKey) {
+    if (v.room && (lastRoomKey !== null || v.phase === "setup")) showSplash(v);
+    lastRoomKey = roomKey;
+  }
+  try { renderAll(); } catch (e) { console.error("renderAll failed", e); toast("UI error: " + (e as Error).message); }
+}
+
+let lastRoomKey: string | null = null;
+let splashTimer: number | undefined;
+function showSplash(v: View) {
+  const el = $("splash");
+  const biome = biomeOf(v.room!.name);
+  const pic = artUrl("splash_" + biome);
+  el.style.backgroundImage = pic ? `url('${pic}')` : "radial-gradient(ellipse at center, #2a1210, #050303)";
+  const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]!));
+  el.innerHTML = `<div class="txt"><div class="where">Room ${(v.delve?.index ?? 0) + 1} of ${v.delve?.rooms ?? "?"} &middot; ${BIOME_INFO[biome].label}</div><div class="name">${esc(v.room!.name)}</div><div class="skip">click to continue</div></div>`;
+  el.classList.remove("show");
+  void el.offsetWidth; // restart the fade animation
+  el.classList.add("show");
+  clearTimeout(splashTimer);
+  splashTimer = window.setTimeout(() => el.classList.remove("show"), 3600);
+  el.onclick = () => { clearTimeout(splashTimer); el.classList.remove("show"); };
+}
+
+// Safety net: ask the server for a fresh view whenever the tab wakes up and every few seconds.
+document.addEventListener("visibilitychange", () => { if (!document.hidden) send({ type: "sync" }); });
+window.addEventListener("focus", () => send({ type: "sync" }));
+setInterval(() => send({ type: "sync" }), 6000);
+
+// ============================================================== helpers
+const unitsById = () => new Map((view?.units ?? []).map((u) => [u.id, u]));
+const selUnit = () => (sel ? view?.units.find((u) => u.id === sel) ?? null : null);
+
+function controllable(u: ViewUnit | null | undefined): boolean {
+  if (!u || !view) return false;
+  if (u.down) return false;
+  if (me.role === "dm") {
+    if (u.side === "enemy") return view.phase === "dm" && !u.isObject;
+    return u.templ !== "echo" && view.phase === "players" && !u.done; // the DM may run any hero
+  }
+  if (me.role === "player") return mine.includes(u.id) && view.phase === "players" && !u.done;
+  return false;
+}
+
+function tileCode(x: number, y: number): string {
+  if (!view?.room) return "w";
+  const r = view.room;
+  if (x < 0 || y < 0 || x >= r.w || y >= r.h) return "w";
+  return r.tiles[y * r.w + x];
+}
+const blocksSight = (c: string) => c === "w" || c === "c";
+function losC(a: Pos, b: Pos): boolean {
+  let x0 = a.x, y0 = a.y;
+  const dx = Math.abs(b.x - x0), dy = Math.abs(b.y - y0);
+  const sx = x0 < b.x ? 1 : -1, sy = y0 < b.y ? 1 : -1;
+  let err = dx - dy;
+  while (!(x0 === b.x && y0 === b.y)) {
+    const e2 = 2 * err;
+    if (e2 > -dy) { err -= dy; x0 += sx; }
+    if (e2 < dx) { err += dx; y0 += sy; }
+    if (x0 === b.x && y0 === b.y) break;
+    if (blocksSight(tileCode(x0, y0))) return false;
+  }
+  return true;
+}
+const dist = (a: Pos, b: Pos) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+
+function stepCostC(u: ViewUnit, x: number, y: number): number {
+  const c = tileCode(x, y);
+  if (c === "?" ) return Infinity;
+  const flyer = u.tags.includes("flying");
+  const climber = u.tags.includes("climber");
+  if (u.burrowed) return c === "w" || c === "c" ? Infinity : 1;
+  let base = 1;
+  switch (c) {
+    case "w": return Infinity;
+    case "c": if (!climber) return Infinity; break;
+    case "p": if (!flyer) return Infinity; break;
+    case "r": base = flyer ? 1 : 2; break;
+    case "q": base = flyer || climber ? 1 : 2; break;
+  }
+  if (flyer) return base;
+  // a hero's plant spells on the ground (the same rule as the server's stepCost)
+  for (const f of view!.room!.fx) {
+    const z = ZONES[f.kind];
+    if (z && f.pos.x === x && f.pos.y === y && !(z.foesOnly && u.side === "hero")) base = Math.max(base, z.cost);
+  }
+  return base;
+}
+
+function reachC(u: ViewUnit): Map<number, { cost: number; prev: number }> {
+  const r = view!.room!;
+  const best = new Map<number, { cost: number; prev: number }>();
+  const start = u.pos.y * r.w + u.pos.x;
+  best.set(start, { cost: 0, prev: -1 });
+  const open: [number, number][] = [[0, start]];
+  const blockers = view!.units.filter((o) => o.id !== u.id && !o.down && !o.burrowed && o.templ !== "echo");
+  const blocked = (x: number, y: number) => blockers.some((o) => o.pos.x === x && o.pos.y === y && (o.isObject || o.side !== u.side));
+  while (open.length) {
+    open.sort((a, b) => a[0] - b[0]);
+    const [c, cur] = open.shift()!;
+    if (best.get(cur)!.cost < c) continue;
+    const cx = cur % r.w, cy = (cur / r.w) | 0;
+    if (cur !== start && !u.burrowed && tileCode(cx, cy) === "q" && !u.tags.includes("flying") && !u.tags.includes("climber")) continue;
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue;
+        const nx = cx + dx, ny = cy + dy;
+        const sc = stepCostC(u, nx, ny);
+        if (!isFinite(sc) || blocked(nx, ny)) continue;
+        const nc = c + sc;
+        if (nc > u.moveLeft) continue;
+        const ni = ny * r.w + nx;
+        const ex = best.get(ni);
+        if (ex && ex.cost <= nc) continue;
+        best.set(ni, { cost: nc, prev: cur });
+        open.push([nc, ni]);
+      }
+  }
+  return best;
+}
+
+function occupied(p: Pos, except?: string) {
+  return view!.units.some((o) => o.id !== except && !o.down && !o.burrowed && o.pos.x === p.x && o.pos.y === p.y);
+}
+
+function abilityOrigin(u: ViewUnit, def: AbilityDef): Pos | null {
+  if (def.id === "echoStrike") {
+    const e = view!.units.find((x) => x.templ === "echo" && x.owner === u.id);
+    return e ? e.pos : null;
+  }
+  return u.pos;
+}
+
+function usesLeft(u: ViewUnit, def: AbilityDef): number | null {
+  if (!def.uses) return null;
+  return u.uses?.[def.param?.group ?? def.id] ?? 0;
+}
+
+function abilityUsable(u: ViewUnit, def: AbilityDef): string | null {
+  if (!controllable(u)) return "Not your turn";
+  if (def.uses && (usesLeft(u, def) ?? 0) <= 0) return "No uses left";
+  if (def.param?.glitch && u.hp > u.maxHp * GLITCH_ACT) return "Unlocks below a third of its health";
+  if (def.kind === "program") {
+    const prog = u.program ?? [];
+    if (prog.length >= PROGRAM_SLOTS) return "Program is full (Rewrite to change it)";
+    if (def.param?.op !== "beam" && prog.some((i) => i.id === def.id)) return "Already queued";
+    if (u.actions <= 0) return "Both instructions are written";
+  }
+  if (def.kind === "progClear" && !u.program?.length) return "Nothing queued yet";
+  if (def.kind === "recycle" && view!.inventory.reagents <= 0) return "No reagents in the pack";
+  if (def.cost === "action" && u.actions <= 0) return def.id === "dashAll" ? "No attacks left to trade" : def.param?.allActions ? "No attacks left" : "No action left";
+  if ((def.id === "dashAll" || def.kind === "dive") && u.status.restrained) return "Restrained";
+  if (def.kind === "mount" && u.mounted) return "Already riding";
+  if (def.kind === "dive" && !u.mounted) return "Call Bill first";
+  if (def.kind === "packMove" && !view!.room?.fx.some((f) => f.kind === "pack" && f.by === u.id)) return "Conjure the pack first";
+  const echoMove = def.id === "echoPlace" && view!.units.some((x) => x.templ === "echo" && x.owner === u.id);
+  if (def.cost === "bonus" && u.bonus <= 0 && !echoMove) return "No bonus action left";
+  if (def.cost === "free" && u.free <= 0) return "No free action left";
+  if (def.id === "echoStrike" && !abilityOrigin(u, def)) return "Place an echo first";
+  if (def.id === "swap" && !view!.units.some((x) => x.templ === "echo" && x.owner === u.id)) return "Place an echo first";
+  if (def.id === "hide" && view!.units.some((x) => x.side !== u.side && !x.down && !x.burrowed && dist(x.pos, u.pos) <= 1)) return "Enemy next to you";
+  if (def.id === "feed") {
+    const gems = view!.inventory.gems;
+    if (!GEM_TYPES.some((g) => gems[g] > 0)) return "No gems";
+  }
+  return null;
+}
+
+/** The room as the Warden's shapes need it (the same code the server locks them with). */
+const clientGrid: Grid = {
+  solid: (x, y) => { const c = tileCode(x, y); return c === "w" || c === "?"; },
+  tall: (x, y) => tileCode(x, y) === "c",
+  pit: (x, y) => tileCode(x, y) === "p",
+};
+/** Where the Warden will stand when a new instruction is measured: the end of a queued March, else where it is. */
+const programFrom = (u: ViewUnit) => programOrigin(u.pos, u.program);
+/** The tiles a click can aim an instruction at: the four lines for Beam and March, open floor in reach for Assemble. */
+function programTargets(u: ViewUnit, def: AbilityDef): { range: Set<number>; targets: Set<number> } {
+  const r = view!.room!, set = new Set<number>(), from = programFrom(u), op = def.param.op;
+  const add = (p: Pos) => { if (p.x >= 0 && p.y >= 0 && p.x < r.w && p.y < r.h) set.add(p.y * r.w + p.x); };
+  if (op === "beam" || op === "march") {
+    for (const d of DIRS) {
+      const sh = programShape(op, def.param, from, { x: from.x + d.x, y: from.y + d.y }, clientGrid);
+      if (typeof sh !== "string") sh.tiles.forEach(add);
+    }
+  } else if (op === "assemble") {
+    const R0 = def.param.range ?? 3;
+    for (let y = from.y - R0; y <= from.y + R0; y++) for (let x = from.x - R0; x <= from.x + R0; x++) if (typeof programShape(op, def.param, from, { x, y }, clientGrid) !== "string") add({ x, y });
+  }
+  return { range: set, targets: set };
+}
+/** An instruction's tiles as the board's area marker, in the colour of the slot it would take. */
+function programAoe(u: ViewUnit, def: AbilityDef, target?: Pos): Ui["aoe"] {
+  const sh = programShape(def.param.op, def.param, programFrom(u), target, clientGrid);
+  if (typeof sh === "string" || !sh.tiles.length) return null;
+  return { center: u.pos, radius: 0, tiles: sh.tiles, color: PROGRAM_COL[(u.program?.length ?? 0) % PROGRAM_COL.length], side: "enemy", mark: "foes" };
+}
+/** What every Warden has announced, for the board: one entry per instruction whose tiles this viewer may know. */
+function programsUi(): NonNullable<Ui["programs"]> {
+  const out: NonNullable<Ui["programs"]> = [];
+  for (const p of view?.programs ?? []) p.slots.forEach((sl, i) => {
+    if (sl.tiles?.length) out.push({ tiles: sl.tiles, slot: i, label: (sl.name ?? "?").toUpperCase() + (sl.hidden ? " · hidden from players" : "") });
+  });
+  return out;
+}
+/** An instruction as a few words: "BEAM west", or "???" when the hive has scrambled it. */
+const slotText = (sl: { name?: string; dir?: number; hidden?: boolean }, forDm: boolean) =>
+  sl.hidden && !forDm ? "???" : (sl.name ?? "?").toUpperCase() + (sl.dir !== undefined ? " " + DIR_NAMES[sl.dir] : "") + (sl.hidden ? " (players see ???)" : "");
+
+/** Borc's Sunbeam: the tiles one of its four beams would cover (the same lanes the server burns). */
+function sunbeamTiles(u: ViewUnit, def: AbilityDef, dir: number): Pos[] { return laneTiles(u.pos, dir, clientGrid, def.param?.half ?? 1); }
+/** Everything any of the four beams could reach: click inside one to pick that direction. */
+function sunbeamTargets(u: ViewUnit, def: AbilityDef): { range: Set<number>; targets: Set<number> } {
+  const r = view!.room!, set = new Set<number>();
+  for (let d = 0; d < 4; d++) for (const p of sunbeamTiles(u, def, d)) set.add(p.y * r.w + p.x);
+  return { range: set, targets: set };
+}
+function sunbeamAoe(u: ViewUnit, def: AbilityDef, toward: Pos): Ui["aoe"] {
+  const tiles = sunbeamTiles(u, def, dirToward(u.pos, toward));
+  return tiles.length ? { center: u.pos, radius: 0, tiles, color: "#ffd86a", side: "hero", mark: "foes" } : null;
+}
+
+function validTargetTiles(u: ViewUnit, def: AbilityDef): { range: Set<number>; targets: Set<number> } {
+  if (def.kind === "program") return programTargets(u, def);
+  if (def.kind === "sunbeam") return sunbeamTargets(u, def);
+  const r = view!.room!;
+  const range = new Set<number>(), targets = new Set<number>();
+  const origin = abilityOrigin(u, def);
+  if (!origin) return { range, targets };
+  const maxR = def.range;
+  for (let y = origin.y - maxR; y <= origin.y + maxR; y++)
+    for (let x = origin.x - maxR; x <= origin.x + maxR; x++) {
+      if (x < 0 || y < 0 || x >= r.w || y >= r.h) continue;
+      const code = tileCode(x, y);
+      const at = view!.units.filter((o) => o.pos.x === x && o.pos.y === y && !o.burrowed && o.templ !== "echo");
+      // rock is never a target, except a tall wall with somebody standing on it (Zaxon can be healed, or attacked, up there)
+      if (code === "?" || (code === "w") || (code === "c" && !at.length)) continue;
+      if (def.needsLos && !losC(origin, { x, y })) continue;
+      const i = y * r.w + x;
+      range.add(i);
+      const here = at.find((o) => !o.down) ?? at[0];
+      const friend = at.find((o) => o.side === u.side); // a fallen ally may lie under a monster
+      const enemyOfMe = (o: ViewUnit) => o.side !== u.side;
+      if (def.target === "enemy" && here && enemyOfMe(here) && !here.down) targets.add(i);
+      else if ((def.target === "ally" || def.target === "allyOrSelf") && friend) targets.add(i);
+      else if (def.target === "downedAlly" && friend?.down) targets.add(i);
+      else if (def.target === "tile") {
+        if (def.kind === "echoPlace" && (occupied({ x, y }) || code === "p")) continue;
+        if (def.kind === "tunnel" && code !== "m") continue;
+        targets.add(i);
+      }
+    }
+  return { range, targets };
+}
+
+// ============================================================== input
+const cv = $("cv") as HTMLCanvasElement;
+function eventTile(e: MouseEvent): Pos | null {
+  if (!layout || !view?.room) return null;
+  const rect = cv.getBoundingClientRect();
+  const x = Math.floor((e.clientX - rect.left - layout.ox) / layout.ts);
+  const y = Math.floor((e.clientY - rect.top - layout.oy) / layout.ts);
+  if (x < 0 || y < 0 || x >= view.room.w || y >= view.room.h) return null;
+  return { x, y };
+}
+
+cv.addEventListener("mousemove", (e) => {
+  hoverTile = eventTile(e);
+  mouse = { x: e.clientX, y: e.clientY };
+  updateTip();
+});
+cv.addEventListener("mouseleave", () => { hoverTile = null; updateTip(); });
+cv.addEventListener("contextmenu", (e) => {
+  e.preventDefault();
+  // right-click cancels what is armed; with nothing armed, the DM's right-click lets go of the selected unit
+  if (!armed && !placing && !echoSel && me.role === "dm" && sel) { select(null); renderAll(); return; }
+  armed = null; placing = null; echoSel = false; renderBottom(); renderRight();
+});
+cv.addEventListener("click", (e) => {
+  if (!view?.room) return;
+  const p = eventTile(e);
+  if (!p) return;
+  if (e.altKey || pingMode) return pingTile(p); // a ping never moves, attacks or places anything
+  sfx("click");
+  if (placing) return handlePlace(p);
+  const u = selUnit();
+  if (armed && u) return handleArmedClick(u, p);
+  const idx = p.y * view.room.w + p.x;
+  const here = view.units.find((o) => o.pos.x === p.x && o.pos.y === p.y && !o.burrowed && o.templ !== "echo");
+
+  // 1. Clicking an echo selects it (you now act through the echo).
+  const echoHere = !here ? view.units.find((o) => o.templ === "echo" && o.pos.x === p.x && o.pos.y === p.y) : undefined;
+  if (echoHere) {
+    const owner = view.units.find((o) => o.id === echoHere.owner);
+    if (owner && (me.role === "dm" || mine.includes(owner.id))) {
+      sel = owner.id; echoSel = true; armed = null;
+      renderAll();
+      return;
+    }
+  }
+
+  // 2. Echo selected: tiles move it, enemies next to it get struck, clicking the hero goes back.
+  const myEcho = u && u.side === "hero" ? view.units.find((o) => o.templ === "echo" && o.owner === u.id) : undefined;
+  if (echoSel && u && myEcho) {
+    if (!controllable(u)) { toast(u.done ? `${u.name}'s turn is over.` : "Not the heroes' turn."); return; }
+    if (here && here.id === u.id) { echoSel = false; renderAll(); return; }
+    if (here && here.side !== u.side && !here.down) {
+      if (dist(myEcho.pos, here.pos) > 1) { toast("The echo must stand next to that enemy. Click a tile beside it to move the echo there first."); return; }
+      const err = abilityUsable(u, ABILITIES["echoStrike"]);
+      if (err) { toast("Echo Strike: " + err + "."); return; }
+      send({ type: "action", action: { type: "ability", unit: u.id, ability: "echoStrike", targetUnit: here.id } });
+      return;
+    }
+    if (!here) {
+      if (!validTargetTiles(u, ABILITIES["echoPlace"]).targets.has(idx)) { toast(`The echo can't go there. It must stay within 8 tiles of ${u.name}, in sight, on open ground.`); return; }
+      send({ type: "action", action: { type: "ability", unit: u.id, ability: "echoPlace", target: p } });
+      return;
+    }
+  }
+
+  // 3. Clicking a unit: an enemy gets attacked with your main attack, an ally of yours gets selected.
+  if (here) {
+    if (u && controllable(u) && here.side !== u.side && !here.down) { smartAttack(u, here); return; }
+    if (me.role === "player") { if (mine.includes(here.id)) select(here.id); }
+    else select(here.id); // (clicking the selected unit again keeps it selected: the DM lets go with Esc or a right-click)
+    renderAll();
+    return;
+  }
+  echoSel = false;
+  // remains harvesting
+  if (u && controllable(u) && u.side === "hero") {
+    const rem = view.room.items.find((i) => i.kind === "remains" && i.pos.x === p.x && i.pos.y === p.y);
+    if (rem && dist(rem.pos, u.pos) <= 1) {
+      send({ type: "action", action: { type: "harvest", unit: u.id, item: rem.id } });
+      return;
+    }
+  }
+  // move
+  if (u && controllable(u)) {
+    if (u.moveLeft <= 0) {
+      const why = Object.keys(u.status).filter((k) => ["restrained", "sunk", "prone", "slowed"].includes(k));
+      toast("No movement left this turn" + (why.length ? " (" + why.join(", ") + ")" : "") + ".");
+      return;
+    }
+    const map = reachC(u);
+    if (!map.has(idx)) {
+      const c = tileCode(p.x, p.y);
+      if (c === "w" || c === "c" || c === "?") toast("Solid rock or unexplored.");
+      else if (c === "p") toast("That's a pit.");
+      else toast(`Too far: you have ${u.moveLeft} movement (rough ground costs 2).`);
+      return;
+    }
+    if (occupied(p, u.id)) { toast("That tile is occupied."); return; }
+    send({ type: "action", action: { type: "move", unit: u.id, to: p } });
+  } else if (u && me.role === "player" && mine.includes(u.id) && view.phase === "players" && u.done) {
+    toast(`${mine.length > 1 ? u.name + "'s" : "Your"} turn is over; wait for the hive.`);
+  } else if (u && me.role === "player" && view.phase !== "players") {
+    toast("The hive is moving.");
+  }
+});
+
+function handlePlace(p: Pos) {
+  if (!placing) return;
+  if (placing.kind === "spawn") send({ type: "dm", action: { type: "spawn", templ: placing.key, pos: p, ambush: ambushToggle } });
+  else if (placing.kind === "trap") send({ type: "dm", action: { type: "trap", kind: placing.key, pos: p } });
+  else if (placing.kind === "terrain") send({ type: "dm", action: { type: "terrain", kind: placing.key, pos: p } });
+  else if (placing.kind === "treasure") send({ type: "dm", action: { type: "treasure", kind: placing.key, pos: p } });
+  else if (placing.kind === "teleport") {
+    if (sel) send({ type: "dm", action: { type: "moveUnit", id: sel, pos: p } });
+    placing = null; renderRight();
+  }
+}
+
+/** Clicking an enemy with nothing armed: use the first attack that can reach it. */
+function smartAttack(u: ViewUnit, tgt: ViewUnit) {
+  const idx = tgt.pos.y * view!.room!.w + tgt.pos.x;
+  // (an attack that eats the whole turn, like Eldritch Blast, is never fired by a plain click: it is picked from the bar)
+  const attacks = kitOf(u).abilities.map((id) => ABILITIES[id]).filter((d) => d && d.kind === "attack" && d.target === "enemy" && d.id !== "echoStrike" && !d.param?.allActions);
+  let usable = 0;
+  for (const def of attacks) {
+    if (abilityUsable(u, def)) continue;
+    usable++;
+    if (validTargetTiles(u, def).targets.has(idx)) {
+      send({ type: "action", action: { type: "ability", unit: u.id, ability: def.id, targetUnit: tgt.id } });
+      return;
+    }
+  }
+  if (!attacks.length) toast(`${u.name} has no direct attack. Pick an ability below.`);
+  else if (!usable) toast(`${u.name} has no attack left this turn.`);
+  else toast(`${tgt.name} is out of reach or out of sight. Move closer, or pick an ability below.`);
+}
+
+function handleArmedClick(u: ViewUnit, p: Pos) {
+  const def = ABILITIES[armed!.ability];
+  if (!def) return;
+  const at = view!.units.filter((o) => o.pos.x === p.x && o.pos.y === p.y && !o.burrowed && o.templ !== "echo");
+  const wantsFriend = def.target === "ally" || def.target === "allyOrSelf" || def.target === "downedAlly";
+  const here = wantsFriend ? at.find((o) => o.side === u.side) : at.find((o) => !o.down) ?? at[0];
+  const act: any = { type: "ability", unit: u.id, ability: def.id };
+  // Only highlighted targets count; a miss-click keeps the ability armed instead of silently wasting it.
+  if (!validTargetTiles(u, def).targets.has(p.y * view!.room!.w + p.x)) {
+    toast(`${def.name}: that isn't a valid target. Click a highlighted one, or press Esc to cancel.`);
+    return;
+  }
+  if (def.target === "enemy" || def.target === "ally" || def.target === "allyOrSelf" || def.target === "downedAlly") {
+    if (!here) { toast("Pick a unit."); return; }
+    act.targetUnit = here.id;
+  } else if (def.target === "tile") act.target = p;
+  send({ type: "action", action: act });
+  armed = null;
+  renderBottom();
+}
+
+window.addEventListener("keydown", (e) => {
+  if (askOpen()) { if (e.key === "Escape") closeAsk(); return; } // no hotkeys reach the game behind a question
+  // typing in a box (a name, a lore card's text or notes) is never a hotkey
+  if (["INPUT", "SELECT", "TEXTAREA"].includes((e.target as HTMLElement)?.tagName) || (e.target as HTMLElement)?.isContentEditable) return;
+  if (e.key === "Escape") {
+    // Esc cancels what is armed. With nothing to cancel, the DM's Esc lets go of the selected unit.
+    if (!armed && !placing && !echoSel && !pingMode && me.role === "dm" && sel) { select(null); renderAll(); return; }
+    armed = null; placing = null; echoSel = false; if (pingMode) setPing(false); renderBottom(); renderRight(); return;
+  }
+  if (e.key.toLowerCase() === "p" && !e.ctrlKey && !e.metaKey && view && (view.phase === "map" || view.room) && me.role !== "spectator") { setPing(!pingMode); return; }
+  const u = selUnit();
+  if (!u || !view) return;
+  if (e.key.toLowerCase() === "e" && controllable(u)) endTurn(u);
+  const n = parseInt(e.key, 10);
+  if (n >= 0 && n <= 9 && controllable(u)) {
+    const ids = kitOf(u).abilities;
+    const def = ABILITIES[ids[n === 0 ? 9 : n - 1]]; // the tenth button answers to 0
+    if (def) clickAbility(def);
+  }
+});
+
+function endTurn(u: ViewUnit) {
+  if (me.role === "player") send({ type: "endHeroTurn", unit: u.id });
+  else send({ type: "action", action: { type: "endTurn", unit: u.id } });
+  armed = null;
+}
+
+function clickAbility(def: AbilityDef) {
+  const u = selUnit();
+  if (!u) return;
+  const err = abilityUsable(u, def);
+  if (err) { toast(err); return; }
+  placing = null;
+  if (def.id === "feed") { armed = { ability: "feed" }; renderBottom(); return; }
+  if (def.target === "none" || def.target === "self") {
+    send({ type: "action", action: { type: "ability", unit: u.id, ability: def.id } });
+    armed = null;
+    renderBottom();
+    return;
+  }
+  armed = armed?.ability === def.id ? null : { ability: def.id };
+  renderBottom();
+}
+
+// ============================================================== painted icons (3 x 3 sheets in the art folder)
+const ICON_SHEETS: Record<string, string[]> = {
+  icons1: ["sword", "echoStrike", "echoPlace", "swap", "feed", "shove", "rifle", "revolvers", "tripShot"],
+  icons2: ["menaceShot", "precision", "hide", "dash", "frostbrand", "haste", "smite", "challenge", "pagecut"],
+  icons3: ["fireball", "bindingPages", "lore", "healWord", "massHeal", "bless", "harvest", "tonic", "endturn"],
+  // the Vir (the last five cells of icons6 are spare emblems)
+  icons4: ["bite", "blade2", "acidSpit", "erupt", "burrow", "useTunnel", "rotBlessing", "maggotBolt", "brood"],
+  icons5: ["rotBurst", "larvalBolt", "maul", "cleave3", "imp", "archer", "fiendClaws", "wail", "burstOpen"],
+  icons6: ["hellfire", "acidLash", "eggBarrage", "echoCmd"],
+};
+/** CSS that shows one cell of a 3 x 3 sheet: a square from the middle of the cell (`keep` of its width), so the cell's border is cropped away. */
+function cellStyle(sheet: string, i: number, keep = 0.86): string | null {
+  const url = artUrl(sheet), g = sheetGrid(sheet);
+  if (!url || !g || i < 0) return null;
+  const cx = i % 3, cy = (i / 3) | 0;
+  const side = Math.min(g.xs[cx + 1] - g.xs[cx], g.ys[cy + 1] - g.ys[cy]) * keep;
+  const pos = (a: number, b: number) => ((((a + b) / 2 - side / 2) / (1 - side)) * 100).toFixed(2);
+  const size = (100 / side).toFixed(1);
+  return `background-image:url('${url}');background-size:${size}% ${size}%;background-position:${pos(g.xs[cx], g.xs[cx + 1])}% ${pos(g.ys[cy], g.ys[cy + 1])}%`;
+}
+/** CSS that shows the picture of an ability: its own file `icon_<id>` when the art folder has one, else its cell of an icon sheet. */
+function iconStyle(id: string): string | null {
+  const own = artUrl("icon_" + id.toLowerCase());
+  if (own) return `background-image:url('${own}');background-size:108% 108%;background-position:center`;
+  if (id === "dashAll") id = "dash"; // everyone's Dash borrows the running-boots picture until it has its own
+  for (const [sheet, ids] of Object.entries(ICON_SHEETS)) {
+    const i = ids.indexOf(id);
+    if (i >= 0) return cellStyle(sheet, i);
+  }
+  return null;
+}
+/** Small round picture for a button in the DM's spawn list, or "" when the art folder has nothing for it. */
+const PAL_CELLS: Record<string, [string, number, number]> = {
+  barbs: ["terrain", 4, 0.94], spores: ["terrain", 5, 0.94], collapse: ["terrain", 6, 0.94], rubble: ["terrain", 0, 0.94],
+  gem: ["items", 0, 0.8], gold: ["items", 5, 0.8], reagent: ["items", 6, 0.8],
+};
+function palThumb(key: string): string {
+  let st: string | null = null;
+  if (TEMPLATES[key]) {
+    const u = artUrl(key);
+    if (u) st = `background-image:url('${u}');background-size:${TEMPLATES[key].tags?.includes("boss") ? "210%;background-position:center 14%" : "135%;background-position:center 22%"}`;
+  } else if (PAL_CELLS[key]) {
+    const [sheet, i, keep] = PAL_CELLS[key];
+    st = cellStyle(sheet, i, keep);
+  } else if (key === "quicksand" || key === "acidpool") {
+    const u = artUrl(key === "acidpool" ? "acid" : "quicksand");
+    if (u) st = `background-image:url('${u}');background-size:260%;background-position:center`;
+  } else if (key === "vapor" && artUrl("terrain")) {
+    // the gas cloud is drawn by the game, so its picture here is a small painted haze
+    st = "background:radial-gradient(circle at 30% 36%, #d4e88acc 0, transparent 46%), radial-gradient(circle at 70% 58%, #9ab84ab0 0, transparent 50%), radial-gradient(circle at 44% 82%, #6a8a3499 0, transparent 44%), #10160a";
+  }
+  return st ? `<i class="th" style="${st}"></i>` : "";
+}
+/** Hover text for an ability. The Vir's abilities have no written description, so one is built from their numbers. */
+function abilityTip(def: AbilityDef): string {
+  if (def.desc) return def.desc;
+  const p: any = def.param ?? {};
+  const bits: string[] = [];
+  if (def.kind === "attack") {
+    bits.push(p.hits > 1 ? `${p.hits} attacks, ${p.dmg} ${p.type} each` : `${p.dmg} ${p.type}`);
+    bits.push(p.ranged ? `range ${def.range}` : def.range > 1 ? `reach ${def.range}` : "melee");
+    if (p.maneuver === "trip") bits.push("knocks prone");
+    if (p.eruptBonus) bits.push("+2d6 when erupting from below");
+    if (p.corrode) bits.push("corrodes armor");
+    if (p.pool) bits.push("leaves an acid pool");
+  } else if (def.kind === "aoe" || def.kind === "aoeSelf") {
+    bits.push(`${p.dmg} ${p.type} to everyone within ${def.radius ?? 2}`);
+    bits.push(def.kind === "aoe" ? `range ${def.range}` : "centred on itself");
+    if (p.dc) bits.push(`save DC ${p.dc} for half`);
+    if (p.fright) bits.push("frightens on a failed save");
+  } else if (def.kind === "heal") {
+    bits.push(`heals an ally for ${p.dice}`, `range ${def.range}`);
+  } else if (def.kind === "summon") {
+    bits.push(`calls ${p.n} ${TEMPLATES[p.templ]?.name ?? p.templ}s`);
+  } else if (def.kind === "eggs") {
+    bits.push(`lobs ${p.n} egg sacs near the heroes`);
+  }
+  if (def.uses) bits.push(`${def.uses} uses per room`);
+  bits.push(def.cost === "bonus" ? "bonus action" : def.cost === "action" ? "action" : "free");
+  const s = bits.join(" · ");
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+/** A status as people read it: "restrained 2", or for a Vir in the earth spirit's grip (no count of rounds) "held". */
+const statusText = (k: string, n: number, sep = " ") => (k === "restrained" && n > 50 ? "held by the earth spirit" : `${k}${sep}${sep === "(" ? n + ")" : n}`);
+/** The hover card of an ability button: what it costs, how far it reaches, what it does, and why it is greyed out. */
+function abilityCard(def: AbilityDef, u: ViewUnit | null, err: string | null, hotkey = ""): string {
+  const ul = u ? usesLeft(u, def) : null;
+  const bits: string[] = [];
+  bits.push(def.kind === "program" ? `instruction: one of ${PROGRAM_SLOTS} a turn, runs when the hive's next turn begins` : def.param?.allActions ? "all your attacks" : def.cost === "action" ? (u && kitOf(u).actions > 1 && def.kind === "attack" ? "one attack" : "action") : def.cost === "bonus" ? "bonus action" : def.cost === "free" ? "free, once a turn" : "costs nothing");
+  if (def.uses) bits.push(ul !== null ? `${ul} of ${def.uses} left this ${def.perDelve ? "delve" : "room"}` : `${def.uses} a ${def.perDelve ? "delve" : "room"}`);
+  if (def.range && def.range < 30) bits.push((def.target === "none" || def.target === "self" ? "within " : "range ") + def.range);
+  if (def.radius) bits.push(def.radius === 1 ? "3×3 area" : `area radius ${def.radius}`);
+  if (def.needsLos) bits.push("needs line of sight");
+  return `<b>${def.name}</b>${hotkey ? ` <span class="tkey">${hotkey}</span>` : ""}<div class="tmeta">${bits.join(" · ")}</div><div>${escHtml(abilityTip(def))}</div>` +
+    (err ? `<div class="twhy">Not now: ${escHtml(err)}.</div>` : "");
+}
+const tipAttr = (html: string) => ` data-tip="${escHtml(html)}"`;
+function iconHtml(id: string, fallback: string): { cls: string; html: string } {
+  const st = iconStyle(id);
+  return st ? { cls: "haspic", html: `<span class="pic" style="${st}"></span>` } : { cls: "", html: `<span class="ico">${fallback}</span>` };
+}
+
+// ============================================================== panels
+function chip(t: string, color?: string) {
+  return `<span class="chip"${color ? ` style="color:${color};border-color:${color}55"` : ""}>${t}</span>`;
+}
+
+function renderTop() {
+  const v = view;
+  const room = v?.room;
+  const phaseName: Record<string, string> = { lobby: "Lobby", setup: "Setup", players: "Heroes' Turn", dm: "The Hive Moves", cleared: "Cleared", delveEnd: "Delve Over" };
+  let html = `<span class="title">VIRBAND</span>`;
+  if (v?.delve && room) html += `<span class="pill">Room ${v.delve.index + 1}/${v.delve.rooms}: ${room.name}</span>`;
+  if (v && v.phase !== "lobby") html += `<span class="pill">${phaseName[v.phase] ?? v.phase}${v.round ? " · Round " + v.round : ""}</span>`;
+  html += `<span class="grow"></span>`;
+  if (v) {
+    const inv = v.inventory;
+    html += `<span class="pill" title="Gold">🪙 ${inv.gold.toLocaleString("en-US")}</span><span class="pill" title="Vir reagents">🧪 ${inv.reagents}</span>`;
+    html += `<span class="pill" title="Gems">` + GEM_TYPES.map((g) => `<span style="color:${GEM_INFO[g].color}">◆</span>${inv.gems[g]}`).join(" ") + `</span>`;
+  }
+  if (v?.device && v.room && (v.phase === "setup" || v.phase === "players" || v.phase === "dm")) {
+    // the Heart's last room: which conduits still stand, and when the device next pulses
+    const d = v.device;
+    const marks = d.conduits.map((c) => `<span style="color:${c.alive ? CONDUIT_LOOK[c.templ]?.color ?? "#ffcf7a" : "#5a5044"}">${c.alive ? CONDUIT_LOOK[c.templ]?.glyph ?? "◆" : "×"}</span>`).join(" ");
+    const when = d.silent ? "silent" : v.phase === "setup" ? `surges every ${d.every} rounds` : d.next === 0 ? "SURGE THIS ROUND" : `surge in ${d.next} round${d.next === 1 ? "" : "s"}`;
+    const tip = "The device at the Heart beams stolen time. Every " + d.every + " rounds it surges, and each conduit still standing adds its effect: " +
+      d.conduits.map((c) => c.name + (c.alive ? "" : " (smashed)")).join(", ") + ". Hover a conduit on the board to read what it does. Smash all three and the Matriarch is cut off: slowed, and -2 defense.";
+    html += `<span class="pill" title="${tip.replace(/"/g, "&quot;")}" style="border-color:#8a6a2a;color:${d.next === 0 && !d.silent ? "#ffcf7a" : "#d8c090"};${d.next === 0 && !d.silent ? "box-shadow:0 0 12px #e0a03a88" : ""}">⚙ Device ${marks} · ${when}</span>`;
+  }
+  if (v?.room && (v.phase === "players" || v.phase === "dm")) {
+    for (const p of v.programs ?? []) {
+      // what the Clockwork Warden has announced, in words as well as on the floor
+      const isDm = me.role === "dm";
+      const txt = p.slots.length ? p.slots.map((sl, i) => `<span style="color:${PROGRAM_COL[i % PROGRAM_COL.length]}">${i + 1} ${slotText(sl, isDm)}</span>`).join(" · ") : isDm ? "nothing queued yet" : v.phase === "dm" ? "writing its orders…" : "no orders";
+      const tip = `The ${p.name} announces what it will do. These instructions run, in this order, when the hive's next turn begins, on the tiles painted on the floor. ??? is one the hive has scrambled: it is not shown.`;
+      html += `<span class="pill" title="${tip}" style="border-color:#8a6a2a;color:#d8c090">⚙ ${p.name.replace("Clockwork ", "")}: ${txt}</span>`;
+    }
+    for (const ph of v.units.filter((x) => x.templ === "phylactery" && x.reformIn !== undefined)) {
+      html += `<span class="pill" title="The lich lies collapsed inside his phylactery. Break it before he reforms and he is gone for good. While he is down it takes full damage." style="border-color:#7a4ab0;color:#e0c8ff;box-shadow:0 0 10px #9a6ad866">☠ Lich reforms ${ph.reformIn! <= 0 ? "when the hive moves" : `in ${ph.reformIn} round${ph.reformIn === 1 ? "" : "s"}`}</span>`;
+    }
+  }
+  if (me.role === "dm" && v?.budget !== undefined) html += `<span class="pill" style="border-color:#8a6a2a;color:#ffd25a">Budget ${v.budget} (+${v.income}/rd)</span>`;
+  html += `<span class="pill">${me.role === "dm" ? "Dungeon Master" : me.role === "spectator" ? "Spectator" : "Player"}</span>`;
+  html += `<span class="pill" style="color:${connected ? "#8fd14f" : "#e06050"}">${connected ? "online" : "reconnecting…"}</span>`;
+  $("top").innerHTML = html;
+  // The sound buttons live outside the bar, above the lobby and end-of-delve windows, so music can always be switched off.
+  const canPing = !!v && (v.phase === "map" || !!v.room) && me.role !== "spectator";
+  $("audioCtl").innerHTML =
+    (canPing ? `<button class="btn small ${pingMode ? "armed" : ""}" id="pingBtn" title="Ping: click this (or press P), then click a ${v!.phase === "map" ? "hex" : "tile"}. Everyone sees a marker there with your name for a few seconds. Alt+click does it in one go.">📍</button>` : "") +
+    `<button class="btn small" id="musicBtn" title="Music ${musicOn ? "on" : "off"} (click to switch)" style="${musicOn ? "" : "opacity:.45;text-decoration:line-through"}">♪</button>` +
+    `<button class="btn small" id="mute" title="All sound ${muted ? "off" : "on"} (click to switch)">${muted ? "🔇" : "🔊"}</button>`;
+  const m = document.getElementById("mute");
+  if (m) m.onclick = () => { setMuted(!muted); renderTop(); };
+  const mb = document.getElementById("musicBtn");
+  if (mb) mb.onclick = () => { setMusicOn(!musicOn); renderTop(); };
+  const pb = document.getElementById("pingBtn");
+  if (pb) pb.onclick = () => setPing(!pingMode);
+  if (!canPing && pingMode) setPing(false);
+}
+
+// "Look here": the next click on a tile (or a hex of the map) shows everyone a marker for a few seconds.
+let pingMode = false;
+function setPing(on: boolean) {
+  pingMode = on;
+  document.body.classList.toggle("pinging", on);
+  if (on) toast(`Ping: click a ${view?.phase === "map" ? "hex" : "tile"} to mark it for everyone. Esc cancels.`);
+  renderTop();
+}
+function pingTile(p: Pos) {
+  if (me.role !== "dm" && tileCode(p.x, p.y) === "?") { toast("You can only ping somewhere the party has seen."); return; }
+  send({ type: "ping", pos: p });
+  if (pingMode) setPing(false);
+}
+
+function heroCard(u: ViewUnit) {
+  const pct = Math.max(0, Math.min(100, (u.hp / u.maxHp) * 100));
+  const high = !u.down && tileCode(u.pos.x, u.pos.y) === "c" ? chip("high ground: +2 hit, +2 def", "#cfe0ff") : "";
+  const stat = high + Object.entries(u.status).map(([k, n]) => chip(statusText(k, n))).join("");
+  // a hero nobody is playing (their player left the seat): the DM can run them, or a player can take them over
+  const open = view!.room && !view!.lobby?.taken[u.id] ? chip("no player", "#e0a05a") + (me.role === "player" ? `<button class="btn small" data-take="${u.id}" style="margin-left:4px">Play ${u.name.split(" ")[0]} too</button>` : "") : "";
+  const uses = Object.entries(u.uses ?? {}).filter(([, n]) => n >= 0).map(([k, n]) => chip(`${ABILITIES[k]?.name ?? k}: ${n}`)).join("");
+  // heals over time on this hero: how much at the end of each round, and for how many more rounds
+  const hots = (u.hots ?? []).map((h) => chip(`${h.name}: +${h.amt} a round, ${h.turns} left`, "#9bf07a")).join("");
+  // A downed hero can be healed back up for a round; after that only a revive works. Say which, where everyone looks.
+  // (who can still raise the fallen depends on who came: Zidrani's Last Page, if she is in the party)
+  const reviver = view!.units.find((x) => x.side === "hero" && x.id !== u.id && kitOf(x).abilities.some((id) => ABILITIES[id]?.kind === "revive"));
+  const reviveBy = reviver ? `needs ${reviver.name}'s ${ABILITIES[kitOf(reviver).abilities.find((id) => ABILITIES[id]?.kind === "revive")!].name}` : "stays down until the room is won";
+  const downChip = !u.down ? "" : u.fallen ? chip("fallen: " + reviveBy, "#e06050") : chip("down: any healing gets them up, this round or next", "#ffd25a");
+  const shape = u.form ? chip((kitOf(u).form?.name ?? u.form) + (u.mounted ? ", riding Bill (flying)" : ""), "#bfe8a0") : "";
+  const turn = (view!.phase === "players" ? (u.done ? chip("done", "#8fd14f") : u.down ? "" : chip("ready", "#ffd25a")) : "") + downChip;
+  return `<div class="card hero ${sel === u.id ? "sel" : ""} ${u.down ? "down" : ""}" data-id="${u.id}">
+    <div class="hrow"><canvas width="92" height="92" data-token="${u.templ}" data-look="${lookOf(u)}"></canvas>
+      <div style="flex:1"><div class="nm" style="color:${HERO_COLOR[u.templ]}">${u.name}</div>
+      <div class="sub">${u.hp}/${u.maxHp} HP · DEF ${u.def} ${u.down ? (u.fallen ? "· FALLEN" : "· DOWN") : ""}</div>
+      <div class="bar ally"><i style="width:${pct}%"></i></div></div></div>
+    <div class="chips">${turn}${open}${shape}${hots}${u.imbue ? chip("sword: " + GEM_INFO[u.imbue as GemType].name, GEM_INFO[u.imbue as GemType].color) : ""}${stat}${uses}</div></div>`;
+}
+
+function renderLeft() {
+  const l = $("left");
+  if (!view) { l.innerHTML = ""; return; }
+  const hs = view.units.filter((u) => u.side === "hero" && u.templ !== "echo");
+  let html = `<h3>Party</h3>`;
+  html += hs.length ? hs.map(heroCard).join("") : `<div class="sub">No heroes yet.</div>`;
+  const stats = view.ledger.heroStats;
+  if (view.phase !== "lobby") {
+    html += `<h3>This delve</h3><div class="card"><table><tr><th></th><th>dmg</th><th>kills</th><th>heal</th></tr>` +
+      hs.map((u) => `<tr><td style="color:${HERO_COLOR[u.templ]}">${u.name.split(" ")[0]}</td><td>${stats[u.templ]?.damage ?? 0}</td><td>${stats[u.templ]?.kills ?? 0}</td><td>${stats[u.templ]?.heals ?? 0}</td></tr>`).join("") + `</table></div>`;
+  }
+  l.innerHTML = html;
+  l.querySelectorAll<HTMLCanvasElement>("canvas[data-token]").forEach((c) => {
+    const g = c.getContext("2d")!;
+    g.clearRect(0, 0, c.width, c.height);
+    drawToken(g, c.dataset.token!, c.width / 2, c.height / 2 + 4, c.width * 0.95, 0, { id: c.dataset.token, look: c.dataset.look });
+  });
+  l.querySelectorAll<HTMLElement>(".card.hero").forEach((el) => {
+    el.onclick = () => { select(el.dataset.id!); renderAll(); };
+  });
+  l.querySelectorAll<HTMLElement>("[data-take]").forEach((el) => {
+    el.onclick = (e) => { e.stopPropagation(); send({ type: "pickHero", hero: el.dataset.take, also: true }); };
+  });
+}
+
+function renderBottom() { renderBottomInner(); updateUiTip(); }
+function renderBottomInner() {
+  const b = $("bottom");
+  const u = selUnit();
+  if (!view || view.phase === "lobby" || !u) {
+    b.innerHTML = `<div class="sub" style="align-self:center">${view?.phase === "lobby" ? "Waiting in the lobby…" : "Click a unit to select it."}</div>`;
+    return;
+  }
+  const can = controllable(u);
+  let html = "";
+  if (armed?.ability === "feed") {
+    html += `<div style="align-self:center;margin-right:8px"><b>Feed which gem?</b></div>`;
+    for (const g of GEM_TYPES) {
+      const n = view.inventory.gems[g];
+      html += `<button class="abtn" ${n ? "" : "disabled"} data-feed="${g}"><span class="ico" style="color:${GEM_INFO[g].color}">◆</span><span class="an">${GEM_INFO[g].name} ×${n}</span><span class="ad">${GEM_INFO[g].blurb}</span></button>`;
+    }
+    html += `<button class="btn" id="cancelArm" style="align-self:center">Cancel</button>`;
+    b.innerHTML = html;
+    b.querySelectorAll<HTMLElement>("[data-feed]").forEach((el) => {
+      el.onclick = () => {
+        send({ type: "action", action: { type: "ability", unit: u.id, ability: "feed", opt: el.dataset.feed } });
+        armed = null; renderBottom();
+      };
+    });
+    $("cancelArm").onclick = () => { armed = null; renderBottom(); };
+    return;
+  }
+  const defs = kitOf(u).abilities.map((id) => ABILITIES[id]);
+  defs.forEach((def, i) => {
+    const err = abilityUsable(u, def);
+    const ul = usesLeft(u, def);
+    const tag = (def.param?.allActions ? "A all" : def.cost === "action" ? "A" : def.cost === "bonus" ? "B" : "F") + (ul !== null ? ` ×${ul}` : "");
+    const ic = iconHtml(def.id, def.icon || "✦");
+    html += `<button class="abtn ${ic.cls} ${armed?.ability === def.id ? "armed" : ""}" data-i="${i}" data-abil="${def.id}" ${err ? "disabled" : ""}${tipAttr(abilityCard(def, u, can ? err : null, i < 9 ? "key " + (i + 1) : i === 9 ? "key 0" : ""))}>
+      <span class="tag">${tag}</span>${ic.html}<span class="an">${def.name}</span><span class="ad ${err && can ? "why" : ""}">${err && can ? `<span style="color:#e08a70">${err}</span>` : def.kind === "program" ? "queue it" : def.kind === "sunbeam" ? "3 wide, to the wall" : (def.range ? "range " + def.range : def.target === "self" || def.target === "none" ? "self" : "") + (def.radius ? (def.radius === 1 ? " · 3×3" : " · r" + def.radius) : "")}</span><span class="key">${i < 9 ? i + 1 : i === 9 ? 0 : ""}</span></button>`;
+  });
+  // extra: command the echo / harvest / tonic / end turn
+  if (can && view.units.some((x) => x.templ === "echo" && x.owner === u.id)) {
+    const ci = iconHtml("echoCmd", "◍");
+    html += `<button class="abtn ${ci.cls} ${echoSel ? "armed" : ""}" id="echocmd"${tipAttr("<b>Command Echo</b><div>Select the echo: then click a tile to move it (free), or an enemy beside it to strike from where it stands (one of your attacks).</div>")}><span class="tag">free</span>${ci.html}<span class="an">${echoSel ? "Back to hero" : "Command Echo"}</span><span class="ad">${echoSel ? "stop commanding" : "or click the echo"}</span></button>`;
+  }
+  if (can) {
+    const rem = view.room?.items.find((i) => i.kind === "remains" && dist(i.pos, u.pos) <= 1);
+    if (u.side === "hero") {
+      const hi = iconHtml("harvest", "🧪"), ti = iconHtml("tonic", "⚗");
+      const n = view.inventory.reagents;
+      const why = n <= 0 ? "No reagents: harvest Vir remains to get one." : u.bonus <= 0 ? "No bonus action left." : "";
+      html += `<button class="abtn ${hi.cls}" id="harvest" ${rem && u.bonus > 0 ? "" : "disabled"}${tipAttr(`<b>Harvest</b><div class="tmeta">bonus action · next to Vir remains</div><div>Cut a reagent out of the remains of a dead Vir beside you, before they sublimate (the number on them is the rounds left). A reagent is a tonic: 35 HP for you or a friend beside you.</div>` + (rem ? "" : `<div class="twhy">Not now: no remains beside you.</div>`))}><span class="tag">B</span>${hi.html}<span class="an">Harvest</span><span class="ad">remains nearby</span></button>`;
+      html += `<button class="abtn ${ti.cls}" id="tonic" ${!why ? "" : "disabled"}${tipAttr(`<b>Tonic</b><div class="tmeta">bonus action · ${n} reagent${n === 1 ? "" : "s"} in the party's pack</div><div>Drink a reagent: heal 35. When an ally beside you is hurt or down, a button appears next to this one to give it to them instead; it gets a downed ally back on their feet if they fell this round or last.</div>` + (why ? `<div class="twhy">Not now: ${why}</div>` : ""))}><span class="tag">B</span>${ti.html}<span class="an">Tonic ×${n}</span><span class="ad">heal 35 (self)</span></button>`;
+      // a friend beside you who is hurt or down can be given the tonic instead (a bonus action, the same reagent)
+      for (const o of view.units.filter((x) => x.side === "hero" && x.templ !== "echo" && x.id !== u.id && dist(x.pos, u.pos) <= 1 && (x.down || x.hp < x.maxHp))) {
+        const whyO = why || (o.fallen ? `${o.name} has been down too long: only a revive will do.` : "");
+        html += `<button class="abtn ${ti.cls} give" data-give="${o.id}" ${!whyO ? "" : "disabled"}${tipAttr(`<b>Tonic for ${o.name}</b><div class="tmeta">bonus action · ally beside you</div><div>${o.down ? `Pour a tonic into ${o.name}: back on their feet at 35 HP. Works on an ally who fell this round or last round.` : `Hand ${o.name} a tonic: heal 35.`}</div>` + (whyO ? `<div class="twhy">Not now: ${whyO}</div>` : ""))}><span class="tag">B</span>${ti.html}<span class="an" style="color:${HERO_COLOR[o.templ]}">Tonic → ${o.name.split(" ")[0]}</span><span class="ad ${o.down ? "why" : ""}">${o.down ? `<span style="color:#ffd25a">${o.fallen ? "fallen" : "get them up"}</span>` : "heal 35"}</span></button>`;
+      }
+    }
+    // a friend beside you who is held fast (the lich's dead hands, the Warden's clamp, a snare) can be pulled loose
+    if (u.side === "hero") for (const o of view.units.filter((x) => x.side === "hero" && x.templ !== "echo" && x.id !== u.id && !x.down && x.status.restrained && dist(x.pos, u.pos) <= 1)) {
+      const whyF = u.actions <= 0 ? "No action left." : "";
+      html += `<button class="abtn give" data-free="${o.id}" ${whyF ? "disabled" : ""}${tipAttr(`<b>Free ${o.name}</b><div class="tmeta">${kitOf(u).actions > 1 ? "one attack" : "action"} · restrained ally beside you</div><div>Pull ${o.name} loose: they are no longer restrained, and can move half their speed this turn.</div>` + (whyF ? `<div class="twhy">Not now: ${whyF}</div>` : ""))}><span class="tag">A</span><span class="ico">✊</span><span class="an" style="color:${HERO_COLOR[o.templ]}">Free ${o.name.split(" ")[0]}</span><span class="ad why"><span style="color:#d9a8ff">restrained</span></span></button>`;
+    }
+    const ei = iconHtml("endturn", "⏭");
+    html += `<button class="abtn ${ei.cls}" id="endturn"${tipAttr("<b>End turn</b> <span class=\"tkey\">key E</span><div>This hero is done for the round. When every hero has ended their turn, the hive moves.</div>")}><span class="tag">E</span>${ei.html}<span class="an">End turn</span><span class="ad">pass to the hive</span></button>`;
+    html += `<div style="align-self:center;margin-left:8px;font-size:12px;color:var(--dim)">Move ${u.moveLeft} · Attacks/actions ${u.actions} · Bonus ${u.bonus}${u.free ? " · Free " + u.free : ""}</div>`;
+  } else {
+    html += `<div style="align-self:center;margin-left:8px;font-size:12px;color:var(--dim)">${u.name}: ${view.phase === "players" ? (me.role === "player" && mine.includes(u.id) ? "turn over" : "") : ""}</div>`;
+  }
+  b.innerHTML = html;
+  b.querySelectorAll<HTMLElement>(".abtn[data-i]").forEach((el) => {
+    el.onclick = () => clickAbility(defs[parseInt(el.dataset.i!, 10)]);
+  });
+  const ec = document.getElementById("echocmd");
+  if (ec) ec.onclick = () => { echoSel = !echoSel; armed = null; renderAll(); };
+  const h = document.getElementById("harvest");
+  if (h) h.onclick = () => {
+    const rem = view!.room!.items.find((i) => i.kind === "remains" && dist(i.pos, u.pos) <= 1);
+    if (rem) send({ type: "action", action: { type: "harvest", unit: u.id, item: rem.id } });
+  };
+  const t = document.getElementById("tonic");
+  if (t) t.onclick = () => send({ type: "action", action: { type: "useReagent", unit: u.id, target: u.id } });
+  b.querySelectorAll<HTMLElement>("[data-give]").forEach((el) => (el.onclick = () => send({ type: "action", action: { type: "useReagent", unit: u.id, target: el.dataset.give } })));
+  b.querySelectorAll<HTMLElement>("[data-free]").forEach((el) => (el.onclick = () => send({ type: "action", action: { type: "freeAlly", unit: u.id, target: el.dataset.free } })));
+  const e = document.getElementById("endturn");
+  if (e) e.onclick = () => endTurn(u);
+}
+
+function renderRight() { renderRightInner(); updateUiTip(); }
+function renderRightInner() {
+  const r = $("right");
+  if (!view) { r.innerHTML = ""; return; }
+  let html = "";
+  if (me.role === "dm") html += dmPanel();
+  else {
+    html += `<h3>Hive Status</h3><div class="card">`;
+    if (view.phase === "players") html += `<b>Your move.</b> Heroes may act in any order. Click your hero, then tiles to move or abilities to act. The round passes when everyone ends their turn.`;
+    else if (view.phase === "dm") html += `<b>The hive moves…</b>`;
+    else if (view.phase === "setup") html += `The DM is arranging the room. Brace yourselves.`;
+    else html += `Waiting…`;
+    html += `</div>`;
+    html += `<h3>Controls</h3><div class="card sub">Click a tile to move · Click an ability, then a target · Right-click / Esc cancels · 1-9 and 0 hotkeys · E ends turn · <b>Alt+click</b> a tile (or 📍 / P, then click) to ping it for everyone · Hover anything for details.</div>`;
+  }
+  html += `<h3>Chronicle</h3><div id="log" class="card">${view.log.slice(-40).map((l) => `<div>${l}</div>`).join("")}</div>`;
+  r.innerHTML = html;
+  const lg = document.getElementById("log"); if (lg) lg.scrollTop = lg.scrollHeight;
+  if (me.role === "dm") bindDm(r);
+}
+
+/** The DM's hover card for something in the spawn list: its numbers, what it carries, and what it can do. */
+function spawnCard(key: string): string {
+  const t = TEMPLATES[key];
+  const boss = t.tags.includes("boss");
+  const cr = t.cr ?? (boss ? 11 : undefined);
+  const meta = [boss ? "boss · free" : `costs ${t.cost} budget`, `HP ${t.hp}`, `DEF ${t.def}`, `ATK +${t.atk}`, `speed ${t.speed}`, `save +${t.save}`];
+  if (t.actions && t.actions > 1) meta.push(`${t.actions} actions a turn`);
+  let h = `<b>${t.name}</b><div class="tmeta">${meta.join(" · ")}</div><div>${escHtml(t.desc)}</div>`;
+  const rs = Object.entries(t.resist ?? {}).map(([k, m]) => (m === 0 ? "immune to " + k : m < 1 ? "resists " + k : "weak to " + k));
+  if (rs.length) h += `<div class="tsub">${rs.join(", ")}</div>`;
+  if (t.abilities.length) h += `<div class="tabil">` + t.abilities.map((id) => {
+    const def = ABILITIES[id], stl = iconStyle(id);
+    return `<div>${stl ? `<span class="pic" style="${stl}"></span>` : ""}<span><b>${def.name}</b><br/><span class="sub">${escHtml(abilityTip(def))}</span></span></div>`;
+  }).join("") + `</div>`;
+  if (cr !== undefined) h += `<div class="tsub">CR ${crText(cr)}: one you place carries ${treasureDice("carried", cr)}${boss ? `, and a boss room won pays its hoard of ${treasureDice("hoard", cr)}` : ""}.</div>`;
+  h += `<div class="tsub">${boss ? "You play a boss yourself: Auto-act leaves it alone." : "Ticking “hidden ambush” costs 1 more: the players cannot see it until it acts or Scholar's Insight finds it."}</div>`;
+  return h;
+}
+
+function dmPanel(): string {
+  const v = view!;
+  const ph = v.phase;
+  let h = `<h3>Phase</h3><div class="card">`;
+  if (ph === "setup") h += `<div class="sub" style="margin-bottom:6px">Spend your budget to arm the room, then begin. Heroes arrive on the left. Treasure is free and raises your budget.</div><button class="btn go" id="dmBegin" style="width:100%"${tipAttr("<b>Begin combat</b><div>Closes setup. The heroes act first, in any order; then the hive moves.</div>")}>Begin combat</button>`;
+  if (ph === "players") h += `<div class="sub" style="margin-bottom:6px">Heroes are acting.</div><button class="btn" id="dmEndPlayers" style="width:100%"${tipAttr("<b>Force end of hero phase</b><div>Ends the heroes' turn now, whether or not everyone has acted (an absent player, a hero nobody is running). The hive moves next.</div>")}>Force end of hero phase</button>`;
+  if (ph === "dm") h += `<div class="grid2"><button class="btn go" id="dmAuto"${tipAttr("<b>Auto-act minions</b><div>Every Vir that has not acted yet moves and attacks on its own, one after another. Bosses are left for you: click one, move it, and use its abilities from the bar below.</div>")}>Auto-act minions</button><button class="btn" id="dmAutoSel" ${selUnit()?.side === "enemy" ? "" : "disabled"}${tipAttr("<b>Auto-act selected</b><div>Only the Vir you have selected takes its turn on its own (a boss too).</div>")}>Auto-act selected</button></div><button class="btn go" id="dmEndDm" style="width:100%;margin-top:6px"${tipAttr("<b>End hive phase</b><div>The round ends: poison, acid and burning tick, you gain your income of budget, and the heroes act again.</div>")}>End hive phase →</button>`;
+  if (ph === "cleared") h += `<button class="btn go" id="dmNext" style="width:100%">Descend to the next room</button>`;
+  if (ph === "delveEnd") h += `<div class="sub">The delve is over. See the summary.</div>`;
+  h += `<div class="grid2" style="margin-top:6px"><button class="btn small" id="dmUndo"${tipAttr("<b>Undo</b><div>Takes back the last thing anyone did (a move, an attack, a placement), up to 40 steps back.</div>")}>↶ Undo</button><button class="btn small danger" id="dmConcede" ${ph === "lobby" || ph === "delveEnd" || ph === "cleared" ? "disabled" : ""}${tipAttr("<b>Concede room</b><div>The remaining Vir flee and the room counts as cleared for the party. It asks first.</div>")}>Concede room</button></div>`;
+  if (["setup", "players", "dm"].includes(ph)) h += `<button class="btn small" id="dmAbandon" style="width:100%;margin-top:6px;color:#c9917f" title="End the whole delve early: retreat with the loot, or erase it">Abandon delve…</button>`;
+  h += `</div>`;
+  if (["setup", "players", "dm"].includes(ph)) {
+    h += `<h3 title="Only you see the budget. These buttons change it without telling the players.">Budget: <span style="color:#ffd25a">${v.budget}</span> <button class="btn small" data-bud="5">+5</button> <button class="btn small" data-bud="1">+1</button> <button class="btn small" data-bud="-1">−1</button></h3>`;
+    h += `<div class="sub" style="margin-bottom:4px">${ph === "setup" ? "Place anywhere." : "Spawn in darkness or at a tunnel mouth."} <label${tipAttr("<b>Hidden ambush</b><div class=\"tmeta\">+1 budget on each Vir placed while ticked</div><div>The Vir lies in wait: the players do not see it until it acts or Scholar's Insight flushes it out. You see it marked “ambush”.</div>")}><input type="checkbox" id="ambush" ${ambushToggle ? "checked" : ""}/> hidden ambush (+1)</label></div>`;
+    h += `<div class="card"><div class="sub">Vir</div><div class="grid2">` + SPAWNABLE.map((s) => {
+      const t = TEMPLATES[s];
+      return `<button class="pal ${placing?.kind === "spawn" && placing.key === s ? "on" : ""}" data-spawn="${s}"${tipAttr(spawnCard(s))}>${palThumb(s)}<span class="n">${t.name}</span><span class="c">${t.cost}</span></button>`;
+    }).join("") + `</div><div class="sub" style="margin-top:6px">Bosses (free)</div><div class="grid2">` + BOSSES.map((s) => `<button class="pal ${placing?.kind === "spawn" && placing.key === s ? "on" : ""}" data-spawn="${s}"${tipAttr(spawnCard(s))}>${palThumb(s)}<span class="n">${TEMPLATES[s].name}</span><span class="c">—</span></button>`).join("") + `</div></div>`;
+    h += `<div class="card"><div class="sub">Traps (hidden) & terrain</div><div class="grid2">` +
+      Object.entries(TRAP_COSTS).map(([k, t]) => `<button class="pal ${placing?.key === k ? "on" : ""}" data-trap="${k}"${tipAttr(`<b>${t.name}</b><div class="tmeta">trap · costs ${t.cost} budget · hidden</div><div>${TRAP_TIPS[k as keyof typeof TRAP_TIPS]}</div><div class="tsub">${TRAP_RULES}</div>`)}>${palThumb(k)}<span class="n">${t.name}</span><span class="c">${t.cost}</span></button>`).join("") +
+      Object.entries(TERRAIN_COSTS).map(([k, t]) => `<button class="pal ${placing?.key === k ? "on" : ""}" data-terrain="${k}"${tipAttr(`<b>${t.name}</b><div class="tmeta">terrain · costs ${t.cost} budget · everyone can see it</div><div>${t.desc}</div><div class="tsub">${k === "vapor" ? "Place it anywhere but solid rock." : "Needs open floor (sand or rubble)."} Unlike monsters, terrain and traps can go down at any time, in sight of the party or not.</div>`)}>${palThumb(k)}<span class="n">${t.name}</span><span class="c">${t.cost}</span></button>`).join("") + `</div></div>`;
+    h += `<div class="card"><div class="sub">Treasure (free, and adds to your budget)</div><div class="grid2">` +
+      Object.entries(TREASURE_COSTS).map(([k, t]) => `<button class="pal ${placing?.key === k ? "on" : ""}" data-treasure="${k}"${tipAttr(`<b>${t.name}</b><div class="tmeta">treasure · free · gives you +${t.gain} budget</div><div>${k === "gem" ? "A gemstone of a random kind. Knife Handle feeds gems to his sword for an element that lasts the room." : k === "reagent" ? "A Vir reagent: one tonic (35 HP, a bonus action) for whoever picks it up." : `A pouch of gold: ${treasureDice("carried", TREASURE.pouchCr)}.`} The hero who walks onto it takes it.</div><div class="tsub">A bargain with the party: more loot for them, more monsters for you to make them earn it.</div>`)}>${palThumb(k)}<span class="n">${t.name}</span><span class="c" style="color:#8fd14f">+${t.gain}</span></button>`).join("") + `</div></div>`;
+    if (placing) h += `<div class="card" style="border-color:#4a7a2a">Placing <b>${placing.label}</b>. Click tiles on the map. Esc to stop.</div>`;
+  }
+  const u = selUnit();
+  if (u && v.phase !== "lobby") {
+    h += `<h3>Selected <button class="btn small" id="dmDeselect" style="float:right;margin-top:-3px"${tipAttr("<b>Deselect</b> <span class=\"tkey\">Esc</span><div>Let go of this unit, so a click on the board does not move it. Right-clicking the board does the same.</div>")}>✕ deselect</button></h3><div class="card"><b>${u.name}</b><div class="sub">${u.hp}/${u.maxHp} HP · DEF ${u.def ?? "?"} · ATK +${u.atk ?? "?"}</div>`;
+    h += `<div class="sub">${Object.entries(u.status).map(([k, n]) => statusText(k, n, "(")).join(", ") || "no statuses"}</div>`;
+    h += `<div class="grid2" style="margin-top:6px"><button class="btn small" data-hp="-10">−10 HP</button><button class="btn small" data-hp="10">+10 HP</button>
+      <button class="btn small" id="tele">Teleport…</button><button class="btn small danger" id="rm" ${u.side === "enemy" ? "" : "disabled"}>Remove</button></div>`;
+    if (u.tags.includes("program")) {
+      const q = u.program ?? [];
+      h += `<div style="margin-top:6px"><b>Program</b> <span class="sub">(runs when the hive's next turn begins)</span>` +
+        Array.from({ length: PROGRAM_SLOTS }, (_, i) => `<div style="color:${PROGRAM_COL[i % PROGRAM_COL.length]}">${i + 1}. ${q[i] ? slotText(q[i], true) : '<span class="sub">empty: it will choose for itself</span>'}</div>`).join("") + `</div>`;
+    }
+    if (u.templ === "phylactery") h += `<div style="margin-top:6px;color:#e0c8ff">${u.reformIn !== undefined ? `The lich lies collapsed inside it. He reforms ${u.reformIn <= 0 ? "when the hive next moves" : `in ${u.reformIn} round${u.reformIn === 1 ? "" : "s"}`}. It takes full damage now.` : u.warded ? "Warded: half damage while its lich stands." : ""}</div>`;
+    if (u.side === "enemy") h += `<div class="sub" style="margin-top:6px">${TEMPLATES[u.templ].desc}</div>`;
+    h += `</div>`;
+  }
+  return h;
+}
+
+function bindDm(r: HTMLElement) {
+  const on = (id: string, fn: () => void) => { const el = document.getElementById(id); if (el) el.onclick = fn; };
+  on("dmBegin", () => send({ type: "beginCombat" }));
+  on("dmEndPlayers", () => send({ type: "endPlayersPhase" }));
+  on("dmAuto", () => send({ type: "autoAct" }));
+  on("dmAutoSel", () => { const u = selUnit(); if (u) send({ type: "autoActUnit", id: u.id }); });
+  on("dmEndDm", () => send({ type: "endDmPhase" }));
+  on("dmNext", () => send({ type: "nextRoom" }));
+  on("dmUndo", () => send({ type: "undo" }));
+  on("dmConcede", () => ask("Concede this room?", "The remaining Vir flee and the room counts as cleared.", [
+    { label: "Concede room", cls: "danger", fn: () => send({ type: "concede" }) },
+    { label: "Cancel" },
+  ]));
+  on("dmAbandon", askAbandon);
+  on("dmDeselect", () => { select(null); renderAll(); });
+  on("tele", () => { placing = { kind: "teleport", key: "tp", label: "teleport target" }; renderRight(); });
+  on("rm", () => { const u = selUnit(); if (u) send({ type: "dm", action: { type: "remove", id: u.id } }); });
+  const amb = document.getElementById("ambush") as HTMLInputElement | null;
+  if (amb) amb.onchange = () => (ambushToggle = amb.checked);
+  r.querySelectorAll<HTMLElement>("[data-bud]").forEach((el) => (el.onclick = () => send({ type: "dm", action: { type: "addBudget", amount: parseInt(el.dataset.bud!, 10) } })));
+  r.querySelectorAll<HTMLElement>("[data-hp]").forEach((el) => (el.onclick = () => { const u = selUnit(); if (u) send({ type: "dm", action: { type: "setHp", id: u.id, hp: u.hp + parseInt(el.dataset.hp!, 10) } }); }));
+  const setPlace = (kind: any, key: string, label: string) => { armed = null; placing = placing?.key === key ? null : { kind, key, label }; renderRight(); renderBottom(); };
+  r.querySelectorAll<HTMLElement>("[data-spawn]").forEach((el) => (el.onclick = () => setPlace("spawn", el.dataset.spawn!, TEMPLATES[el.dataset.spawn!].name)));
+  r.querySelectorAll<HTMLElement>("[data-trap]").forEach((el) => (el.onclick = () => setPlace("trap", el.dataset.trap!, TRAP_COSTS[el.dataset.trap as keyof typeof TRAP_COSTS].name)));
+  r.querySelectorAll<HTMLElement>("[data-terrain]").forEach((el) => (el.onclick = () => setPlace("terrain", el.dataset.terrain!, TERRAIN_COSTS[el.dataset.terrain as keyof typeof TERRAIN_COSTS].name)));
+  r.querySelectorAll<HTMLElement>("[data-treasure]").forEach((el) => (el.onclick = () => setPlace("treasure", el.dataset.treasure!, TREASURE_COSTS[el.dataset.treasure as keyof typeof TREASURE_COSTS].name)));
+}
+
+// ------------------------------------------------------------- overlay
+function ledgerText(): string {
+  const v = view!;
+  const hs = Object.entries(v.ledger.heroStats).filter(([k]) => v.units.some((u) => u.id === k));
+  let t = `VIR HIVE DELVE REPORT — ${v.delve?.result?.toUpperCase() ?? ""}\nRooms cleared: ${v.ledger.roomsCleared}/${v.delve?.rooms}\n`;
+  t += `Loot: ${v.ledger.gold.toLocaleString("en-US")} gold, ${v.ledger.reagents} Vir reagents, gems: ` + GEM_TYPES.filter((g) => v.ledger.gems[g]).map((g) => `${v.ledger.gems[g]} ${GEM_INFO[g].name}`).join(", ") + "\n";
+  for (const [k, s] of hs) t += `${TEMPLATES[k].name}: ${s.damage} dmg, ${s.kills} kills, ${s.heals} healing, ${s.crits} crits, downed ${s.downs}x\n`;
+  return t;
+}
+
+function renderOverlay() {
+  const ov = $("overlay");
+  const v = view;
+  if (!v) { ov.className = ""; return; }
+  let key = v.phase + "|" + (v.delve?.index ?? "") + "|" + (v.delve?.result ?? "") + "|" + me.role + "|" + (me.heroId ?? "") + "|" + mine.join();
+  if (v.phase === "lobby") key += JSON.stringify(v.lobby) + v.delvesCompleted + v.adaptations.length + "|" + (v.map ? `${v.map.started}${v.map.won}${v.map.nodes}${v.map.clock}` : "nomap");
+  if (v.phase === "delveEnd") key += "|" + (v.mapHex ?? "");
+  const seatless = v.phase !== "lobby" && v.phase !== "map" && me.role === "player" && !me.heroId;
+  if (seatless) key += "|seatless" + JSON.stringify(v.lobby?.taken);
+  if (v.phase === "delveEnd") key += v.pendingAdaptations.length;
+  if (key === lastOverlayKey) return;
+  lastOverlayKey = key;
+  // key art behind the lobby and the end-of-delve screens, when the art folder has it
+  const endArt = v.delve?.result === "victory" ? (v.mapHex === "heart" && artUrl("heartwon") ? "heartwon" : "victory") : v.delve?.result === "retreat" ? (artUrl("retreat") ? "retreat" : "lobby") : "defeat";
+  const backdrop = artUrl(v.phase === "lobby" ? "lobby" : v.phase === "delveEnd" ? endArt : "none");
+  ov.style.backgroundImage = backdrop ? `radial-gradient(ellipse at center, rgba(8,3,2,.1), rgba(2,1,1,.6)), url('${backdrop}')` : "";
+  if (v.phase === "lobby") {
+    const taken = v.lobby?.taken ?? {}, away = v.lobby?.away ?? [];
+    let h = `<div class="modal" style="${backdrop ? "background:linear-gradient(#1a1110d0,#0b0706e4);backdrop-filter:blur(2px)" : ""}"><h1>VIRBAND</h1><div class="sub">Raiding the hive</div>`;
+    h += `<h2>${me.role === "dm" ? "You are the Dungeon Master" : "Choose your hero"}</h2>`;
+    h += `<div style="margin-bottom:10px">Your name: <input type="text" id="nm" value="${myName}" maxlength="20" /></div>`;
+    // A party is four at most. The four main characters are listed first, the mercenaries after them; any of them can
+    // be picked until four are. Once an expedition on the hive map has begun its party is fixed, and only those are shown.
+    const lock = v.lobby?.party ?? null;
+    const picked = ROSTER.filter((id) => taken[id]).length;
+    const full = !lock && picked >= PARTY_MAX;
+    const card = (id: string, merc: boolean) => {
+      const t = TEMPLATES[id];
+      const takenBy = taken[id];
+      const own = me.role === "dm" ? takenBy === "DM" : mine.includes(id);
+      const gone = !own && takenBy !== "DM" && away.includes(id); // the player's page is closed; the seat is kept for them
+      const who = escHtml(takenBy ?? "") + (gone ? ` <span style="color:#e0a05a">(away)</span>` : "");
+      const shut = full && !takenBy; // four are picked already, and this is not one of them
+      const label = shut ? "The party is full. Let a hero go to make room"
+        : me.role === "dm"
+        ? (own ? "✔ You run this hero (click to release)" : takenBy ? `Played by ${who}. Click to free the seat` : "Open. Click to run it yourself")
+        : (own ? "✔ You (click to let go)" : takenBy === "DM" ? "Held by the DM. Click to take over" : takenBy ? "Taken by " + who : mine.length ? "Open. Click to play this one too" : "Click to choose");
+      const pic = artUrl(id);
+      const face = pic
+        ? `<img src="${pic}" alt="" style="display:block;width:100%;aspect-ratio:1;object-fit:cover;object-position:center 12%;border-radius:8px;border:1px solid ${HERO_COLOR[id]}88;box-shadow:0 4px 14px #000a;margin-bottom:6px"/>`
+        : `<canvas width="192" height="192" data-token="${id}"></canvas>`;
+      // greyed and unclickable only for a player looking at someone else's hero; the DM can always click (to free the seat)
+      const dim = shut ? ` style="opacity:.5"` : me.role === "dm" && takenBy && !own ? ` style="opacity:${gone ? 0.6 : 0.85}"` : "";
+      return `<div class="hcard ${merc ? "merc" : ""} ${own ? "mine" : ""} ${takenBy && !own && me.role !== "dm" && takenBy !== "DM" ? "taken" : ""}" data-hero="${id}"${dim}>${face}<div class="htext"><div class="nm" style="color:${HERO_COLOR[id]}">${t.name}${merc ? ` <span class="mtag">mercenary</span>` : ""}</div><p>${t.desc}</p><div class="sub">${label}</div></div></div>`;
+    };
+    if (lock) {
+      h += `<div class="sub" style="margin:-4px 0 8px">The expedition's party is fixed for this campaign. These are its heroes.</div>`;
+      h += `<div class="heroes">` + lock.map((id) => card(id, false)).join("") + `</div>`;
+    } else {
+      // an expedition on the hive map keeps its own party, whoever is picked here for a single delve
+      const exp = v.map?.started && !v.map.won ? v.map.party : null;
+      if (exp) h += `<div class="sub" style="margin:-4px 0 8px">The expedition on the hive map has its own fixed party: ${exp.map((id) => TEMPLATES[id].name).join(", ")}. Pick anyone here for a single delve; a hero from outside that party steps out again when you return to the map.</div>`;
+      h += `<div class="heroes">` + MAIN_HEROES.map((id) => card(id, false)).join("") + `</div>`;
+      if (MERCENARIES.length) {
+        h += `<h2>Mercenaries <span class="sub" style="text-transform:none;letter-spacing:0;font-size:13px">hired for a share of the gold</span></h2>`;
+        h += `<div class="sub" style="margin:-4px 0 8px">A mercenary can come along in place of one of the four. A party is ${PARTY_MAX} at most: ${picked} of ${PARTY_MAX} picked.</div>`;
+        h += `<div class="heroes mercs">` + MERCENARIES.map((id) => card(id, true)).join("") + `</div>`;
+      }
+    }
+    if (me.role === "dm") {
+      h += `<div class="sub" style="margin-top:8px">Playing alone or missing a player? Click a hero above to run it yourself. Players can take it over at any time before the delve starts.` +
+        (Object.keys(taken).length ? ` <button class="btn small" id="clearSeats" title="Empties every seat, yours included. Everyone is back at “Choose your hero”. Nothing else changes.">Reset all seats</button>` : "") + `</div>`;
+      // The campaign map: several nights of play, from the rim of the hive in to the Primordium Heart.
+      const mp = v.map;
+      h += `<h2>The hive map</h2>`;
+      if (!mp) h += `<div><button class="btn go" id="mapNew">Chart the hive</button> <span class="sub">A map of hexes joined by tunnels, two or three nights long. The party starts at the rim and works in to the Primordium Heart.</span></div>`;
+      else h += `<div><button class="btn go" id="mapOpen">${mp.won ? "Look at the dead hive" : mp.started ? "Return to the map" : "Go on charting the map"}</button> <span class="sub">${mp.won ? "The Heart is claimed." : mp.started ? `${mp.nodes} of ${mp.nodesNeeded} nodes claimed, ${mp.hexes.filter((x) => x.cleared).length - 1} of ${mp.hexes.length - 1} hexes dealt with, hive generation ${mp.clock}.` : "Not begun yet."}</span>${mp.won ? ` <button class="btn small" id="mapNew">Chart a new hive</button>` : ""}</div>`;
+      h += `<h2>Or a single delve</h2><div>Rooms: <select id="rooms">${[4, 5, 6, 7].map((n) => `<option ${n === 5 ? "selected" : ""}>${n}</option>`).join("")}</select> <button class="btn go" id="startDelve">Descend into the hive</button> <span class="sub">${Object.keys(taken).length} hero(es) seated</span></div>`;
+      if (v.delvesCompleted || v.adaptations.length) h += `<h2>The Hive Remembers</h2>` + (v.adaptations.length ? v.adaptations.map((a) => `<div class="adapt"><b>${a.name}</b>: ${a.desc}</div>`).join("") : `<div class="sub">No adaptations yet.</div>`);
+      h += `<div style="margin-top:14px"><button class="btn small danger" id="resetCamp">Reset campaign</button></div>`;
+    } else {
+      // "every open hero": the party's free heroes; with no fixed party, the free main characters first, until four are picked
+      const open = (lock ?? ROSTER).filter((id) => !mine.includes(id) && (!taken[id] || taken[id] === "DM"));
+      const held = open.filter((id) => taken[id] === "DM").length;
+      const spare = { length: lock ? open.length : held + Math.min(open.length - held, PARTY_MAX - picked) };
+      h += `<div class="sub" style="margin-top:12px">${mine.length ? `You play ${mine.map((id) => TEMPLATES[id].name).join(", ")}. Waiting for the DM to open the map or begin a delve…` : "Pick a hero above."}` +
+        (spare.length > 1 || (spare.length === 1 && mine.length) ?` <button class="btn small" id="takeAll" title="One player can run several heroes, or the whole party. You take turns with each of them in a fight.">${mine.length ? "Play every open hero too" : "Play every open hero"}</button>` : "") + `</div>`;
+      if (v.adaptations.length) h += `<h2>The Hive Remembers</h2>` + v.adaptations.map((a) => `<div class="adapt"><b>${a.name}</b>: ${a.desc}</div>`).join("");
+    }
+    h += `</div>`;
+    ov.innerHTML = h;
+    ov.className = "show";
+    ov.querySelectorAll<HTMLCanvasElement>("canvas[data-token]").forEach((c) => {
+      const g = c.getContext("2d")!;
+      drawToken(g, c.dataset.token!, c.width / 2, c.height / 2 + 8, c.width * 0.95, 0, { id: c.dataset.token });
+    });
+    ov.querySelectorAll<HTMLElement>(".hcard").forEach((el) => {
+      el.onclick = () => {
+        const id = el.dataset.hero!;
+        if (me.role === "dm") {
+          if (taken[id] && taken[id] !== "DM") freeSeat(id, taken[id], away.includes(id));
+          else send({ type: "pickHero", hero: id }); // toggles a DM-run hero
+        } else if (me.role === "player") pickSeat(id, taken[id]);
+      };
+    });
+    const ta = document.getElementById("takeAll");
+    if (ta) ta.onclick = () => send({ type: "pickHero", all: true });
+    const cs = document.getElementById("clearSeats");
+    if (cs) cs.onclick = () => resetSeats(taken, away);
+    const nm = document.getElementById("nm") as HTMLInputElement;
+    nm.onchange = () => { myName = nm.value.trim() || myName; try { localStorage.setItem("virband-name", myName); } catch {} send({ type: "rename", name: myName }); };
+    const sd = document.getElementById("startDelve");
+    if (sd) sd.onclick = () => send({ type: "startDelve", rooms: parseInt((document.getElementById("rooms") as HTMLSelectElement).value, 10) });
+    const mn = document.getElementById("mapNew"); if (mn) mn.onclick = () => send({ type: "mapNew" });
+    const mo = document.getElementById("mapOpen"); if (mo) mo.onclick = () => send({ type: "mapOpen" });
+    const rc = document.getElementById("resetCamp");
+    if (rc) rc.onclick = () => ask("Erase the whole campaign?", "Stats, loot and the hive's memory are wiped. This can't be undone.", [
+      { label: "Erase campaign", cls: "danger", fn: () => send({ type: "resetCampaign" }) },
+      { label: "Cancel" },
+    ]);
+    return;
+  }
+  if (seatless) {
+    const inPlay = ROSTER.filter((id) => v.units.some((u) => u.id === id));
+    let h = `<div class="modal" style="width:min(760px,94vw)"><h1 style="font-size:22px">REJOIN THE DELVE</h1><div class="sub">A delve is underway. Reclaim your hero (only heroes whose player is offline, or that the DM is holding, can be taken). <button class="btn small" id="takeAll2" title="If you were playing several heroes, this gets them all back at once.">Take every free hero</button></div><div class="heroes" style="margin-top:12px">`;
+    h += inPlay.map((id) => `<div class="hcard" data-hero="${id}"><canvas width="192" height="192" data-token="${id}"></canvas><div class="nm" style="color:${HERO_COLOR[id]}">${TEMPLATES[id].name}</div><div class="sub">${v.lobby?.taken[id] ? "Seat: " + v.lobby.taken[id] : "Open"}</div></div>`).join("");
+    h += `</div></div>`;
+    ov.innerHTML = h; ov.className = "show";
+    ov.querySelectorAll<HTMLCanvasElement>("canvas[data-token]").forEach((c) => drawToken(c.getContext("2d")!, c.dataset.token!, c.width / 2, c.height / 2 + 8, c.width * 0.95, 0, { id: c.dataset.token }));
+    ov.querySelectorAll<HTMLElement>(".hcard").forEach((el) => (el.onclick = () => send({ type: "pickHero", hero: el.dataset.hero })));
+    document.getElementById("takeAll2")!.onclick = () => send({ type: "pickHero", all: true });
+    return;
+  }
+  if (v.phase === "cleared") {
+    let h = `<div class="modal" style="width:min(560px,92vw)"><h1 style="font-size:22px">ROOM CLEARED</h1>`;
+    h += `<div class="sub">Loot this delve so far: ${v.ledger.gold.toLocaleString("en-US")} gold · ${v.ledger.reagents} reagents · ` + GEM_TYPES.map((g) => `${v.ledger.gems[g]} ${GEM_INFO[g].name}`).join(", ") + `</div>`;
+    h += `<div class="sub" style="margin-top:8px">The party catches its breath (+40% HP, abilities refresh).</div>`;
+    h += me.role === "dm" ? `<div style="margin-top:14px;display:flex;align-items:center;gap:8px"><button class="btn go" id="next">Descend to the next room</button><span style="flex:1"></span><button class="btn small danger" id="abandon2">Abandon delve…</button></div>` : `<div class="sub" style="margin-top:14px">Waiting for the DM…</div>`;
+    h += `</div>`;
+    ov.innerHTML = h; ov.className = "show";
+    const n = document.getElementById("next"); if (n) n.onclick = () => send({ type: "nextRoom" });
+    const ab = document.getElementById("abandon2"); if (ab) ab.onclick = askAbandon;
+    return;
+  }
+  if (v.phase === "delveEnd") {
+    const win = v.delve?.result === "victory";
+    const retreat = v.delve?.result === "retreat";
+    const headInk = win ? "" : `background:linear-gradient(${retreat ? "#f0e6cc,#a89878 50%,#4a4030" : "#ffb0a0,#c0392b 50%,#4a0f0d"});-webkit-background-clip:text;background-clip:text`;
+    // An encounter on the hive map ends differently from a stand-alone delve: the party goes back to the map.
+    const onMap = v.mapHex;
+    const heart = onMap === "heart" && win;
+    const title = heart ? "THE HEART IS CLAIMED"
+      : onMap ? (win ? (onMap === "delve" ? "A NODE IS CLAIMED" : "THE NEST IS CLEARED") : retreat ? "THE PARTY FALLS BACK" : "DRIVEN BACK")
+      : win ? "THE DELVE IS WON" : retreat ? "THE PARTY WITHDRAWS" : "THE PARTY FALLS";
+    const mapNote = !onMap ? "" : heart
+      ? "The device at the centre of the hive goes dark. The portal to Mechanus gutters shut, and the stolen time drains out of the tunnels like water. All through the hive the Vir stop where they stand, listless, waiting for a voice that is not coming back."
+      : win ? (onMap === "delve" ? `The node's primordium is yours: ${v.map?.nodes ?? 0} of ${v.map?.nodesNeeded ?? 2} needed to unseal the Heart. The party catches its breath.` : "The way on is open. The party catches its breath.")
+      : retreat ? "The party pulls back to the tunnel mouth with what it has. The hive still holds this place."
+      : "The party drags itself back to the tunnel mouth at a third of its strength. Half the gold and reagents from this fight are lost, and the hive has had time to breed another generation.";
+    let h = `<div class="modal" style="${backdrop ? "background:linear-gradient(#1a1110e0,#0b0706ec);backdrop-filter:blur(3px)" : ""}"><h1 style="font-size:38px;${headInk}">${title}</h1>`;
+    h += `<div class="sub" ${heart ? `style="font-size:17px;line-height:1.5;color:#eadcc0"` : ""}>${onMap ? mapNote : `Rooms cleared ${v.ledger.roomsCleared}/${v.delve?.rooms}. ${win ? "A primordium node lies within reach." : retreat ? "The party left the hive early, with everything it carried." : "Half the delve's gold and reagents were lost in the retreat."}`}</div>`;
+    h += `<h2>Spoils</h2><div>🪙 ${v.ledger.gold.toLocaleString("en-US")} gold · 🧪 ${v.ledger.reagents} reagents · ` + GEM_TYPES.filter((g) => v.ledger.gems[g]).map((g) => `<span style="color:${GEM_INFO[g].color}">◆</span> ${v.ledger.gems[g]} ${GEM_INFO[g].name}`).join(" ") + `</div>`;
+    h += `<h2>Heroes</h2><table><tr><th></th><th>damage</th><th>kills</th><th>healing</th><th>crits</th><th>harvested</th><th>downed</th><th>taken</th></tr>` +
+      Object.entries(v.ledger.heroStats).filter(([k]) => TEMPLATES[k] && v.units.some((u) => u.id === k)) /* only the heroes who were in this fight */.map(([k, s]) => `<tr><td style="color:${HERO_COLOR[k]}">${TEMPLATES[k].name}</td><td>${s.damage}</td><td>${s.kills}</td><td>${s.heals}</td><td>${s.crits}</td><td>${s.harvested}</td><td>${s.downs}</td><td>${s.damageTaken}</td></tr>`).join("") + `</table>`;
+    if (me.role === "dm") {
+      // On the map the hive only learns from a full node delve, so small fights skip this part.
+      if (!onMap || onMap === "delve") {
+        h += `<h2>The hive adapts</h2><div class="sub">Time runs fast in the hive. Based on how the party fought, the Vir propose these adaptations. Approve any you like.</div>`;
+        h += v.pendingAdaptations.length ? v.pendingAdaptations.map((a) => `<div class="adapt"><label class="chk"><input type="checkbox" data-ad="${a.id}" checked /><span><b>${a.name}</b>: ${a.desc}<br/><i class="sub">${a.why}</i></span></label></div>`).join("") : `<div class="sub">The party gave the hive nothing new to learn from.</div>`;
+      }
+      h += `<div style="margin-top:14px;display:flex;gap:8px"><button class="btn" id="copy">Copy tabletop summary</button><button class="btn go" id="finish">${onMap ? "Return to the map" : "Return to lobby"}</button></div>`;
+    } else h += `<div class="sub" style="margin-top:14px">Waiting for the DM…</div>`;
+    h += `</div>`;
+    ov.innerHTML = h; ov.className = "show";
+    const cp = document.getElementById("copy"); if (cp) cp.onclick = () => { navigator.clipboard?.writeText(ledgerText()); toast("Copied."); };
+    const fin = document.getElementById("finish");
+    if (fin) fin.onclick = () => {
+      const ids = [...ov.querySelectorAll<HTMLInputElement>("input[data-ad]")].filter((i) => i.checked).map((i) => i.dataset.ad!);
+      send({ type: "approveAdaptations", ids });
+      send({ type: "endDelve" });
+    };
+    return;
+  }
+  ov.className = "";
+}
+
+// ------------------------------------------------------------- tooltip
+function updateTip() {
+  const tip = $("tip");
+  if (!view?.room || !hoverTile) { tip.style.display = "none"; return; }
+  const u = view.units.find((o) => o.pos.x === hoverTile!.x && o.pos.y === hoverTile!.y && !o.burrowed);
+  const item = view.room.items.find((i) => i.pos.x === hoverTile!.x && i.pos.y === hoverTile!.y);
+  const trap = view.room.traps.find((t) => t.pos.x === hoverTile!.x && t.pos.y === hoverTile!.y);
+  let h = "";
+  let hasPic = false, hasAbil = false;
+  if (u) {
+    const t = TEMPLATES[u.templ];
+    const pic = artUrl(lookOf(u)) ?? artUrl(u.templ);
+    if (pic) { hasPic = true; h += `<img src="${pic}" alt="" style="display:block;width:220px;height:220px;object-fit:cover;border-radius:8px;border:1px solid #5a4a30;margin-bottom:6px"/>`; }
+    h += `<b>${u.name}</b>${u.down ? " (down)" : ""}<br/>`;
+    h += u.exact ? `HP ${u.hp}/${u.maxHp} · DEF ${u.def} · ATK +${u.atk}<br/>` : `HP ~${u.hp}% <span class="sub">(use Scholar's Insight to learn more)</span><br/>`;
+    if (u.exact && u.resist) {
+      const rs = Object.entries(u.resist).map(([k, m]) => (m === 0 ? `<span class="res">immune ${k}</span>` : m < 1 ? `<span class="res">resists ${k}</span>` : `<span class="vul">weak ${k}</span>`));
+      if (rs.length) h += rs.join(", ") + "<br/>";
+    }
+    const st = Object.entries(u.status).map(([k, n]) => statusText(k, n, "(")).join(", ");
+    if (st) h += `Status: ${st}<br/>`;
+    if (u.hots?.length) h += `<span style="color:#9bf07a">${u.hots.map((o) => `${o.name}: +${o.amt} at the end of each round, ${o.turns} more round${o.turns === 1 ? "" : "s"}`).join("; ")}.</span><br/>`;
+    if (u.status.rooted) h += `<span style="color:#8fe060">Held by Entangling Roots: cannot move, 2 easier to hit, and crushed for ${ABILITIES.entanglingRoots.param.dmg} each time the hive's turn begins.</span><br/>`;
+    if (u.side === "hero" && u.status.restrained && !u.down) h += `<span style="color:#d9a8ff">Held fast: cannot move, 2 easier to hit. An ally beside them can spend an action to pull them free.</span><br/>`;
+    if (u.templ === "phylactery") h += `<span style="color:#e0c8ff">${u.reformIn !== undefined ? `The lich lies collapsed inside it and reforms ${u.reformIn <= 0 ? "when the hive next moves" : `in ${u.reformIn} round${u.reformIn === 1 ? "" : "s"}`}. It takes full damage now: break it and he is gone for good.` : u.warded ? "Warded: it takes half damage while the lich stands. Break it and he dies at once." : ""}</span><br/>`;
+    const prog = view.programs?.find((p) => p.id === u.id);
+    if (prog) h += `<span style="color:#ffd27a">Announced: ${prog.slots.length ? prog.slots.map((sl, i) => `${i + 1} ${slotText(sl, me.role === "dm")}`).join(", ") : "nothing yet"}.</span><br/>`;
+    const shape = kitOf(u).form;
+    if (shape) h += `<span style="color:#bfe8a0">${shape.name}${u.mounted ? ", riding Bill the Bird: flying" : ""}</span><br/>`;
+    h += `<span class="sub">${shape ? shape.desc : t.desc}</span>`;
+    // what a Vir can do, once its numbers are known (the DM always sees this; players after Scholar's Insight)
+    if (u.side === "enemy" && u.exact && t.abilities.length) {
+      hasAbil = true;
+      h += `<div class="tabil">` + t.abilities.map((id) => {
+        const def = ABILITIES[id], stl = iconStyle(id);
+        return `<div>${stl ? `<span class="pic" style="${stl}"></span>` : ""}<span><b>${def.name}</b><br/><span class="sub">${abilityTip(def)}</span></span></div>`;
+      }).join("") + `</div>`;
+    }
+  } else if (item) {
+    h += `<b>${item.kind === "gem" ? GEM_INFO[item.gem!].name + " gem" : item.kind === "remains" ? "Vir remains" : item.kind}</b><br/><span class="sub">${item.kind === "remains" ? `Spend a bonus action next to it to harvest (${item.ttl} rounds left).` : "Walk onto it to take it."}</span>`;
+  } else if (trap) {
+    h += `<b>Trap: ${trap.kind}</b>`;
+  } else {
+    const c = tileCode(hoverTile.x, hoverTile.y);
+    // who in this fight can get up a tall wall (Zaxon; Muddle while he is a spider monkey)
+    const climbers = view.units.filter((o) => o.side === "hero" && o.templ !== "echo" && (TEMPLATES[o.templ].tags.includes("climber") || Object.values(TEMPLATES[o.templ].forms ?? {}).some((f) => f.tags?.includes("climber"))))
+      .map((o) => o.name + (TEMPLATES[o.templ].tags.includes("climber") ? "" : " in beast shape"));
+    const names: Record<string, string> = { s: "Sand", w: "Rock", c: `Tall wall with bone rungs. Only a climber can get onto it${climbers.length ? " (" + climbers.join(", ") + ")" : " (nobody in this party)"}. Up there a climber has the high ground: +2 to hit and +2 defense, and nothing on the floor can follow. It blocks sight like any wall.`, r: "Rubble (costs 2)", q: "Quicksand (ends movement)", a: "Acid (2d6 damage)", p: "Pit (shove victims fall)", m: "Vir tunnel mouth", "?": "Unexplored" };
+    h = `<span class="sub">${names[c] ?? ""}</span>`;
+  }
+  // a tile the Warden has marked: what lands there, and when
+  for (const p of view.programs ?? []) p.slots.forEach((sl, i) => {
+    if (!sl.id || !sl.tiles?.some((q) => q.x === hoverTile!.x && q.y === hoverTile!.y)) return;
+    const d = ABILITIES[sl.id], pr = d?.param ?? {};
+    const what = pr.op === "assemble" ? "a drone is built here, unless someone is standing on the tile" : pr.op === "clamp" ? `the nearest hero in this square is seized: ${pr.dmg} ${pr.type} and restrained (DC ${pr.dc}: no hold)` : `${pr.dmg} ${pr.type} to every hero on these tiles (DC ${pr.dc} for half)${pr.op === "slam" ? ", and thrown back on a failed save" : pr.op === "march" ? ", knocked aside, and prone on a failed save" : ""}`;
+    h += `<div style="margin-top:5px;color:${PROGRAM_COL[i % PROGRAM_COL.length]}">${p.name}, instruction ${i + 1}: <b>${(sl.name ?? "").toUpperCase()}</b>. When the hive's next turn begins, ${what}.${sl.hidden ? " The players cannot read this one." : ""}</div>`;
+  });
+  // within reach of a spirit pack: say what that means
+  const packParam = ABILITIES.conjurePack?.param;
+  if (packParam && view.room.fx.some((f) => f.kind === "pack" && dist(f.pos, hoverTile!) <= packParam.reach)) {
+    h += `<div style="margin-top:5px;color:#9ff0dc">Muddle's spirit pack hunts here. A Vir that comes within ${packParam.reach} tile of the pack, or ends the hive's turn there, takes ${packParam.dmg} ${packParam.type} (DC ${packParam.dc} for half), once a round from each pack. It never bites the party and ignores egg sacs and machines.</div>`;
+  }
+  // within reach of an earth spirit
+  const elParam = ABILITIES.conjureElemental?.param;
+  const spirit = elParam ? view.room.fx.find((f) => f.kind === "elemental" && dist(f.pos, hoverTile!) <= elParam.reach) : undefined;
+  if (spirit) {
+    const held = spirit.held ? view.units.find((o) => o.id === spirit.held) : undefined;
+    h += `<div style="margin-top:5px;color:#e8c890">Muddle's earth spirit stands here${held ? `, holding ${held.name}` : ", hands empty"}. It seizes one Vir within ${elParam.reach} tile: ${elParam.dmg} ${elParam.type} and restrained (DC ${elParam.dc}: half, and free). Each time the hive's turn begins the Vir it holds strains to break out (DC ${elParam.dc}) or is crushed for ${elParam.hold}. It never touches the party.</div>`;
+  }
+  // a hero's plant spell on this tile: say what it does, whatever else is here
+  for (const kind of new Set(view.room.fx.filter((f) => f.pos.x === hoverTile!.x && f.pos.y === hoverTile!.y && ZONES[f.kind]).map((f) => f.kind))) {
+    const left = Math.max(...view.room.fx.filter((f) => f.kind === kind && f.pos.x === hoverTile!.x && f.pos.y === hoverTile!.y).map((f) => f.turns));
+    h += `<div style="margin-top:5px;color:#bfe8a0">${ZONES[kind].tip} <span class="sub">(${left} more round${left === 1 ? "" : "s"})</span></div>`;
+  }
+  tip.innerHTML = h;
+  tip.style.display = "block";
+  tip.style.left = Math.min(window.innerWidth - 300, mouse.x + 16) + "px";
+  // keep all of the card on screen, however tall it is (a picture that has not loaded yet is allowed for)
+  const tall = Math.max(tip.offsetHeight, hasPic ? 330 : 0);
+  tip.style.top = Math.max(4, Math.min(window.innerHeight - tall - 6, mouse.y + 16)) + "px";
+}
+
+// ------------------------------------------------------------- hover cards for buttons
+// Anything carrying data-tip gets the game's own hover card: it appears at once, it survives the panels being redrawn
+// (which happens whenever anyone at the table does anything), and it works on greyed-out buttons too.
+let uiMouse: { x: number; y: number } | null = null;
+function tipTarget(x: number, y: number): HTMLElement | null {
+  const el = document.elementFromPoint(x, y) as HTMLElement | null;
+  const hit = el?.closest<HTMLElement>("[data-tip]");
+  if (hit) return hit;
+  // a disabled button lets the mouse through to the panel behind it: find it by where it sits
+  const host = el?.closest<HTMLElement>("#bottom, #right, #left");
+  if (!host) return null;
+  for (const b of host.querySelectorAll<HTMLElement>("[data-tip]")) {
+    const r = b.getBoundingClientRect();
+    if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return b;
+  }
+  return null;
+}
+function updateUiTip() {
+  const tip = $("uitip");
+  const el = uiMouse && !askOpen() ? tipTarget(uiMouse.x, uiMouse.y) : null;
+  const abil = el?.dataset.abil ?? null;
+  if (abil !== hoverAbility) hoverAbility = abil; // the board previews the reach of the ability under the mouse
+  if (!el || !uiMouse) { tip.style.display = "none"; return; }
+  if (tip.dataset.for !== el.dataset.tip) { tip.innerHTML = el.dataset.tip!; tip.dataset.for = el.dataset.tip!; }
+  tip.style.display = "block";
+  const r = el.getBoundingClientRect(), w = tip.offsetWidth, hgt = tip.offsetHeight;
+  let left: number, top: number;
+  if (el.closest("#bottom")) { left = r.left + r.width / 2 - w / 2; top = r.top - hgt - 10; } // above the bar
+  else if (el.closest("#right")) { left = r.left - w - 12; top = r.top; } // beside the DM's panel
+  else { left = uiMouse.x + 16; top = uiMouse.y + 16; }
+  tip.style.left = Math.max(6, Math.min(window.innerWidth - w - 6, left)) + "px";
+  tip.style.top = Math.max(6, Math.min(window.innerHeight - hgt - 6, top)) + "px";
+}
+document.addEventListener("mousemove", (e) => { uiMouse = { x: e.clientX, y: e.clientY }; updateUiTip(); });
+document.addEventListener("mouseleave", () => { uiMouse = null; updateUiTip(); });
+window.addEventListener("blur", () => { uiMouse = null; updateUiTip(); });
+
+function renderAll() {
+  renderTop(); renderLeft(); renderRight(); renderBottom(); renderOverlay(); renderMap(view, me); updateHint();
+  // a hover card left over from the board must not sit on top of a window
+  if (hoverTile && $("overlay").classList.contains("show")) { hoverTile = null; updateTip(); }
+}
+
+// ============================================================== guidance bar
+let lastHint = "", lastHintH = -1;
+function hintText(): { html: string; tone: "act" | "wait" | "" } {
+  const v = view;
+  if (!v || v.phase === "lobby" || v.phase === "map" || v.phase === "delveEnd") return { html: "", tone: "" };
+  if (me.role === "spectator") return { html: "Spectating.", tone: "wait" };
+  const u = selUnit();
+  if (placing) return { html: `<b>Placing: ${placing.label}</b> — click a tile on the map. Right-click or Esc to cancel.`, tone: "act" };
+  if (v.phase === "setup") return me.role === "dm"
+    ? { html: "<b>Setup:</b> spend your budget on enemies and traps in the right panel (treasure is free and adds budget), then press <b>Begin combat</b>.", tone: "act" }
+    : { html: "The DM is preparing the room…", tone: "wait" };
+  if (v.phase === "cleared") return { html: "Room cleared.", tone: "wait" };
+  const heroGuide = (h: ViewUnit, own: boolean): { html: string; tone: "act" | "wait" | "" } => {
+    if (armed && armed.ability !== "feed") {
+      const def = ABILITIES[armed.ability];
+      if (def.kind === "sunbeam") return { html: `<b>${def.name}</b>: move the mouse over one of the four lanes to see what it burns, then click. It passes over the party, and carries on past the outline into any dark beyond, as far as the wall. Right-click or Esc cancels.`, tone: "act" };
+      const what = def.target === "enemy" ? "click an <b>enemy</b>" : def.target === "tile" ? "click a <b>tile</b>" : def.target === "downedAlly" ? "click a <b>downed ally</b>" : "click an <b>ally</b>";
+      return { html: `<b>${def.name}</b>: ${what} in the highlighted range${def.radius ? ` (blast radius ${def.radius})` : ""}. Right-click or Esc cancels.`, tone: "act" };
+    }
+    if (armed?.ability === "feed") return { html: "<b>Choose a gem</b> in the bar below.", tone: "act" };
+    if (echoSel) return { html: `<b>Echo selected.</b> Click a <b>tile</b> to move it (free). Click an <b>enemy next to it</b> to strike from the echo (uses one of your attacks). Click <b>${h.name}</b> to go back.`, tone: "act" };
+    const who = own ? "Your turn." : `${h.name}'s turn.`;
+    // standing where the Warden's next instruction lands, or held fast: say so before anything else
+    const marked = (v.programs ?? []).flatMap((p) => p.slots.filter((sl) => sl.tiles?.some((q) => q.x === h.pos.x && q.y === h.pos.y)).map((sl) => (sl.name ?? "").toUpperCase()));
+    const warn = (marked.length ? ` <span style="color:#ff9a80"><b>${own ? "You are" : h.name + " is"} standing in the Warden's ${marked.join(" and ")}:</b> it lands when the hive moves.</span>` : "") +
+      (h.status.restrained ? ` <span style="color:#d9a8ff"><b>Held fast:</b> ${own ? "you" : "they"} cannot move until an ally beside ${own ? "you" : "them"} spends an action to pull ${own ? "you" : "them"} free.</span>` : "");
+    if (warn) { // (the strip is two lines: the warning replaces the routine reminder instead of being cut off after it)
+      const atkW = h.actions > 0 ? `${h.actions} attack${h.actions === 1 ? "" : "s"} left` : "no attacks left";
+      return { html: `<b>${who}</b>${warn} <span style="opacity:.8">${h.moveLeft} move, ${atkW}.</span>`, tone: "act" };
+    }
+    const echoTip = v.units.some((x) => x.templ === "echo" && x.owner === h.id) ? " Click the <b>echo</b> to command it." : "";
+    // say how many attacks are left: some heroes get two or three a turn, each one click on any enemy in reach
+    const atk = h.actions > 1 ? ` (<b>${h.actions} attacks</b> left)` : h.actions === 1 ? " (1 attack left)" : " (no attacks left)";
+    if (h.moveLeft > 0) return { html: `<b>${who}</b> Click a <b>glowing tile</b> to move (${h.moveLeft} left). Click an <b>enemy</b> to attack it${atk}, or pick an ability below.${echoTip} <b>E</b> ends the turn.`, tone: "act" };
+    const dashTip = h.actions > 0 && !h.status.restrained ? " <b>Dash</b> trades your attacks for another move." : "";
+    return { html: `<b>${who}</b> No movement left. Click an <b>enemy</b> to attack${atk}, use an ability below, or End turn.${dashTip}${echoTip}`, tone: "act" };
+  };
+  if (me.role === "player") {
+    if (!mine.length) return { html: "You have no hero. Pick one in the lobby.", tone: "wait" };
+    if (v.phase === "dm") return { html: "The hive is moving…", tone: "wait" };
+    const own = v.units.filter((x) => mine.includes(x.id));
+    const left = own.filter((x) => !x.done && !x.down);
+    if (mine.length === 1) {
+      const me_ = own[0];
+      if (!me_ || me_.down) return { html: "Your hero is down.", tone: "wait" };
+      if (me_.done) return { html: "Your turn is over. Waiting for the other heroes…", tone: "wait" };
+      return heroGuide(me_, true);
+    }
+    // several heroes in one pair of hands: say whose turn is on screen and who is still to go
+    if (!left.length) return { html: own.every((x) => x.down) ? "Your heroes are down." : "All your heroes have acted. Waiting for the hive…", tone: "wait" };
+    const cur = u && left.some((x) => x.id === u.id) ? u : left[0];
+    const g0 = heroGuide(cur, false);
+    const others = left.filter((x) => x.id !== cur.id).map((x) => x.name);
+    return { html: g0.html + (others.length ? ` <span style="opacity:.8">Still to act: ${others.join(", ")} (click a hero to switch).</span>` : ""), tone: g0.tone };
+  }
+  // DM
+  if (v.phase === "players") {
+    if (u && u.side === "hero" && controllable(u)) {
+      const g0 = heroGuide(u, false);
+      // the DM is holding a hero: say how to let go of it, so a click on the board does not move it by accident
+      return { html: g0.html + (armed || echoSel ? "" : ` <span style="opacity:.8"><b>Esc</b> or a right-click lets go of ${u.name}.</span>`), tone: g0.tone };
+    }
+    const left = v.units.filter((x) => x.side === "hero" && x.templ !== "echo" && !x.done && !x.down);
+    return { html: `Heroes' turn: ${left.length} still to act. <b>Click a hero</b> to play it yourself, or wait for your players.`, tone: left.length ? "act" : "wait" };
+  }
+  if (v.phase === "dm") {
+    if (armed && u) {
+      const def = ABILITIES[armed.ability];
+      if (def.kind === "program") return { html: `<b>${def.name}</b>: ${def.param.op === "assemble" ? "click a highlighted tile to build on" : "click one of the four highlighted lines to pick the direction"}. It is queued, not fired: it runs when the hive's next turn begins. Right-click or Esc cancels.`, tone: "act" };
+      return { html: `<b>${def.name}</b>: click a target in the highlighted range.`, tone: "act" };
+    }
+    if (u?.tags.includes("program") && controllable(u)) {
+      const left = PROGRAM_SLOTS - (u.program?.length ?? 0);
+      return { html: `<b>${u.name}:</b> ${u.moveLeft > 0 && !u.program?.length ? `step first if you want (${u.moveLeft} tiles), then ` : ""}${left > 0 ? `queue <b>${left} instruction${left === 1 ? "" : "s"}</b> from the bar below` : "its program is written (<b>Rewrite</b> to change it)"}. Everyone sees them painted on the floor; they run when the hive's next turn begins. An empty slot fills itself.`, tone: "act" };
+    }
+    return { html: "<b>Hive phase:</b> press <b>Auto-act minions</b> (right panel), or click an enemy to move it and use its abilities yourself. Then press <b>End hive phase</b>.", tone: "act" };
+  }
+  return { html: "", tone: "" };
+}
+function updateHint() {
+  const h = $("hint");
+  const { html, tone } = hintText();
+  const key = html + tone;
+  if (key !== lastHint) {
+    lastHint = key;
+    h.innerHTML = html ? `<span>${html}</span>` : "";
+    h.className = tone;
+    h.style.display = html ? "flex" : "none";
+    h.title = html ? h.textContent ?? "" : ""; // all of it on hover, should a narrow screen cut it short
+  }
+  // The guidance sits in a strip of its own above the board, never over it: the board is laid out in what is left.
+  // (the strip's height is fixed, so this changes only when the strip comes or goes, not with its wording)
+  const hh = html ? h.offsetHeight : 0;
+  if (hh !== lastHintH) {
+    lastHintH = hh;
+    $("stage").style.setProperty("--hint-h", hh + "px");
+    resize();
+  }
+  const eb = $("endbtn");
+  const u = selUnit();
+  const show = !!(view && view.phase === "players" && u && u.side === "hero" && controllable(u));
+  eb.style.display = show ? "block" : "none";
+}
+setInterval(updateHint, 120);
+$("endbtn").onclick = () => { const u = selUnit(); if (u && controllable(u)) endTurn(u); };
+
+// ============================================================== render loop
+let dpr = window.devicePixelRatio || 1;
+function resize() {
+  // (the canvas, not the stage: the guidance strip takes the top of the stage for itself)
+  const w = cv.clientWidth, h = cv.clientHeight;
+  dpr = window.devicePixelRatio || 1;
+  cv.width = Math.floor(w * dpr);
+  cv.height = Math.floor(h * dpr);
+}
+window.addEventListener("resize", resize);
+
+/** The area an ability covers, as the board draws it: where, how big, in what colour, and whom to mark inside it. */
+function aoeOf(u: ViewUnit, def: AbilityDef, center: Pos): NonNullable<Ui["aoe"]> {
+  const blast = def.kind === "aoe" || def.kind === "aoeSelf";
+  const helps = ["heal", "massHeal", "bless"].includes(def.kind);
+  const color = blast ? DAMAGE_COLORS[def.param?.type] ?? "#ff7a32"
+    : def.kind === "pack" || def.kind === "packMove" ? "#7fe8d0" : def.kind === "elemental" ? "#e0b070" : def.kind === "zone" ? "#62c44c"
+    : def.kind === "lore" ? "#8ee8ff" : helps ? "#9fe88a" : "#ffe9a0";
+  // a hero's blast burns friend and foe alike; the Vir's own blasts pass over the Vir
+  const hero = u.side === "hero";
+  return { center, radius: def.radius ?? (def.kind === "aoeSelf" ? 4 : 1), color, side: u.side, mark: blast && hero ? "all" : helps ? "friends" : "foes", warnFriends: blast && hero };
+}
+
+function buildUi(): Ui {
+  const ui: Ui = { sel, hover: hoverTile, role: me.role, myHeroId: me.heroId };
+  if (!view?.room) return ui;
+  ui.programs = programsUi();
+  const u = selUnit();
+  if (placing) { return ui; }
+  const myEcho = u && echoSel ? view.units.find((o) => o.templ === "echo" && o.owner === u.id) : undefined;
+  if (u && myEcho && !armed) {
+    // commanding the echo: ring on the echo, where it may go, and which enemies it can strike
+    ui.sel = myEcho.id;
+    if (controllable(u)) {
+      ui.range = validTargetTiles(u, ABILITIES["echoPlace"]).targets;
+      const tg = new Set<number>();
+      for (const o of view.units) if (o.side !== u.side && !o.down && !o.burrowed && dist(o.pos, myEcho.pos) <= 1) tg.add(o.pos.y * view.room.w + o.pos.x);
+      ui.targets = tg;
+    }
+    return ui;
+  }
+  // The mouse is over an ability button: show on the board how far it reaches, or the area it covers, before it is used.
+  const peek = u && !armed && hoverAbility && kitOf(u).abilities.includes(hoverAbility) ? ABILITIES[hoverAbility] : null;
+  if (u && peek && peek.kind === "sunbeam") { ui.range = validTargetTiles(u, peek).range; return ui; } // the four lanes it could take
+  if (u && peek && peek.kind === "program") {
+    // an instruction of the Warden: the lines or tiles it can be aimed at, or (Slam, Clamp) the shape itself
+    if (peek.target === "tile") ui.range = validTargetTiles(u, peek).range;
+    else ui.aoe = programAoe(u, peek);
+    return ui;
+  }
+  if (u && peek && (peek.range || peek.kind === "aoeSelf")) {
+    if (peek.kind === "aoeSelf") ui.aoe = aoeOf(u, peek, u.pos);
+    else if (peek.target === "none" || peek.target === "self") ui.aoe = { ...aoeOf(u, peek, u.pos), radius: peek.range, square: true };
+    else { const { range, targets } = validTargetTiles(u, peek); ui.range = range; ui.targets = peek.target === "tile" && peek.radius ? null : targets; }
+    return ui;
+  }
+  if (u && controllable(u)) {
+    if (armed && armed.ability !== "feed") {
+      const def = ABILITIES[armed.ability];
+      const { range, targets } = validTargetTiles(u, def);
+      // An area spell can be aimed at any tile in range: boxing every one of them in red buried the blast itself.
+      // The range is washed gold, and the area under the mouse gets its own bright outline.
+      ui.range = range; ui.targets = def.kind === "program" || def.kind === "sunbeam" || (def.target === "tile" && def.radius) ? null : targets;
+      if (def.kind === "program") { if (hoverTile && range.has(hoverTile.y * view.room.w + hoverTile.x)) ui.aoe = programAoe(u, def, hoverTile); }
+      else if (def.kind === "sunbeam") { if (hoverTile && range.has(hoverTile.y * view.room.w + hoverTile.x)) ui.aoe = sunbeamAoe(u, def, hoverTile); }
+      else if (def.radius && hoverTile && range.has(hoverTile.y * view.room.w + hoverTile.x)) ui.aoe = aoeOf(u, def, hoverTile);
+      if (def.kind === "aoeSelf") ui.aoe = aoeOf(u, def, u.pos);
+    } else if (!armed && u.moveLeft > 0) {
+      const map = reachC(u);
+      ui.reach = new Map([...map].filter(([i]) => !occupied({ x: i % view!.room!.w, y: (i / view!.room!.w) | 0 }, u.id)).map(([i, n]) => [i, n.cost]));
+      if (hoverTile) {
+        const hi = hoverTile.y * view.room.w + hoverTile.x;
+        if (map.has(hi) && !occupied(hoverTile, u.id)) {
+          const path: Pos[] = [];
+          let cur = hi;
+          while (cur !== -1) { path.push({ x: cur % view.room.w, y: (cur / view.room.w) | 0 }); cur = map.get(cur)!.prev; }
+          ui.path = path.reverse();
+        }
+      }
+    }
+  }
+  return ui;
+}
+
+let lastDrawErr = 0;
+let lastFrameAt = 0;
+function drawOnce(t: number) {
+  lastFrameAt = performance.now();
+  try {
+    layout = draw(cv, view, buildUi(), t, dpr);
+  } catch (e) {
+    const now = Date.now();
+    if (now - lastDrawErr > 3000) { lastDrawErr = now; console.error("draw failed", e); }
+    // drop any effect that might be poisoned so the board comes back
+    try { R.fx.length = 0; } catch {}
+  }
+}
+function frame(t: number) {
+  requestAnimationFrame(frame); // schedule first: a drawing error must never stop the loop
+  drawOnce(t);
+}
+// Browsers pause animation frames for tabs in the background. Keep the board (and click positions) current anyway.
+setInterval(() => {
+  const st = $("stage");
+  if (st.clientWidth > 0 && Math.abs(Math.floor(st.clientWidth * dpr) - cv.width) > 1) resize(); // a missed resize notification
+  if (performance.now() - lastFrameAt > 400) drawOnce(performance.now());
+}, 250);
+
+// ============================================================== boot
+resize();
+new ResizeObserver(resize).observe($("stage"));
+renderAll();
+/** Painted surfaces for the interface: leather on the side panels, old wood on the top and bottom bars (art/panel.jpg, art/bar.jpg). */
+function applyTextures() {
+  const root = document.documentElement;
+  for (const k of ["panel", "bar", "frame"]) {
+    const url = k === "frame" ? frameUrl() : artUrl(k);
+    if (url && texSet[k] !== url) { texSet[k] = url; root.style.setProperty("--tex-" + k, `url('${url}')`); }
+    root.classList.toggle("tex-" + k, !!url);
+  }
+}
+const texSet: Record<string, string> = {};
+initMap({ send, toast, ask, freeSeat, resetSeats, pickSeat, mine: () => mine, pingArmed: () => pingMode, pingDone: () => { if (pingMode) setPing(false); } });
+loadArt(() => { lastOverlayKey = ""; try { applyTextures(); renderAll(); } catch {} }); // portraits redraw once a picture arrives
+loadSounds(); // recordings in the sounds/ folder replace the built-in sounds of the same name
+loadMusic(); // tracks in the music/ folder
+setMusic(...musicFor(null));
+connect();
+requestAnimationFrame(frame);
+// Debug/test hook: lets an automated click-bot drive the real UI (real DOM clicks at real pixel positions).
+(window as any).__virband = {
+  get view() { return view; }, get me() { return me; }, send,
+  get sel() { return sel; }, set sel(v: string | null) { sel = v; echoSel = false; armed = null; renderAll(); },
+  get armed() { return armed?.ability ?? null; }, get echoSel() { return echoSel; },
+  tileClient(x: number, y: number) {
+    if (!layout) return null;
+    const r = cv.getBoundingClientRect();
+    return { x: r.left + layout.ox + (x + 0.5) * layout.ts, y: r.top + layout.oy + (y + 0.5) * layout.ts };
+  },
+  clickTile(x: number, y: number) {
+    const c = (window as any).__virband.tileClient(x, y);
+    if (!c) return false;
+    cv.dispatchEvent(new MouseEvent("click", { clientX: c.x, clientY: c.y, bubbles: true }));
+    return true;
+  },
+  toast() { const el = $("toast"); return el.style.display === "none" ? "" : el.textContent; },
+  ABILITIES, TEMPLATES, drawToken, R, playEvents, mapClick, get mapState() { return mapState(); },
+  sfx, sfxLog, get sounds() { return soundNames(); }, soundInfo, outputPeak, musicState, setMusicOn, setMuted, setMusic, ignoredFiles,
+};

@@ -1,0 +1,118 @@
+VIRBAND CUSTOM ART
+==================
+
+Put pictures in this folder to use them in the game. PNG, JPG and WEBP all work.
+PROMPTS.md in this folder lists every picture with a ready-made prompt for an image generator.
+
+Ground textures (seamless, seen straight from above)
+  floor.jpg      the cave floor
+  wall.jpg       the rock around it
+
+Room looks (every room has one of five looks, chosen from its name)
+  sand    Weeping Warrens, Larval Pits, Wormwalk, The Sagging Hall        -> floor.jpg / wall.jpg
+  flesh   Gaping Larder, Brood Nursery, Maw Gallery, Dripping Throat, Soap-Slick Gallery
+  bone    Bone-Salt Vault, The Gnawed Crypt, Hollow Reliquary
+  chapel  Chitin Cathedral, Spawning Chancel, Sanspire's Undercroft
+  heart   the boss rooms
+  For each look other than sand:  floor_<look>.jpg  wall_<look>.jpg   (seamless, seen from above)
+  For every look:                 splash_<look>.jpg  (wide painting shown when the party enters the room)
+
+Hazards and props
+  acid.jpg       surface of an acid pool (seamless, seen from above); every pool is filled with it
+  quicksand.jpg  surface of quicksand (seamless, seen from above)
+  terrain.jpg    square picture holding a 3 x 3 grid of objects on a PURE BLACK background, seen from above.
+                 The game removes the black. Cells, left to right, top to bottom:
+                 rubble, rubble, rubble (three different heaps), tunnel mouth, barbed snare, spore pod,
+                 cave-in (cracked ground), bone pile, miner's lantern (the last two are rare set dressing)
+  A look can have its own version: acid_<look>.jpg, quicksand_<look>.jpg, terrain_<look>.jpg
+  Pits and climbing rungs are always drawn by the game.
+
+Key art (wide pictures, about 3:2)
+  lobby.jpg      behind the lobby screen
+  victory.jpg    behind "The delve is won"
+  defeat.jpg     behind "The party falls"
+  retreat.jpg    behind "The party withdraws" (a delve the DM ended early); without it the lobby picture is used
+
+Icon sheets (square pictures holding a 3 x 3 grid of equal cells, read left to right, top to bottom)
+  icons1.jpg     Mimic Blade, Echo Strike, Conjure Echo, Swap Places, Feed Gem, Titan Shove, Fel Shot, Twin Revolvers, Trip Shot
+  icons2.jpg     Menacing Shot, Precision Shot, Slip Away, Gunslinger Dash, Frostbrand, Hasten, Divine Smite, Iron Challenge, Page Cut
+  icons3.jpg     Tome-Fireball, Binding Pages, Scholar's Insight, Healing Page, Mass Healing Chapter, Blessed Margin, Harvest, Tonic, End turn
+  icons4.jpg     (the Vir) Gnash, Soap-Blade, Acid Spit, Erupt, Burrow, Use Tunnel, Rotten Blessing, Maggot Bolt, Brood Call
+  icons5.jpg     (the Vir) Rot Burst, Larval Bolt, Rending Maul, Dissolving Cleave, Vir-Venom Sting, Splinter Shot,
+                 Maggot-Riddled Claws, Maggot Wail, Burst Open
+  icons6.jpg     Hellfire Pulse, Acid Lash, Egg Barrage, Command Echo, then five spare emblems the game does not use yet
+  items.jpg      ruby, sapphire, topaz, emerald, jet, gold, reagent vial, Vir remains, barbed snare
+  The game finds the dark lines between the cells by itself, so the cells of an icon sheet need not be exact thirds,
+  but there must be a thin near-black line between them.
+
+Replacing one ability picture
+  A square picture named icon_<ability>.jpg is used instead of that ability's cell on its sheet.
+  icon_eggBarrage.jpg   Egg Barrage (replaces the third cell of icons6.jpg)
+  icon_surge.jpg        Action Surge (Knife Handle)      these three abilities were added after the sheets were made,
+  icon_disarm.jpg       Deft Hands (Fahar)               so their own file is the only picture they have
+  icon_revive.jpg       Last Page (Zidrani)
+  Borc's nine buttons: icon_silverbeam, icon_rejuvenation, icon_regrowth, icon_entanglingroots, icon_treeform, icon_tranquility,
+  icon_borcrevert, icon_sunbeam, icon_recycle (all painted 2026-11-27).
+  Muddle's ten buttons each have their own file too: icon_thornwhip, icon_conjurepack, icon_sendpack, icon_plantgrowth,
+  icon_remedy, icon_wildshape, icon_monkeylance, icon_callbill, icon_falcondive, icon_revert (Gnome Again).
+  pack.jpg is his spirit pack as it stands on the board (drawn faintly, over whatever is under it).
+  elemental.jpg is his earth spirit as it stands on the board (see-through, in a round window, so it is a close view of the
+  face and shoulders; without the file the game draws a figure of boulders), and icon_conjureelemental.jpg its button
+  (without it the button shows a mountain glyph). Both painted 2026-11-28.
+  The two bosses of 2026-11-22 (painted 2026-11-28; without a file the game draws each one itself):
+  lich.jpg (a crowned skeleton in violet robes), phylactery.jpg (his soul in a jar of glass, bone and gold),
+  warden.jpg (a one-eyed brass machine with a clamp and a cannon, the hive in its seams), drone.jpg (a brass spider-drone with
+  a saw arm and a grub riding under a glass dome).
+  A boss token shows the middle nine tenths of its picture inside a round frame, so keep the head well below the top edge
+  (warden.jpg was shrunk and moved down on its own background for that reason).
+  Their buttons, one file each: icon_gravebolt, icon_rotbloom, icon_lifedrain, icon_graspingdead, icon_hollowscream,
+  icon_raisehollow, icon_phylacterycall (the lich); icon_progbeam, icon_progslam, icon_progclamp, icon_progassemble,
+  icon_progmarch, icon_progrepair, icon_progclear (Rewrite), icon_glitchspray, icon_glitchburst (the Warden);
+  icon_dronesaw (the drone).
+  The <ability> part is the ability's short name inside the game. The names are, in the order of the sheets above:
+    icons1: sword echoStrike echoPlace swap feed shove rifle revolvers tripShot
+    icons2: menaceShot precision hide dash frostbrand haste smite challenge pagecut
+    icons3: fireball bindingPages lore healWord massHeal bless harvest tonic endturn
+    icons4: bite blade2 acidSpit erupt burrow useTunnel rotBlessing maggotBolt brood
+    icons5: rotBurst larvalBolt maul cleave3 imp archer fiendClaws wail burstOpen
+    icons6: hellfire acidLash eggBarrage echoCmd
+  Capital letters in the file name do not matter. Delete the file to go back to the sheet.
+
+Interface surfaces
+  panel.jpg      tall picture (2:3) stretched over each side panel: dark leather, very dark and low contrast
+  bar.jpg        wide picture (3:2) behind the top bar and the ability bar: dark wooden planks
+  frame.jpg      square picture of a window frame that touches all four edges of the picture, with a PURE BLACK inside.
+                 It goes around the lobby, "Room cleared", rejoin and end-of-delve windows. The game makes the black
+                 inside see-through, keeps the four corners as they are and repeats the bars between them.
+                 The frame's bars should be about 6% of the picture thick, the corner pieces at most 12%.
+
+The DM's spawn list shows a small round picture on every button. It uses the pictures already here:
+the monster and boss pictures, terrain.jpg, acid.jpg, quicksand.jpg and items.jpg. Nothing extra is needed.
+
+Heroes
+  knife.png      Knife Handle (his echo uses the same picture, tinted)
+  fahar.png      Fahar
+  zaxon.png      Zaxon
+  zidrani.png    Zidrani
+Mercenaries
+  muddle.png           Muddle, the gnome druid
+  muddle_monkey.png    Muddle as a spider monkey (Wild Shape)
+  muddle_mounted.png   the monkey riding Bill the Bird (Call Bill)
+  borc.png             Borc, the firbolg druid
+  borc_tree.png        Borc as a Tree of Life
+  A hero who changes shape uses <hero>_<shape>.png while in that shape and <hero>_mounted.png while something carries
+  them. Without those files the hero's ordinary picture is used.
+
+Monsters
+  maggotling  soldier  spitter  burrower  archer  priest  mage
+  brute  champion  imp  eggsac
+Bosses
+  pitfiend (Maw of Sanspire)   matriarch (Hive Matriarch)
+
+How characters are shown
+  The game crops a square from the picture, a little below the top (where faces usually are),
+  and shows it as a round token in a metal frame. Portrait-shaped character art works well.
+  If the face gets cut off, crop the picture to a square around the face first.
+
+After adding or changing a picture, everyone refreshes the page. No restart needed.
+Remove the file to go back to the built-in look.

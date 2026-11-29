@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Virband sound check</title>
+<style>
+  body { margin: 0; padding: 24px 16px 60px; background: #100c0a; color: #e8dcc0; font: 15px/1.5 Georgia, serif; }
+  main { max-width: 860px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 4px; color: #d9b36a; letter-spacing: 1px; }
+  p { margin: 6px 0 18px; color: #a89878; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid #2c221c; }
+  .name { width: 120px; font-weight: bold; color: #f0e6cc; }
+  button { background: #2a1f18; color: #e8dcc0; border: 1px solid #6b5332; border-radius: 4px; padding: 6px 12px; font: inherit; cursor: pointer; }
+  button:hover { background: #3a2a1e; border-color: #d9b36a; }
+  button.on { background: #5a1f18; border-color: #e0705a; }
+  code { color: #d9b36a; }
+  #none { display: none; color: #e0705a; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Virband sound check</h1>
+  <p>Every recording in the <code>sounds</code> folder. Click a take to hear it. If one sounds wrong, delete that file
+     from the folder (the button shows its name) and refresh the game; the other takes keep working.
+     Here each file plays at its own raw volume; in the game the loudness is evened out.</p>
+  <div id="musicHead" style="display:none">
+    <h1 style="font-size:20px;margin-top:8px">Music</h1>
+    <p>The tracks in the <code>music</code> folder. Click one to start it, click it again to stop.</p>
+  </div>
+  <div id="music"></div>
+  <h1 style="font-size:20px;margin-top:22px">Sound effects</h1>
+  <p id="none">No recordings found. The game is using its built-in sounds.</p>
+  <div id="list"></div>
+</main>
+<script>
+  let playing = null, lit = null;
+  function play(file, btn) {
+    if (playing) { playing.pause(); playing = null; }
+    if (lit) lit.classList.remove("on");
+    if (lit === btn) { lit = null; return; }
+    playing = new Audio(file.startsWith("/") ? file : "/sounds/" + encodeURIComponent(file));
+    playing.loop = /^ambience/i.test(file);
+    lit = btn; btn.classList.add("on");
+    playing.onended = () => { btn.classList.remove("on"); if (lit === btn) lit = null; };
+    playing.play();
+  }
+  fetch("/sound-list").then((r) => r.json()).then((files) => {
+    const groups = new Map();
+    for (const f of files.sort()) {
+      const m = /^([a-z0-9-]+?)(?:_\d+)?\.(mp3|ogg|wav)$/i.exec(f);
+      if (!m) continue;
+      const k = m[1];
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(f);
+    }
+    if (!groups.size) { document.getElementById("none").style.display = "block"; return; }
+    const list = document.getElementById("list");
+    for (const [name, fs] of groups) {
+      const row = document.createElement("div");
+      row.className = "row";
+      const label = document.createElement("span");
+      label.className = "name"; label.textContent = name;
+      row.appendChild(label);
+      for (const f of fs) {
+        const b = document.createElement("button");
+        b.textContent = f;
+        b.onclick = () => play(f, b);
+        row.appendChild(b);
+      }
+      list.appendChild(row);
+    }
+  });
+  fetch("/music-list").then((r) => r.json()).then((files) => {
+    if (!files.length) return;
+    document.getElementById("musicHead").style.display = "block";
+    const list = document.getElementById("music");
+    const row = document.createElement("div");
+    row.className = "row";
+    for (const f of files.sort()) {
+      const b = document.createElement("button");
+      b.textContent = f;
+      b.onclick = () => play("/music/" + encodeURIComponent(f), b);
+      row.appendChild(b);
+    }
+    list.appendChild(row);
+  });
+</script>
+</body>
+</html>

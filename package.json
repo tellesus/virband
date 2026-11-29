@@ -1,0 +1,23 @@
+{
+  "name": "virband",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Virband: a creepy D&D-inspired tactics game for a DM and four players.",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "node scripts/build.mjs && tsx server/index.ts",
+    "server": "tsx server/index.ts",
+    "sim": "tsx scripts/sim.ts",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "ws": "^8.23.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}
