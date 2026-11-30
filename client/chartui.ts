@@ -26,6 +26,14 @@ let lastSvg = "", lastPanel = "", lastHead = "", lastLore = "", lastRoll = "";
 let built = false;
 
 export const chartState = () => ({ sel, swapFrom, cardKey });
+/** What sailing from where the ship lies to a place costs. (A server from before 2026-11-30 sends no `trips`: its lanes then.) */
+function tripTo(ch: ViewChart, id: number): { days: number; cards: number; lane: boolean; river: boolean; breeds: number } | null {
+  const t = ch.trips?.[id];
+  if (t) return t;
+  const lane = ch.lanes.find((l) => (l.a === ch.at && l.b === id) || (l.b === ch.at && l.a === id));
+  return lane && ch.moves.includes(id) ? { days: lane.days, cards: 1, lane: true, river: !!lane.river, breeds: 0 } : null;
+}
+const daysText = (n: number) => `${n} day${n === 1 ? "" : "s"}`;
 const deps = () => mapDeps();
 const canAct = () => me.role === "dm" || (me.role === "player" && deps().mine().length > 0);
 const seated = () => Object.keys(view?.lobby?.taken ?? {});
@@ -45,14 +53,16 @@ const HIVE_AT = { x: 212, y: 262 };
 // ------------------------------------------------------------ events (sound and small effects)
 export function playChartEvents(events: any[]) {
   const now = performance.now();
+  let wrecks = 0;
   for (const e of events) {
     if (e.t !== "chart") continue;
     switch (e.what) {
-      case "sail": [0, 300, 600].forEach((d) => setTimeout(() => sfx("step", "map-move"), d)); break;
+      case "sail": [0, 300, 600].forEach((d) => setTimeout(() => sfx("step", "map-move"), d)); wrecks = 0; break;
       case "card":
         if (e.card === "wreck") {
-          floats.push({ place: view?.chart?.at ?? 0, text: `a wreck: +${Number(e.gold ?? 0).toLocaleString("en-US")} gold${e.gem ? ", a " + e.gem : ""}`, color: "#ffd98a", until: now + 4200 });
-          setTimeout(() => sfx("loot", "map-loot"), 900);
+          // (a long voyage can pass more than one: each is heard in its turn)
+          floats.push({ place: view?.chart?.at ?? 0, text: `a wreck: +${Number(e.gold ?? 0).toLocaleString("en-US")} gold${e.gem ? ", a " + e.gem : ""}`, color: "#ffd98a", until: now + 4200 + wrecks * 700 });
+          setTimeout(() => sfx("loot", "map-loot"), 900 + wrecks++ * 700);
         } else if (e.card === "pirates" || e.card === "brood") setTimeout(() => sfx("spawn", "map-stir"), 900);
         else if (e.card === "sight") setTimeout(() => sfx("pages", "map-lore"), 900);
         break;
@@ -147,7 +157,7 @@ function drawSvg(v: View, ch: ViewChart) {
   const now = performance.now();
   floats = floats.filter((f) => f.until > now);
   const bg = artUrl("chart");
-  const key = JSON.stringify([ch.places, ch.at, ch.moves, ch.started, sel, swapFrom, floats.map((f) => f.text + f.place), bg ? 1 : 0, v.map?.won, artUrl("hydra") ? 1 : 0]);
+  const key = JSON.stringify([ch.places, ch.at, ch.moves, ch.trips, ch.voyage, ch.started, sel, swapFrom, floats.map((f) => f.text + f.place), bg ? 1 : 0, v.map?.won, artUrl("hydra") ? 1 : 0]);
   if (key === lastSvg) return;
   lastSvg = key;
   const P = ch.places;
@@ -171,6 +181,9 @@ function drawSvg(v: View, ch: ViewChart) {
     if (l.river) continue; // (the river is its own lane, drawn above)
     lanes += `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" class="clane ${live ? "live" : ""}"/>`;
   }
+  // a course across open sand to the place the table is looking at
+  const course = sel !== null && sel !== ch.at && ch.moves.includes(sel) ? tripTo(ch, sel) : null;
+  if (course && !course.lane) lanes += `<line x1="${P[ch.at].x}" y1="${P[ch.at].y}" x2="${P[sel!].x}" y2="${P[sel!].y}" class="clane live course"/>`;
   // the walk to the hive
   lanes += `<line x1="${home.x + 24}" y1="${home.y - 14}" x2="${HIVE_AT.x - 18}" y2="${HIVE_AT.y + 10}" class="cwalk"/>`;
   $("cLanes").innerHTML = lanes;
@@ -182,23 +195,30 @@ function drawSvg(v: View, ch: ViewChart) {
   for (const p of P) {
     const look = LOOK[p.look] ?? LOOK.unknown;
     const here = p.id === ch.at, can = ch.moves.includes(p.id);
+    const trip = can ? tripTo(ch, p.id) : null;
     const art = p.dungeon ? artUrl(DUNGEON_ART[p.dungeon] ?? "") : undefined;
     const big = p.kind !== "mark";
     const r = big ? 30 : 24;
-    s += `<g data-place="${p.id}" class="cplace k-${p.look} ${here ? "here" : ""} ${can ? "can" : ""} ${sel === p.id ? "sel" : ""} ${swapFrom === p.id ? "swap" : ""} ${p.cleared ? "done" : ""}" transform="translate(${p.x} ${p.y})">`;
-    if (can) s += `<circle r="${r + 20}" fill="url(#cGlow)"/>`;
+    s += `<g data-place="${p.id}" class="cplace k-${p.look} ${here ? "here" : ""} ${can ? "can" : ""} ${trip?.lane ? "near" : ""} ${sel === p.id ? "sel" : ""} ${swapFrom === p.id ? "swap" : ""} ${p.cleared ? "done" : ""}" transform="translate(${p.x} ${p.y})">`;
+    if (trip?.lane) s += `<circle r="${r + 20}" fill="url(#cGlow)"/>`; // (the nearest places glow; every place can be made for)
     s += `<circle r="${r}" fill="${look.fill}" stroke="${look.rim}" stroke-width="${big ? 3.5 : 2.5}" class="rim"/>`;
     if (art && !p.cleared) s += `<image href="${art}" x="-27" y="-27" width="54" height="54" clip-path="url(#cRound)" preserveAspectRatio="xMidYMid slice" transform="scale(${(r - 2) / 27})"/><circle r="${r}" fill="none" stroke="${look.rim}" stroke-width="2.5"/>`;
     else s += `<text y="${big ? 10 : 8}" class="cglyph ${big ? "big" : ""}" fill="${look.rim}">${p.cleared ? "✓" : look.glyph}</text>`;
     s += `<text y="${r + 19}" class="cname ${big ? "port" : ""}">${esc(p.name)}</text>`;
+    // how many days away it is from where the ship lies
+    if (trip) s += `<g class="cdays ${trip.breeds ? "breeds" : ""}" transform="translate(${Math.round(r * 0.82)} ${-Math.round(r * 0.82)})"><title>${daysText(trip.days)} from here${trip.river ? ", along the Widebloom" : trip.lane ? "" : ", across open sand"}${trip.breeds ? ". The hive breeds on the way." : ""}</title><circle r="11"/><text y="4">${trip.days}d</text></g>`;
     s += `</g>`;
   }
   $("cPlaces").innerHTML = s;
 
-  // ---- the ship
+  // ---- the ship: where she lies, or where on a voyage she was met
   const at = P[ch.at];
+  const vy = ch.voyage && P[ch.voyage.from] && P[ch.voyage.to] ? ch.voyage : null;
+  const sx = vy ? Math.round(P[vy.from].x + (P[vy.to].x - P[vy.from].x) * vy.f) : at.x;
+  const sy = vy ? Math.round(P[vy.from].y + (P[vy.to].y - P[vy.from].y) * vy.f) - 6 : at.y - (at.kind === "mark" ? 40 : 46);
+  if (vy) $("cLanes").innerHTML += `<line x1="${P[vy.from].x}" y1="${P[vy.from].y}" x2="${P[vy.to].x}" y2="${P[vy.to].y}" class="clane course"/>`;
   $("cShip").innerHTML = ch.started
-    ? `<g transform="translate(${at.x} ${at.y - (at.kind === "mark" ? 40 : 46)})"><g class="cship"><path d="M-17 0 L13 0 L20 -5 L13 -5 L11 -11 L4 -11 L4 -16 L0 -16 L0 -11 L-9 -11 L-11 -5 L-17 -5 Z" fill="#c9923a" stroke="#1a0f08" stroke-width="1.6"/><circle cx="-3" cy="1" r="5.5" fill="#3a2414" stroke="#c9923a" stroke-width="1.4"/><text y="-22" class="cname small">Felis Margarita</text></g></g>`
+    ? `<g transform="translate(${sx} ${sy})"><g class="cship"><path d="M-17 0 L13 0 L20 -5 L13 -5 L11 -11 L4 -11 L4 -16 L0 -16 L0 -11 L-9 -11 L-11 -5 L-17 -5 Z" fill="#c9923a" stroke="#1a0f08" stroke-width="1.6"/><circle cx="-3" cy="1" r="5.5" fill="#3a2414" stroke="#c9923a" stroke-width="1.4"/><text y="-22" class="cname small">Felis Margarita</text></g></g>`
     : "";
   $("cFloat").innerHTML = floats.map((f, i) => { const p = P[f.place]; return p ? `<text x="${p.x}" y="${p.y - 62 - i * 18}" class="cfloat" fill="${f.color}">${esc(f.text)}</text>` : ""; }).join("");
 }
@@ -207,7 +227,7 @@ function drawHead(v: View, ch: ViewChart, m: ViewMap) {
   const inv = v.inventory;
   const dm = me.role === "dm";
   let h = `<div class="mtitle">THE DUNE SEA</div>`;
-  h += `<div class="pill" id="cDay" title="Every lane sailed is a day (the river run is two). A rest in port, a dungeon, a fight lost at sea and a broken boiler each cost a day too.">Day <b>${ch.day}</b></div>`;
+  h += `<div class="pill" id="cDay" title="A lane is a day and the river run two. A course straight across open sand takes as long as it is far. A rest in port, a dungeon, a fight lost at sea and a broken boiler each cost a day too.">Day <b>${ch.day}</b></div>`;
   h += `<div class="pill" id="cGen" title="Time runs fast inside the hive. For every ${ch.perGeneration} days the party is away it breeds another generation, and each one makes every room of the hive harder.">Hive generations <b>${m.clock}</b> · next in <b>${ch.toGeneration}</b> day${ch.toGeneration === 1 ? "" : "s"}${dm && m.clock ? ` <span class="sub">(+${m.clock} budget a hive room)</span>` : ""}</div>`;
   h += `<div class="pill">🪙 ${inv.gold.toLocaleString("en-US")} &nbsp; 🧪 ${inv.reagents}</div>`;
   if (m.growth) h += `<div class="pill" title="Each dungeon won on the Dune Sea, and each primordium node claimed in the hive, teaches every hero a boon of their choice. Relics lie in dungeons, in the hive's caches and in its hoards; a hero carries three at most.">Boons <b>${m.growth.rounds}</b> · Relics <b>${m.growth.relics.length}</b></div>`;
@@ -234,8 +254,8 @@ function bannerText(ch: ViewChart, m: ViewMap): string {
   if (owed.length) return `<b>${owed.map((id) => TEMPLATES[id].name).join(", ")} ${owed.length > 1 ? "have" : "has"} a boon to choose.</b> Pick one on the right, under the hero.`;
   if (!canAct()) return "Pick a hero on the right to come aboard.";
   const here = ch.places[ch.at];
-  if (here.land) return `<b>${esc(here.name)} lies off the bow.</b> Go ashore, or sail on: glowing places can be reached from here.`;
-  return "<b>Where to?</b> Glowing places can be reached from here. Click one, then click it again to sail.";
+  if (here.land) return `<b>${esc(here.name)} lies off the bow.</b> Go ashore, or sail on to any place on the chart.`;
+  return "<b>Where to?</b> She can make for any place on the chart: the number on each is the days it takes. Click one, then click it again to sail.";
 }
 
 function drawPanel(v: View, ch: ViewChart, m: ViewMap) {
@@ -287,9 +307,15 @@ function drawPanel(v: View, ch: ViewChart, m: ViewMap) {
         if (dm) s += `<button class="btn" id="cShow" style="width:100%;margin-top:8px" title="Holds your card up for everyone to read. Write it below, under Your cards.">Hold up ${p.kind === "home" ? "the Queen's audience" : "Midhaven's card"}</button>`;
       }
     } else if (ch.moves.includes(p.id)) {
-      const lane = ch.lanes.find((l) => (l.a === ch.at && l.b === p.id) || (l.b === ch.at && l.a === p.id));
-      s += `<button class="btn go big" id="cGo" ${canAct() ? "" : "disabled"}>Sail here <span style="opacity:.8">(${lane?.days ?? 1} day${(lane?.days ?? 1) > 1 ? "s" : ""}${lane?.river ? ", along the Widebloom" : ""})</span></button>`;
-    } else s += `<div class="sub"><i>No lane runs there from where the ship lies.</i></div>`;
+      const trip = tripTo(ch, p.id) ?? { days: 1, cards: 1, lane: true, river: false, breeds: 0 };
+      s += `<button class="btn go big" id="cGo" ${canAct() ? "" : "disabled"}>Sail here <span style="opacity:.8">(${daysText(trip.days)}${trip.river ? ", along the Widebloom" : trip.lane ? "" : " across open sand"})</span></button>`;
+      // what the voyage risks, before anyone clicks
+      const notes: string[] = [];
+      if (trip.river) notes.push("The river is the quiet road: one travel card for both days.");
+      else if (trip.cards > 1) notes.push(`A longer voyage meets more: ${trip.cards} travel cards, one for each day.`);
+      if (trip.breeds) notes.push(`The hive breeds ${trip.breeds > 1 ? trip.breeds + " more generations" : "another generation"} before she arrives.`);
+      if (notes.length) s += `<div class="sub" id="cTrip" style="margin-top:5px">${notes.join(" ")}</div>`;
+    }
   }
   if (dm && !ch.started && p.kind === "mark") {
     s += `<h3>Arrange</h3><button class="btn ${swapFrom === p.id ? "go" : ""}" id="cSwap">${swapFrom === p.id ? "Now click the mark to swap with…" : "Swap with another mark"}</button> <span class="sub">or just drag it there</span>`;

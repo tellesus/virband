@@ -3,7 +3,7 @@
 // 1. The chart as generated.  2. One expedition at a time.  3. Arranging and beginning.  4. Sailing, days and the
 // hive's clock.  5. Travel cards.  6. The boiler roll.  7. Going ashore.  8. Ports.  9. The shifting sand.
 // 10. The hive inside the chart.  11. A lobby fight stands alone.  12. What players are shown.  13. Whole campaigns
-// played by bots.
+// played by bots.  4b. Sailing straight to any place (his rule of 2026-11-30): days by distance, a card a day.
 import {
   SEA_RULES, beginCombat, checkEnd, damage, dmAction, endDmPhase, endPlayersPhase, enemies, heroes, leaveDelve, liveHeroes, newGame,
   nextRoom, retreatDelve, spawnUnit, startSurface,
@@ -11,7 +11,8 @@ import {
 import { MAIN_HEROES, ROSTER, SITES, SPAWNABLE, TEMPLATES, siteRoster } from "../shared/data";
 import {
   CHART_PLAN, DUNGEONS, HOME, PORT, chartBegin, chartChurch, chartClose, chartDiscard, chartFight, chartLand, chartMoves, chartOpen, chartOutrun,
-  chartRename, chartRest, chartSail, chartSetCard, chartShow, chartSight, chartSwap, chartToHive, generateChart, hiveToChart, laneBetween, lanesFrom, newChart,
+  chartRename, chartRest, chartSail, chartSetCard, chartShow, chartSight, chartSwap, chartToHive, daysByLane, generateChart, hiveToChart, laneBetween, lanesFrom, newChart,
+  tripBetween,
 } from "../shared/chart";
 import {
   mapBegin, mapBoon, mapCamp, mapClearPath, mapClose, mapDiscard, mapEnter, mapHp, mapLoreOutcome, mapMove, mapOpen, mapRelic, mapSetGrowth, mapTonic, newMap,
@@ -173,8 +174,9 @@ const markWith = (ch: Chart, holds: string) => ch.places.find((p) => p.kind === 
 // ================================================================ 4. sailing, days and the hive's clock
 {
   const { g, ch, m } = fresh(31);
-  check("the ship can sail to either first mark or down the river", chartMoves(g).sort().join() === [PORT, 2, 5].sort().join());
-  check("...and nowhere without a lane", !chartSail(g, 3).ok && !chartSail(g, HOME).ok && !chartSail(g, 99).ok && ch.at === HOME);
+  check("the ship can make for any other place on the chart", chartMoves(g).sort().join() === [1, 2, 3, 4, 5, 6, 7].join());
+  const was = JSON.stringify(g.campaign);
+  check("...but not for where she already lies, nor off the chart, and a refusal changes nothing", !chartSail(g, HOME).ok && !chartSail(g, 99).ok && !chartSail(g, -1).ok && ch.at === HOME && JSON.stringify(g.campaign) === was);
   ch.deck = ["calm", "calm", "calm", "calm"];
   const c0 = m.clock;
   check("a lane is a day", chartSail(g, 2).ok && ch.at === 2 && ch.day === 1 && m.clock === c0);
@@ -200,6 +202,101 @@ const markWith = (ch: Chart, holds: string) => ch.places.find((p) => p.kind === 
   for (const to of [2, 3, 4]) { chartSail(g, to); if (g.campaign.chart!.event) break; }
   for (const to of [2, 3, 4]) { chartSail(copy, to); if (copy.campaign.chart!.event) break; }
   check("a chart restored from its save deals the same cards", JSON.stringify(g.campaign) === JSON.stringify(copy.campaign));
+}
+
+// ================================================================ 4b. sailing straight to any place
+{
+  // what a voyage costs, over many charts
+  const bad: string[] = [];
+  for (let seed = 1; seed <= 300; seed++) {
+    const ch = generateChart(seed);
+    for (const a of ch.places) for (const b of ch.places) {
+      const t = tripBetween(ch, a.id, b.id);
+      if (a.id === b.id) { if (t) bad.push(seed + ": a trip to itself"); continue; }
+      if (!t) { bad.push(seed + ": no trip " + a.id + ">" + b.id); continue; }
+      const back = tripBetween(ch, b.id, a.id)!;
+      if (back.days !== t.days || back.cards !== t.cards) bad.push(seed + ": not the same both ways " + a.id + ">" + b.id);
+      const lane = laneBetween(ch, a.id, b.id);
+      if (lane) { if (t.days !== lane.days || !t.lane || t.cards !== (lane.river ? CHART_PLAN.riverCards : lane.days)) bad.push(seed + ": a lane changed " + a.id + ">" + b.id); continue; }
+      if (t.lane || t.river) bad.push(seed + ": open sand called a lane");
+      if (t.days < CHART_PLAN.openSandDays) bad.push(seed + ": open sand in a day " + a.id + ">" + b.id);
+      if (t.days > daysByLane(ch, a.id, b.id)) bad.push(seed + ": slower than going round " + a.id + ">" + b.id);
+      if (t.cards !== t.days) bad.push(seed + ": cards");
+    }
+  }
+  check("300 charts: every pair of places can be sailed; a lane keeps its days; open sand is two days at least and never slower than going round", bad.length === 0, bad.slice(0, 4).join("; "));
+  const ch0 = generateChart(7);
+  const across = tripBetween(ch0, 3, 6)!;
+  check("straight across the middle is quicker than round by the lanes", across.days === 2 && daysByLane(ch0, 3, 6) === 4, across.days + " against " + daysByLane(ch0, 3, 6));
+  check("the far side of the chart is three days from Sanspire", tripBetween(ch0, HOME, 4)!.days === 3 && tripBetween(ch0, HOME, 7)!.days === 3);
+}
+{
+  const { g, ch, m } = fresh(34);
+  ch.deck = ["calm", "calm", "calm", "calm", "calm", "calm"];
+  const c0 = m.clock;
+  check("the party may sail blind for a mark nobody has sighted", !ch.places[4].seen && chartSail(g, 4).ok && ch.at === 4 && g.log.some((l) => /makes for an uncharted mark across open sand: 3 days/.test(l)), g.log.slice(-3).join(" | "));
+  check("a longer voyage takes its days, and the hive breeds on them", ch.day === 3 && m.clock === c0 + 1);
+  check("...and draws a card for each day", ch.deck.length === 3);
+  check("arriving, she sights the place and its neighbours as ever", !!ch.places[4].seen && !!ch.places[3].seen);
+  check("a quiet voyage says so once", g.log.filter((l) => /A quiet run/.test(l)).length === 1);
+  chartSail(g, PORT); ch.deck = ["calm", "calm"];
+  const d = ch.day;
+  chartSail(g, HOME);
+  check("the river run is the quiet road: two days, one card", ch.day === d + 2 && ch.deck.length === 1);
+}
+{
+  // more than one thing met on one voyage: answered one at a time, in order
+  const { g, ch } = fresh(35);
+  ch.deck = ["pirates", "wreck", "sight"];
+  const gold0 = g.campaign.inventory.gold;
+  ch.rng = 7 * 7919;
+  let s = 7;
+  do { ch.rng = s++ * 7919; const c: Game = JSON.parse(JSON.stringify(g)); chartSail(c, 4); chartOutrun(c, MAIN); if (c.campaign.chart!.lastRoll!.n > 1) break; } while (s < 80);
+  check("three days out: the first card stops the ship, the wreck is looted in passing, the sight waits", chartSail(g, 4).ok && ch.event?.card === "pirates" && ch.event.day === 1 && ch.pending?.length === 1 && ch.pending[0].card === "sight" && g.campaign.inventory.gold > gold0);
+  let pv = makeView(g, "player", "knife").chart!;
+  check("the ship is shown where she was met: a sixth of the way along", !!pv.voyage && pv.voyage.from === HOME && pv.voyage.to === 4 && Math.abs(pv.voyage.f - 1 / 6) < 0.001 && pv.moves.length === 0);
+  check("a player is not told what else the voyage holds", !JSON.stringify(makeView(g, "player", "knife")).includes('"pending"'));
+  check("outrunning the first brings up the next", chartOutrun(g, MAIN).ok && g.phase === "chart" && (ch.event as any)?.card === "sight" && (ch.event as any).day === 3 && !ch.pending && chartMoves(g).length === 0);
+  pv = makeView(g, "player", "knife").chart!;
+  check("...further along the same course", Math.abs(pv.voyage!.f - 5 / 6) < 0.001 && !!pv.event?.sight);
+  check("closing the sight ends the voyage: she lies at the place she made for", chartSight(g, "done").ok && ch.event === null && !ch.voyage && !ch.pending && ch.at === 4 && chartMoves(g).length === 7 && !makeView(g, "dm").chart!.voyage);
+}
+{
+  // every way out of a fight brings up what the voyage still holds
+  const { g, ch } = fresh(36);
+  ch.deck = ["pirates", "brood", "pirates"];
+  chartSail(g, 7);
+  check("three days, three things to meet", ch.event?.card === "pirates" && ch.pending?.length === 2 && ch.day === 3);
+  chartFight(g, MAIN); winFight(g);
+  const r1 = leaveDelve(g);
+  check("a fight won: back on the chart the brood is next, and the table is told", g.phase === "chart" && (ch.event as any)?.card === "brood" && r1.events.some((e: any) => e.t === "chart" && e.what === "card" && e.card === "brood") && g.log.some((l) => /The sand boils/.test(l)));
+  chartFight(g, MAIN); loseFight(g); leaveDelve(g);
+  check("a fight lost: a day gone, and the last sail is still coming", g.phase === "chart" && (ch.event as any)?.card === "pirates" && ch.day === 4 && !ch.pending);
+  chartFight(g, MAIN); spawnUnit(g, siteRoster(g.delve!.site!, 0)[0], { x: 18, y: 9 }); beginCombat(g); retreatDelve(g); leaveDelve(g);
+  check("a fight broken off: nothing more to meet, and she sails on", g.phase === "chart" && ch.event === null && !ch.voyage && ch.at === 7 && chartMoves(g).length > 0);
+}
+{
+  // a 1 on the boiler in the middle of a long voyage
+  let broke = -1;
+  for (let s = 1; s < 4000 && broke < 0; s++) { const { g, ch } = fresh(37); ch.deck = ["pirates", "sight"]; chartSail(g, 3); ch.rng = s * 7919; chartOutrun(g, MAIN); if (ch.lastRoll!.n === 1) broke = s * 7919; }
+  const { g, ch } = fresh(37);
+  ch.deck = ["pirates", "sight"];
+  chartSail(g, 3);
+  ch.rng = broke;
+  chartOutrun(g, MAIN);
+  check("the boiler breaks on the first day of two: the three waves, with the sight still to come", g.delve?.site === "stranded" && ch.pending?.length === 1);
+  winFight(g); leaveDelve(g);
+  check("mended, she sails on into what the second day holds", g.phase === "chart" && ch.event?.card === "sight" && ch.event.day === 2);
+}
+{
+  // a chart saved before this rule has no voyage and no day on its card: it plays on
+  const { g, ch } = fresh(38);
+  ch.deck = ["pirates"];
+  chartSail(g, 2);
+  ch.event = { card: "pirates" }; delete ch.voyage; delete ch.pending;
+  const saved: Game = JSON.parse(JSON.stringify(g));
+  const sc = saved.campaign.chart!;
+  check("an older save with sails astern shows the ship at her place and can be answered", !makeView(saved, "dm").chart!.voyage && chartFight(saved, MAIN).ok && (winFight(saved), leaveDelve(saved).ok) && saved.phase === "chart" && sc.event === null && chartSail(saved, 6).ok);
 }
 
 // ================================================================ 5. travel cards
@@ -503,7 +600,8 @@ const markWith = (ch: Chart, holds: string) => ch.places.find((p) => p.kind === 
   ch.deck = ["pirates"]; chartSail(g, 2);
   const all = JSON.stringify(makeView(g, "player", "knife"));
   check("nothing a player is sent on the chart says what the DM has to spend", !all.includes('"budget"') && !all.includes('"deck"') && !all.includes('"rng"'));
-  check("the view says where the ship can go, the day, and the days to the hive's next generation", pv.moves.length === 3 && pv.day === 0 && pv.toGeneration === SEA_RULES.daysPerGeneration && pv.die === 20 && pv.breaks === 1);
+  check("the view says where the ship can go, the day, and the days to the hive's next generation", pv.moves.length === 7 && pv.day === 0 && pv.toGeneration === SEA_RULES.daysPerGeneration && pv.die === 20 && pv.breaks === 1);
+  check("...and what each voyage costs: a lane a day, the river two days and one card, the far marks three days and a generation", pv.trips[2].days === 1 && pv.trips[2].lane && pv.trips[2].breeds === 0 && pv.trips[PORT].days === 2 && pv.trips[PORT].cards === 1 && pv.trips[PORT].river && pv.trips[4].days === 3 && pv.trips[4].cards === 3 && !pv.trips[4].lane && pv.trips[4].breeds === 1 && pv.trips[HOME] === undefined);
   chartFight(g, MAIN);
   check("a fight at sea is marked as part of the campaign for the clients", makeView(g, "player", "knife").delve?.sea === "travel" && makeView(g, "player", "knife").phase === "setup");
 }
@@ -545,8 +643,11 @@ const markWith = (ch: Chart, holds: string) => ch.places.find((p) => p.kind === 
   };
   const mapParty0 = (m: Overworld) => m.party ?? MAIN;
   type Tally = { won: boolean; seaFights: number; seaLost: number; hiveRooms: number; hiveLost: number; days: number; clock: number; boons: number; rolls: number; broke: number };
-  /** `tour`: sail both lanes, landing everywhere, before going in. Otherwise walk east on the first day. */
-  const campaign = (seed: number, tour: boolean, head = CHART_PLAN.hiveHead): Tally => {
+  /**
+   * `tour`: sail both lanes, landing everywhere, before going in. "straight": make straight for each dungeon in turn,
+   * the nearest first, and home (the sail-anywhere rule). Otherwise walk east on the first day.
+   */
+  const campaign = (seed: number, tour: boolean | "straight", head = CHART_PLAN.hiveHead): Tally => {
     const { g, ch, m } = fresh(seed);
     m.clock = head;
     const t: Tally = { won: false, seaFights: 0, seaLost: 0, hiveRooms: 0, hiveLost: 0, days: 0, clock: 0, boons: 0, rolls: 0, broke: 0 };
@@ -564,7 +665,14 @@ const markWith = (ch: Chart, holds: string) => ch.places.find((p) => p.kind === 
       }
     };
     if (tour) {
-      for (const stop of [2, 3, 4, PORT, 7, 6, 5, HOME]) {
+      const stops: number[] = [];
+      if (tour === "straight") {
+        let from = HOME;
+        const left = ch.places.filter((p) => p.holds === "dungeon").map((p) => p.id);
+        while (left.length) { left.sort((a, b) => tripBetween(ch, from, a)!.days - tripBetween(ch, from, b)!.days); from = left.shift()!; stops.push(from); }
+        stops.push(HOME);
+      } else stops.push(2, 3, 4, PORT, 7, 6, 5, HOME);
+      for (const stop of stops) {
         if (!chartSail(g, stop).ok) throw new Error("a bot could not sail to " + stop);
         answer();
         const p = ch.places[ch.at];
@@ -622,11 +730,12 @@ const markWith = (ch: Chart, holds: string) => ch.places.find((p) => p.kind === 
   };
   const heads = process.argv[3] ? process.argv[3].split(",").map(Number) : [CHART_PLAN.hiveHead];
   for (const head of heads) {
-    const walk: Tally[] = [], tour: Tally[] = [];
-    for (let n = 0; n < runs; n++) { walk.push(campaign(9000 + n * 17, false, head)); tour.push(campaign(9000 + n * 17, true, head)); }
+    const walk: Tally[] = [], tour: Tally[] = [], straight: Tally[] = [];
+    for (let n = 0; n < runs; n++) { walk.push(campaign(9000 + n * 17, false, head)); tour.push(campaign(9000 + n * 17, true, head)); straight.push(campaign(9000 + n * 17, "straight", head)); }
     show(`hive ${head} generations old, straight into the hive`, walk);
     show(`hive ${head} generations old, both lanes sailed first`, tour);
-    check(`bot campaigns come to an end (hive ${head} generations old)`, [...walk, ...tour].every((t) => t.won || t.hiveLost > 12));
+    show(`hive ${head} generations old, the three dungeons by straight courses`, straight);
+    check(`bot campaigns come to an end (hive ${head} generations old)`, [...walk, ...tour, ...straight].every((t) => t.won || t.hiveLost > 12));
   }
 }
 

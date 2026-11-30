@@ -131,9 +131,12 @@ Chart a new map and tick **Boons and relics** before Begin (your current map was
 
 ## The chart of the Dune Sea (new 2026-11-29, first-pass numbers; nobody has played it)
 Lobby, "Chart the Dune Sea". It needs no hive map under way: finish or throw away the one you have first.
-- [ ] Does the chart read at a glance: the two ports, the river, the two lanes, what glows?
+- [ ] Does the chart read at a glance: the two ports, the river, the two lanes, the days on each place?
 - [ ] The players see six uncharted marks and learn each one lane ahead. Too little to plan with, or right?
-- [ ] One travel card a lane (5 quiet, 2 wrecks, 2 sights, 2 pirates, 1 brood in twelve). Too many fights on the way, too few?
+- [ ] One travel card a day (5 quiet, 2 wrecks, 2 sights, 2 pirates, 1 brood in twelve). Too many fights on the way, too few?
+- [ ] **Sailing anywhere (new 2026-11-30):** a straight course is 2 or 3 days and a card a day. Did anyone cut across, or is the ring still the better road? Is 3 days to the far marks the right price?
+- [ ] The river run is two days and only one card. Should the quiet road stay quiet?
+- [ ] Two or three things met on one long voyage, one after another: tense, or a slog?
 - [ ] The boiler roll: a d20 the game rolls for everyone, a 1 strands the ship. Is "no other limit on outrunning" right?
 - [ ] Each dungeon is one fight for now. Does winning one feel like it earned a boon for everyone?
 - [ ] Days: a generation every 3. A full tour is about 13 days. Did the table feel the clock, or ignore it?

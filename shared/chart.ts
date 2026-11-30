@@ -9,10 +9,10 @@
 // The DM makes no moves here once the expedition has begun: the travel cards, the shifting sand and the days are all
 // dealt by the game from a seed that is saved with the chart.
 
-import type { Chart, ChartPlace, Game, GameEvent, GemType, LoreCard, Overworld } from "./types";
+import type { Chart, ChartPlace, Game, GameEvent, GemType, LoreCard, Overworld, SeaCard } from "./types";
 import { GEM_TYPES } from "./types";
 import { MERCENARIES, PARTY_MAX, ROSTER, SITES, TEMPLATES, treasureGold } from "./data";
-import { SEA_RULES, log, returnToLobby, seaDays, startSurface } from "./engine";
+import { SEA_RULES, log, returnToLobby, seaDays, seaHooks, startSurface } from "./engine";
 import type { Result } from "./engine";
 import { dealCacheRelics, mapMaxHp } from "./growth";
 import { generateMap, seaGrowthBudget, mapHp, mapParty } from "./overworld";
@@ -22,8 +22,16 @@ export const CHART_PLAN = {
   /** Generations the hive already has when a campaign begins: it has been at this a long time. A stand-alone hive
    *  map starts at 0 and is unchanged. */
   hiveHead: 6,
-  /** The travel deck: one card is drawn for each lane sailed, and the deck is reshuffled when it runs out. */
+  /** The travel deck: one card is drawn for each day under steam, and the deck is reshuffled when it runs out. */
   deck: { calm: 5, pirates: 2, brood: 1, wreck: 2, sight: 2 } as Record<string, number>,
+  /**
+   * The ship can make for any place on the chart (the DM's rule of 2026-11-30). A charted lane takes its own days; a
+   * course across open sand takes a day for every this much of the chart, two at least, and never longer than going
+   * round by the lanes.
+   */
+  dayReach: 240,
+  openSandDays: 2,
+  riverCards: 1, // the two-day run along the Widebloom is the quiet road: one card for both days
   boilerDie: 20, // outrunning rolls this die
   boilerBreaks: 1, // ...and the boiler breaks on this or lower
   wreckGem: 0.35, // chance a wreck holds a gemstone too
@@ -137,6 +145,35 @@ export const canLand = (p: ChartPlace) => p.kind === "mark" && (p.holds === "dun
 /** Days until the hive's next generation, as the chart counts them. */
 export const daysToGeneration = (ch: Chart) => SEA_RULES.daysPerGeneration - (ch.day % SEA_RULES.daysPerGeneration);
 
+/** Days from `a` to `b` going round by the charted lanes alone, the cheapest way. */
+export function daysByLane(ch: { lanes: Chart["lanes"] }, a: number, b: number): number {
+  const best = new Map<number, number>([[a, 0]]);
+  const todo = [a];
+  while (todo.length) {
+    const h = todo.shift()!;
+    for (const l of ch.lanes) {
+      if (l.a !== h && l.b !== h) continue;
+      const o = l.a === h ? l.b : l.a, d = best.get(h)! + l.days;
+      if (d < (best.get(o) ?? Infinity)) { best.set(o, d); todo.push(o); }
+    }
+  }
+  return best.get(b) ?? Infinity;
+}
+export interface Trip { days: number; cards: number; lane: boolean; river: boolean }
+/**
+ * What it takes to sail from one place straight to another: the days, and how many travel cards are drawn on the way.
+ * A longer voyage costs more days and meets more.
+ */
+export function tripBetween(ch: { lanes: Chart["lanes"]; places: { x: number; y: number }[] }, a: number, b: number): Trip | null {
+  const A = ch.places[a], B = ch.places[b];
+  if (!A || !B || a === b) return null;
+  const lane = laneBetween(ch, a, b);
+  if (lane) return { days: lane.days, cards: lane.river ? CHART_PLAN.riverCards : lane.days, lane: true, river: !!lane.river };
+  const far = Math.round(Math.hypot(A.x - B.x, A.y - B.y) / CHART_PLAN.dayReach);
+  const days = Math.min(Math.max(CHART_PLAN.openSandDays, far), daysByLane(ch, a, b));
+  return { days, cards: days, lane: false, river: false };
+}
+
 /** Why the ship cannot sail from where she lies to `to` right now, or null if she can. */
 export function sailBlocked(g: Game, to: number): string | null {
   const ch = g.campaign.chart, m = g.campaign.map;
@@ -145,11 +182,12 @@ export function sailBlocked(g: Game, to: number): string | null {
   if (m.won) return "The hive is dead. There is nothing left to sail for.";
   if (ch.event) return "Something is happening out here. Deal with it first.";
   if (ch.showing) return "Listen first.";
-  if (!ch.places[to] || to === ch.at) return "Pick a place joined to this one by a lane.";
-  if (!laneBetween(ch, ch.at, to)) return "No lane runs there from here.";
+  if (!ch.places[to]) return "There is no such place on the chart.";
+  if (to === ch.at) return "The Felis Margarita already lies there.";
   return null;
 }
-export const chartMoves = (g: Game) => (g.campaign.chart ? lanesFrom(g.campaign.chart, g.campaign.chart.at).filter((id) => !sailBlocked(g, id)) : []);
+/** Everywhere the ship can make for now: any other place on the chart. */
+export const chartMoves = (g: Game) => (g.campaign.chart ? g.campaign.chart.places.map((p) => p.id).filter((id) => !sailBlocked(g, id)) : []);
 
 // ---------------------------------------------------------------- actions
 let EV: GameEvent[] = [];
@@ -162,6 +200,23 @@ function open(g: Game): { ch: Chart; m: Overworld } | null {
   const ch = g.campaign.chart, m = g.campaign.map;
   return g.phase === "chart" && ch && m ? { ch, m } : null;
 }
+/**
+ * The next thing this voyage meets, once the last is answered. Every way out of an encounter comes through here:
+ * a sight closed, a chase outrun, and (by seaHooks.back) every fight at sea however it ended.
+ */
+function nextCard(g: Game) {
+  const ch = g.campaign.chart;
+  if (!ch || ch.event) return;
+  const next = ch.pending?.shift();
+  if (!ch.pending?.length) delete ch.pending;
+  if (!next) { delete ch.voyage; return; }
+  ch.event = next;
+  if (next.card === "sight") log(g, `On the way: ${ch.cards.sights[next.sight ?? 0]?.title ?? TRAVEL_INFO.sight.name}.`);
+  else log(g, `${TRAVEL_INFO[next.card].name}. ${TRAVEL_INFO[next.card].text}`);
+  ev("card", { card: next.card });
+}
+seaHooks.back = (g) => { EV = []; nextCard(g); return EV; };
+
 /** The party sights whatever lies one lane away from where the ship is. */
 function sight(ch: Chart) {
   ch.places[ch.at].seen = true;
@@ -273,7 +328,11 @@ function shiftSands(g: Game, ch: Chart) {
   ev("shift");
 }
 
-/** Sail one lane. A travel card is drawn on the way; arriving in port lets the sand shift. */
+/**
+ * Sail straight to any place on the chart. A travel card is drawn for each day on the way (one for the river run), so
+ * a longer voyage costs more days and meets more; what stops the ship is answered one at a time. Arriving in port
+ * lets the sand shift.
+ */
 export function chartSail(g: Game, to: number): ChartResult {
   EV = [];
   const o = open(g);
@@ -281,34 +340,38 @@ export function chartSail(g: Game, to: number): ChartResult {
   const why = sailBlocked(g, to);
   if (why) return fail(why);
   const { ch, m } = o;
-  const lane = laneBetween(ch, ch.at, to)!;
+  const from = ch.at;
+  const trip = tripBetween(ch, from, to)!;
   const dest = ch.places[to];
-  ev("sail", { from: ch.at, to, days: lane.days });
+  ev("sail", { from, to, days: trip.days });
   ch.at = to;
-  log(g, `The Felis Margarita makes ${dest.kind === "mark" && !dest.seen ? "the next mark" : dest.name}${lane.river ? " along the Widebloom" : ""}: ${lane.days} day${lane.days > 1 ? "s" : ""} under steam.`);
-  seaDays(g, lane.days);
-  // the card for this lane
-  if (!ch.deck.length) ch.deck = freshDeck(ch);
-  const card = ch.deck.shift()!;
-  const info = TRAVEL_INFO[card];
-  if (card === "wreck") {
-    const gold = treasureGold("hoard", 4, (sides) => 1 + Math.floor(draw(ch) * sides));
-    const gem: GemType | undefined = draw(ch) < CHART_PLAN.wreckGem ? GEM_TYPES[Math.floor(draw(ch) * GEM_TYPES.length)] : undefined;
-    const inv = g.campaign.inventory;
-    inv.gold += gold;
-    if (gem) inv.gems[gem]++;
-    log(g, `${info.name}. ${info.text} The party takes off her ${gold.toLocaleString("en-US")} gold${gem ? ` and a ${gem}` : ""}.`);
-    ev("card", { card, gold, gem });
-  } else if (card === "pirates" || card === "brood") {
-    ch.event = { card };
-    log(g, `${info.name}. ${info.text}`);
-    ev("card", { card });
-  } else if (card === "sight" && ch.cards.sights.length) {
-    const n = Math.floor(draw(ch) * ch.cards.sights.length);
-    ch.event = { card: "sight", sight: n };
-    log(g, `On the way: ${ch.cards.sights[n].title}.`);
-    ev("card", { card });
-  } else {
+  log(g, `The Felis Margarita makes for ${dest.kind === "mark" && !dest.seen ? "an uncharted mark" : dest.name}${trip.river ? " along the Widebloom" : trip.lane ? "" : " across open sand"}: ${trip.days} day${trip.days > 1 ? "s" : ""} under steam.`);
+  seaDays(g, trip.days);
+  // the cards for this voyage: a wreck is looted in passing, anything that stops the ship waits its turn
+  const met: SeaCard[] = [];
+  let wrecks = 0;
+  for (let day = 1; day <= trip.cards; day++) {
+    if (!ch.deck.length) ch.deck = freshDeck(ch);
+    const card = ch.deck.shift()!;
+    if (card === "wreck") {
+      const info = TRAVEL_INFO.wreck;
+      const gold = treasureGold("hoard", 4, (sides) => 1 + Math.floor(draw(ch) * sides));
+      const gem: GemType | undefined = draw(ch) < CHART_PLAN.wreckGem ? GEM_TYPES[Math.floor(draw(ch) * GEM_TYPES.length)] : undefined;
+      const inv = g.campaign.inventory;
+      inv.gold += gold;
+      if (gem) inv.gems[gem]++;
+      log(g, `${info.name}. ${info.text} The party takes off her ${gold.toLocaleString("en-US")} gold${gem ? ` and a ${gem}` : ""}.`);
+      ev("card", { card, gold, gem });
+      wrecks++;
+    } else if (card === "pirates" || card === "brood") met.push({ card, day });
+    else if (card === "sight" && ch.cards.sights.length) met.push({ card: "sight", sight: Math.floor(draw(ch) * ch.cards.sights.length), day });
+  }
+  delete ch.pending; delete ch.voyage;
+  if (met.length) {
+    ch.pending = met;
+    ch.voyage = { from, to, n: trip.cards };
+    nextCard(g);
+  } else if (!wrecks) {
     log(g, `${TRAVEL_INFO.calm.name}. ${TRAVEL_INFO.calm.text}`);
     ev("card", { card: "calm" });
   }
@@ -355,6 +418,7 @@ export function chartSight(g: Game, what: string): ChartResult {
       break;
     case "done":
       ch.event = null;
+      nextCard(g); // (a long voyage may have more to meet)
       break;
     default:
       return fail("Unknown outcome.");
@@ -382,9 +446,10 @@ export function chartFight(g: Game, party: string[]): ChartResult {
   if (!mapParty(m).some((id) => party.includes(id))) return fail("Nobody is seated. At least one hero has to be aboard.");
   const seed = Math.floor(draw(ch) * 1e9);
   const kind = site === "stranded" ? "stranded" : "travel";
+  const was = ch.event!;
   ch.event = null;
   const r = fight(g, m, party, site, seed, { kind });
-  if (!r.ok) ch.event = { card };
+  if (!r.ok) ch.event = was;
   return r;
 }
 
@@ -403,16 +468,18 @@ export function chartOutrun(g: Game, party: string[]): ChartResult {
   const n = 1 + Math.floor(draw(ch) * CHART_PLAN.boilerDie);
   ch.lastRoll = { n, day: ch.day };
   ev("roll", { n, die: CHART_PLAN.boilerDie, broke: n <= CHART_PLAN.boilerBreaks });
+  const day = ch.event!.day;
   if (n > CHART_PLAN.boilerBreaks) {
     ch.event = null;
     log(g, `The throttle goes wide open (the boiler roll: ${n} on a d${CHART_PLAN.boilerDie}). The paddlewheels bite, and ${card === "pirates" ? "the sail astern falls away until it is gone" : "the boiling sand falls astern"}.`);
+    nextCard(g); // (a long voyage may have more to meet)
     return done();
   }
   log(g, `The throttle goes wide open (the boiler roll: ${n} on a d${CHART_PLAN.boilerDie}). ${TRAVEL_INFO.stranded.text}`);
   const seed = Math.floor(draw(ch) * 1e9);
   ch.event = null;
   const r = fight(g, m, party, "stranded", seed, { kind: "stranded" });
-  if (!r.ok) ch.event = { card: "stranded" }; // (it still has to be fought: the ship cannot move)
+  if (!r.ok) ch.event = { card: "stranded", ...(day ? { day } : {}) }; // (it still has to be fought: the ship cannot move)
   return r;
 }
 

@@ -3244,13 +3244,19 @@ export function retreatDelve(g: Game): Result {
   return { ok: true, events: EV };
 }
 
+/**
+ * What the chart does when the table comes back to it from a fight: a long voyage may have more to meet (chart.ts sets
+ * this; the engine does not know the travel cards).
+ */
+export const seaHooks: { back?: (g: Game) => GameEvent[] } = {};
+
 /** Leave a finished or called-off delve: back to the overworld map if it was fought there, otherwise the lobby. */
 export function leaveDelve(g: Game, wasMapEncounter = g.delve?.hex !== undefined || !!g.delve?.sea): Result {
   returnToLobby(g);
   const m = g.campaign.map, ch = g.campaign.chart;
   // back to where the table was: the hive map, or the chart if this was a fight at sea
   if (wasMapEncounter && m && m.started) g.phase = ch && !ch.inHive ? "chart" : "map";
-  return { ok: true, events: [] };
+  return { ok: true, events: g.phase === "chart" ? seaHooks.back?.(g) ?? [] : [] };
 }
 
 export function returnToLobby(g: Game): Result {

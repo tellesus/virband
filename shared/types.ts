@@ -226,6 +226,8 @@ export interface ChartPlace {
 export interface ChartLane { a: number; b: number; days: number; river?: boolean }
 /** What kind of fight at sea a delve is: at a place, on a lane, or on the stranded ship. */
 export type SeaKind = "dungeon" | "outcrop" | "travel" | "stranded";
+/** A travel card that stops the ship. `day`: which card of its voyage it was (1 is the first). */
+export interface SeaCard { card: "pirates" | "brood" | "sight" | "stranded"; sight?: number; day?: number }
 export interface Chart {
   seed: number;
   places: ChartPlace[];
@@ -236,8 +238,12 @@ export interface Chart {
   /** Seeded state for the travel cards and the boiler roll: saved, so taking a move back does not roll again. */
   rng: number;
   deck: string[]; // travel cards still to be drawn (reshuffled when it runs out)
-  /** Something met on a lane that the table has to answer before anything else happens. */
-  event: null | { card: "pirates" | "brood" | "sight" | "stranded"; sight?: number };
+  /** Something met on the way that the table has to answer before anything else happens. */
+  event: null | SeaCard;
+  /** What else this voyage meets, in order, once `event` is answered: a long voyage draws a card for every day. */
+  pending?: SeaCard[];
+  /** The voyage those cards belong to (`n` cards drawn), so the ship is drawn where she was met. Gone once all are answered. */
+  voyage?: { from: number; to: number; n: number };
   /** A port's card held up for everyone to read (the DM opens and closes it). */
   showing: null | "queen" | "midhaven";
   inHive: boolean; // the table is looking at the hive map, not the chart

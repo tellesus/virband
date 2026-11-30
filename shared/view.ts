@@ -1,7 +1,7 @@
 import type { Campaign, Chart, ChartLane, Game, Item, Pos, Trap, Fx, Phase, Unit, HeroStats, HexKind, LoreCard, MapHex, MapPath, Overworld, Instr, SeaKind } from "./types";
 import { ABILITIES, ADAPTATIONS, TEMPLATES, headsOf } from "./data";
 import { alive, isHero, visibleSet, conduits, surgeIn, DEVICE, lichOf, wavesOf, waveIn, expeditionMap, SEA_RULES } from "./engine";
-import { CHART_PLAN, DUNGEONS, PLACE_INFO, TRAVEL_INFO, canLand, chartMoves, daysToGeneration, placeLook } from "./chart";
+import { CHART_PLAN, DUNGEONS, PLACE_INFO, TRAVEL_INFO, canLand, chartMoves, daysToGeneration, placeLook, tripBetween } from "./chart";
 import { encounterFor, growthBudget, lockedParty, mapHp, mapMoves, mapParty } from "./overworld";
 import { GROWTH_RULES, boonOffer, boonsOf, growthOn, mapMaxHp, relicById, relicsOf } from "./growth";
 import type { BoonDef, RelicDef } from "./growth";
@@ -152,7 +152,14 @@ export interface ViewChart {
   day: number;
   toGeneration: number; // days until the hive breeds again
   perGeneration: number;
-  moves: number[]; // where the ship can sail now
+  moves: number[]; // where the ship can sail now: any other place on the chart
+  /**
+   * What each of those voyages costs, by place id: days, travel cards drawn on the way, whether it follows a charted
+   * lane (or the river), and how many generations the hive breeds before the ship arrives.
+   */
+  trips: Record<number, { days: number; cards: number; lane: boolean; river: boolean; breeds: number }>;
+  /** While something met on a voyage is unanswered: where on the way the ship was met (`f` from 0 to 1). */
+  voyage?: { from: number; to: number; f: number };
   /** What was met on the lane and has to be answered. A strange sight carries its card (the DM's notes only for the DM). */
   event: null | { card: string; name: string; text: string; sight?: { title: string; text: string; dm?: string } };
   /** A port's card held up for everyone. */
@@ -224,12 +231,20 @@ function makeChartView(g: Game, ch: Chart, isDm: boolean): ViewChart {
       ...(look === "dungeon" && p.dungeon ? { dungeon: p.dungeon } : {}),
     };
   });
+  const moves = g.phase === "chart" ? chartMoves(g) : [];
+  const per = SEA_RULES.daysPerGeneration;
+  const trips: ViewChart["trips"] = {};
+  for (const id of moves) {
+    const t = tripBetween(ch, ch.at, id);
+    if (t) trips[id] = { ...t, breeds: g.campaign.map?.won ? 0 : Math.floor((ch.day + t.days) / per) - Math.floor(ch.day / per) };
+  }
   const sightCard = ch.event?.card === "sight" ? ch.cards.sights[ch.event.sight ?? 0] : undefined;
   const shown = ch.showing ? ch.cards[ch.showing] : undefined;
   return {
     places, lanes: ch.lanes.map((l) => ({ ...l })), at: ch.at, started: ch.started, inHive: ch.inHive, day: ch.day,
     toGeneration: daysToGeneration(ch), perGeneration: SEA_RULES.daysPerGeneration,
-    moves: g.phase === "chart" ? chartMoves(g) : [],
+    moves, trips,
+    ...(ch.event?.day && ch.voyage ? { voyage: { from: ch.voyage.from, to: ch.voyage.to, f: (ch.event.day - 0.5) / Math.max(1, ch.voyage.n) } } : {}),
     event: ch.event ? {
       card: ch.event.card,
       name: sightCard ? sightCard.title : TRAVEL_INFO[ch.event.card]?.name ?? "",

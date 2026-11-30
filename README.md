@@ -156,10 +156,18 @@ and says so, and the game never throws a map away for you.
 - **Yours to write, at any time:** the name of every place (the three dungeon names are placeholders), and **Your
   cards** in the chart's panel: the Queen's audience and Midhaven start blank, and the strange sights at sea are
   placeholders that say so. They are kept with the chart, not in `lore.json`.
-- **Sailing.** Any seated player (or the DM) clicks a glowing place, then clicks it again. The party knows what a mark
-  holds once it has been sighted from one lane away.
-- **Travel cards.** The game draws one card for each lane sailed, from a deck of twelve that is reshuffled when it runs
-  out: 5 quiet runs, 2 wrecks (gold, sometimes a gem, taken at once), 2 strange sights (one of your cards, held up for
+- **Sailing.** Any seated player (or the DM) clicks a place, then clicks it again. The ship can make for **any place
+  on the chart** (the DM's rule of 2026-11-30: "you should be able to travel to any POI, not just around the ring,
+  it's just longer journeys use more time and have more possibility for random encounter"). A charted lane is still 1
+  day and the river run 2. A straight course across open sand takes a day for about every quarter of the chart's
+  width, 2 days at least, and never longer than going round by the lanes: the far marks are 3 days from Sanspire, and
+  straight across the middle is 2 days where the lanes take 4. Every place shows its days from where the ship lies
+  (red when the hive will breed on the way); the three nearest glow. The party knows what a mark holds once it has
+  been sighted from one lane away, and may sail blind for one it has not.
+- **Travel cards.** The game draws one card for **each day** of a voyage (the two-day river run is the quiet road and
+  draws one), so a longer voyage meets more. Wrecks are looted in passing; whatever stops the ship is answered one
+  at a time, in order, with the ship shown part-way along her course. The deck is twelve cards, reshuffled when it
+  runs out: 5 quiet runs, 2 wrecks (gold, sometimes a gem, taken at once), 2 strange sights (one of your cards, held up for
   everyone; you hand out gold, a gem, reagents, mending or a lost day, then **Sail on**), 2 **sails astern** (sand
   pirates) and 1 **brood** (hydra young).
 - **Fight or outrun.** Pirates and the brood stop the ship until the table answers. **Fight** is that fight on the
@@ -180,9 +188,10 @@ and says so, and the game never throws a map away for you.
 - **The shifting sand.** Each time the ship makes port, the sand covers one small outcropping (one the party has not
   landed on, if there is one) and uncovers another where a mark lies empty. What was sighted has to be sighted again.
   The three dungeons are stable rock and never move.
-- **Days and the hive.** Lanes, a rest in port, a dungeon, a fight lost at sea and a broken boiler all cost days, and
+- **Days and the hive.** Sailing, a rest in port, a dungeon, a fight lost at sea and a broken boiler all cost days, and
   **every 3 days the hive breeds a generation** (+1 to your budget in every hive room). A hive on a chart also starts
-  **6 generations old**. A full tour of both lanes with the dungeons is about 12 or 13 days, so about 4 more.
+  **6 generations old**. A full tour of both lanes with the dungeons is about 13 days, so about 4 more; the three dungeons alone by straight
+  courses are about 11.
 - **Boons won at sea do not feed the hive.** On a hive map every round of boons gives you +2 budget a room. On a chart
   that is only true of rounds won inside the hive; rounds won at sea raise your budget in later fights *at sea* by 2
   each instead. (As first drafted they fed the hive too, and bot parties that sailed first did worse in the hive than

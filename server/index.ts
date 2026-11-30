@@ -727,7 +727,7 @@ function handle(c: Client, msg: any) {
         } catch {
           note = "The DM called off the delve."; // an old save without the record: what was picked up stays
         }
-        leaveDelve(game); // a map encounter goes back to the map (a fight at sea, to the chart), as it stood before the fight
+        events.push(...leaveDelve(game).events); // a map encounter goes back to the map (a fight at sea, to the chart), as it stood before the fight
         game.log.push(note);
         for (const cl of clients.values()) send(cl, { type: "error", error: note });
       }
@@ -739,11 +739,11 @@ function handle(c: Client, msg: any) {
     }
     case "endDelve": {
       if (game.phase !== "delveEnd") return reply("The delve isn't over.");
-      leaveDelve(game);
+      events.push(...leaveDelve(game).events); // (back on the chart, a long voyage may have more to meet)
       history.length = 0;
       campaignAtStart = null;
       saveCampaign();
-      broadcast();
+      broadcast(events);
       return;
     }
     case "resetCampaign": {

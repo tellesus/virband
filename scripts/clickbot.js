@@ -1834,7 +1834,11 @@ export async function runChart() {
   await answer("Begin the expedition");
   rec("the expedition begins: the party is fixed and the ship lies at Sanspire", ch().started && view().map.started && view().map.party.length === 4 && ch().at === 0 && !!q("#cShip").innerHTML);
   rec("the top bar counts the day and the days to the hive's next generation", /Day\s*0/.test(q("#cDay").textContent) && /next in\s*3\s*days/.test(q("#cGen").textContent), q("#cGen").textContent);
-  rec("three places glow: the first mark of each lane and Midhaven by the river", ch().moves.slice().sort().join() === "1,2,5" && document.querySelectorAll("#cSvg .cplace.can").length === 3);
+  rec("she can make for any of the seven other places, and each says how many days away it is", ch().moves.slice().sort().join() === "1,2,3,4,5,6,7" && document.querySelectorAll("#cSvg .cplace.can").length === 7 && document.querySelectorAll("#cSvg .cplace .cdays").length === 7, [...document.querySelectorAll("#cSvg .cdays text")].map((t) => t.textContent).join(" "));
+  rec("the three nearest glow: the first mark of each lane and Midhaven by the river", [...document.querySelectorAll("#cSvg .cplace.near")].map((e) => e.dataset.place).sort().join() === "1,2,5");
+  V.chartClick(4); await w(300);
+  rec("a far mark offers a straight course: its days, its travel cards, and what the hive does meanwhile", !!q("#cGo") && /3 days across open sand/.test(q("#cGo").textContent) && /3 travel cards/.test(q("#cTrip").textContent) && /another generation/.test(q("#cTrip").textContent) && !!q("#cSvg .clane.course"), q("#cGo") && q("#cGo").textContent + " / " + (q("#cTrip") || {}).textContent);
+  V.chartClick(0); await w(200);
   rec("no arranging any more", !q("#cSwap") && !q("#cBegin") && !q("#cReroll"));
 
   // ---- sail a whole travel deck out and home again, answering whatever it turns up
@@ -1948,6 +1952,25 @@ export async function runChart() {
   await click(q("#cAway"), 800);
   rec("put away on the chart, the lobby offers the chart", view().phase === "lobby" && document.getElementById("chartOpen").textContent === "Return to the chart");
   await click(document.getElementById("chartOpen"), 800);
+
+  // ---- a straight course across open sand, three days out, answering whatever each day turns up
+  {
+    const far = ch().places.find((p) => ch().trips[p.id] && ch().trips[p.id].days === 3);
+    const day0 = ch().day;
+    await sailTo(far.id);
+    let met = 0, mid = true, stuck = "";
+    for (let i = 0; i < 6 && ch().event && !stuck; i++) {
+      met++;
+      const vy = ch().voyage;
+      if (!vy || vy.to !== far.id || !(vy.f > 0 && vy.f < 1) || !q("#cSvg .clane.course")) mid = false;
+      if (ch().event.card === "sight") { await click(q("#cLore [data-out='done']"), 500); continue; }
+      await click(q("#cOutrun"), 600);
+      if (view().phase !== "chart") { const err = await winFight(); if (err) stuck = err; await click(q("#finish"), 900); }
+    }
+    rec("a straight course of three days is sailed in one go", !stuck && ch().at === far.id && !ch().event && ch().day >= day0 + 3 && view().phase === "chart", stuck || "day " + day0 + " to " + ch().day);
+    rec("whatever was met on the way showed the ship part-way along her course", mid, met ? met + " met" : "nothing met on this voyage");
+    rec("arrived, she lies at the place with no course left on the chart", !ch().voyage && !q("#cSvg .clane.course") && !!q("#cShip").innerHTML);
+  }
   // ---- throw it away
   await click(q("#cDiscard"), 300);
   await answer("Throw it away");
