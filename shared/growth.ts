@@ -31,7 +31,8 @@ export interface BoonDef extends Gain {
   text: string;
 }
 
-export type RelicTier = "minor" | "strong" | "boss";
+/** "shop": bought in a port (shop.ts). Never dealt to a cache or a hoard. */
+export type RelicTier = "minor" | "strong" | "boss" | "shop";
 export interface RelicDef extends Gain {
   id: string;
   tier: RelicTier;
@@ -56,6 +57,7 @@ export const MOD_NOTES: Record<string, string> = {
   rejuvTurns: "Rejuvenation lasts this many rounds longer",
   treeSpeed: "this much faster as a Tree of Life",
   rise: "once between camps, gets back up after falling",
+  lifeline: "hauled out of the open sand for half the damage, and not knocked flat",
 };
 
 /** Numbers in one place, to tune after a real game night. */
@@ -113,6 +115,10 @@ export const RELICS: RelicDef[] = [
   { id: "r_hide", tier: "strong", name: "Dusk Cloak", text: "Once a room, a bonus action: vanish from sight until you attack or cast. Moving does not give you away.", grant: ["relicHide"], rarity: "Rare", tabletop: "Once per short rest, become invisible as a bonus action until the end of your next turn or until you attack." },
   // ---- boss relics: found in that boss's hoard
   { id: "r_lich", tier: "boss", boss: "lich", name: "Shard of the Phylactery", text: "Once between camps: when the wearer falls, they get back up at once with 30% of their health.", mods: { rise: 1 }, rarity: "Very rare", tabletop: "Once per long rest, when you drop to 0 hit points you drop to 1 instead and regain hit points equal to a third of your maximum." },
+  // ---- bought in port (shop.ts): never found
+  { id: "s_lifeline", tier: "shop", name: "Sailor's Lifeline", text: "Hauled out of the open sand, the wearer takes half the battering and keeps their feet.", mods: { lifeline: 1 }, rarity: "Uncommon", tabletop: "Advantage on saving throws against being pushed, pulled or knocked prone." },
+  { id: "s_firecoat", tier: "shop", name: "Salamander-Hide Coat", text: "Half damage from fire.", resist: { fire: 0.5 }, rarity: "Rare", tabletop: "Resistance to fire damage while worn." },
+  { id: "s_respirator", tier: "shop", name: "Resin Respirator", text: "Half damage from poison: spore pods, vapour, venom.", resist: { poison: 0.5 }, rarity: "Rare", tabletop: "Resistance to poison damage while worn." },
   { id: "r_warden", tier: "boss", boss: "warden", name: "Warden's Mainspring", text: "Once a room, for free: move again, up to your speed.", grant: ["relicStride"], rarity: "Very rare", tabletop: "Once per short rest, move up to your speed without using an action, and this movement provokes no opportunity attacks." },
 ];
 

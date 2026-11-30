@@ -21,7 +21,7 @@ let swapFrom: number | null = null; // DM, before the expedition: the first mark
 let downAt: number | null = null; // for drag-to-swap
 let cardKey = "queen"; // DM: which of his cards the editor shows
 let floats: { place: number; text: string; color: string; until: number; ping?: number }[] = [];
-let roll: { n: number; die: number; broke: boolean; until: number } | null = null;
+let roll: { n: number; die: number; broke: boolean; until: number; house?: number; stake?: number; won?: boolean } | null = null;
 let lastSvg = "", lastPanel = "", lastHead = "", lastLore = "", lastRoll = "";
 let built = false;
 
@@ -70,6 +70,13 @@ export function playChartEvents(events: any[]) {
         roll = { n: e.n, die: e.die, broke: !!e.broke, until: now + (e.broke ? 5200 : 4200) };
         sfx("click");
         setTimeout(() => (e.broke ? sfx("boom", "map-rubble") : sfx("dash", "map-climb")), 700);
+        break;
+      case "buy": sfx("loot", "map-loot"); break;
+      case "jelly": sfx("heal", "map-camp"); break;
+      case "dice": // Midhaven's tables: the party's throw and the house's, for everyone to see
+        roll = { n: e.you, die: e.die, broke: !e.won, until: now + 5200, house: e.house, stake: e.stake, won: !!e.won };
+        sfx("click");
+        setTimeout(() => (e.won ? sfx("loot", "map-loot") : sfx("whiff")), 700);
         break;
       case "loot": {
         const bits = [];
@@ -229,7 +236,7 @@ function drawHead(v: View, ch: ViewChart, m: ViewMap) {
   let h = `<div class="mtitle">THE DUNE SEA</div>`;
   h += `<div class="pill" id="cDay" title="A lane is a day and the river run two. A course straight across open sand takes as long as it is far. A rest in port, a dungeon, a fight lost at sea and a broken boiler each cost a day too.">Day <b>${ch.day}</b></div>`;
   h += `<div class="pill" id="cGen" title="Time runs fast inside the hive. For every ${ch.perGeneration} days the party is away it breeds another generation, and each one makes every room of the hive harder.">Hive generations <b>${m.clock}</b> · next in <b>${ch.toGeneration}</b> day${ch.toGeneration === 1 ? "" : "s"}${dm && m.clock ? ` <span class="sub">(+${m.clock} budget a hive room)</span>` : ""}</div>`;
-  h += `<div class="pill">🪙 ${inv.gold.toLocaleString("en-US")} &nbsp; 🧪 ${inv.reagents}</div>`;
+  h += `<div class="pill" title="The party's one purse and pack: gold, reagents (a tonic each)${inv.flasks ? ", frost flasks" : ""}${inv.jelly ? ", royal jelly" : ""}.">🪙 ${inv.gold.toLocaleString("en-US")} &nbsp; 🧪 ${inv.reagents}${inv.flasks ? ` &nbsp; ❄ ${inv.flasks}` : ""}${inv.jelly ? ` &nbsp; 🍯 ${inv.jelly}` : ""}</div>`;
   if (m.growth) h += `<div class="pill" title="Each dungeon won on the Dune Sea, and each primordium node claimed in the hive, teaches every hero a boon of their choice. Relics lie in dungeons, in the hive's caches and in its hoards; a hero carries three at most.">Boons <b>${m.growth.rounds}</b> · Relics <b>${m.growth.relics.length}</b></div>`;
   if (ch.lastRoll) h += `<div class="pill" id="cLast" title="The last boiler roll. Outrunning something rolls a d${ch.die}: on ${ch.breaks === 1 ? "a 1" : ch.breaks + " or lower"} the boiler breaks.">Boiler roll <b>${ch.lastRoll.n}</b></div>`;
   h += `<span style="flex:1"></span>`;
@@ -305,6 +312,7 @@ function drawPanel(v: View, ch: ViewChart, m: ViewMap) {
         s += `<button class="btn big" id="cRest" ${canAct() && tired ? "" : "disabled"} title="Everyone back to full, and whatever is once between camps comes back. It costs a day, and days are what the hive breeds on.">A day ashore: full rest <span style="opacity:.8">(+1 day)</span></button>`;
         if (p.kind === "home") s += `<button class="btn go big" id="cHive" ${canAct() ? "" : "disabled"} title="The hive lies a few miles east of Sanspire, on stable ground. It is open from the first day, and it is where the campaign ends.">Walk to the hive</button>`;
         if (dm) s += `<button class="btn" id="cShow" style="width:100%;margin-top:8px" title="Holds your card up for everyone to read. Write it below, under Your cards.">Hold up ${p.kind === "home" ? "the Queen's audience" : "Midhaven's card"}</button>`;
+        s += tradeHtml(v, ch, p);
       }
     } else if (ch.moves.includes(p.id)) {
       const trip = tripTo(ch, p.id) ?? { days: 1, cards: 1, lane: true, river: false, breeds: 0 };
@@ -357,6 +365,17 @@ function drawPanel(v: View, ch: ViewChart, m: ViewMap) {
   const b = (id: string, fn: () => void) => { const x = el.querySelector<HTMLElement>("#" + id); if (x) x.onclick = fn; };
   const send = (msg: any) => deps().send(msg);
   b("cGo", () => sail(p.id));
+  el.querySelectorAll<HTMLElement>("[data-buy]").forEach((x) => (x.onclick = () => {
+    const gd = ch.shop?.goods.find((q) => q.id === x.dataset.buy);
+    if (!gd) return;
+    deps().ask(`Buy ${gd.name}?`, `${gd.text} It costs ${gd.price.toLocaleString("en-US")} gold of the party's ${v.inventory.gold.toLocaleString("en-US")}. ${gd.kind === "worn" ? "It goes in the pack for a hero to carry, as a relic does. " : ""}Gold spent is not given back.`, [
+      { label: "Buy it", fn: () => send({ type: "chartBuy", id: gd.id }) }, { label: "Not now" },
+    ]);
+  }));
+  el.querySelectorAll<HTMLElement>("[data-stake]").forEach((x) => (x.onclick = () => send({ type: "chartGamble", stake: Number(x.dataset.stake) })));
+  b("cJelly", () => deps().ask("Bring Primordia the reagents?", `${ch.shop?.jellyCost ?? 100} reagents for a single dose of royal jelly. The party has ${v.inventory.reagents}.`, [
+    { label: "Lay them before her", fn: () => send({ type: "chartJelly" }) }, { label: "Not now" },
+  ]));
   b("cLand", () => send({ type: "chartLand" }));
   b("cFight", () => send({ type: "chartFight" }));
   b("cOutrun", () => send({ type: "chartOutrun" }));
@@ -379,7 +398,7 @@ function drawPanel(v: View, ch: ViewChart, m: ViewMap) {
     ]);
   });
   b("cSeats", () => deps().resetSeats(v.lobby?.taken ?? {}, v.lobby?.away ?? []));
-  b("cDiscard", () => deps().ask("Throw this chart away?", "The chart, its hive and everything done on them are gone: days sailed, boons, relics. Gold and gems already found are kept.", [
+  b("cDiscard", () => deps().ask("Throw this chart away?", "The chart, its hive and everything done on them are gone: days sailed, boons, relics, and whatever was bought to wear or fitted to the ship. Gold spent is not given back. Gold, gems, reagents, flasks and royal jelly still in the pack are kept.", [
     { label: "Throw it away", cls: "danger", fn: () => send({ type: "chartDiscard" }) }, { label: "Cancel" },
   ]));
   const csel = el.querySelector<HTMLSelectElement>("#cCard");
@@ -393,6 +412,40 @@ function drawPanel(v: View, ch: ViewChart, m: ViewMap) {
       deps().toast("Saved “" + t.value.trim() + "”.");
     });
   }
+}
+
+/**
+ * What the port the ship lies in has to sell (shop.ts), the tables at Midhaven, and Primordia's royal jelly at
+ * Sanspire. Drawn only when the server sends a shop (one from before 2026-11-30 does not).
+ */
+function tradeHtml(v: View, ch: ViewChart, p: ViewPlace): string {
+  const shop = ch.shop;
+  if (!shop) return "";
+  const gp = (n: number) => n.toLocaleString("en-US");
+  const here = shop.goods.filter((gd) => gd.here), other = shop.goods.filter((gd) => !gd.here);
+  let s = `<h3 id="cTrade">Trade at ${esc(p.name)} <span class="sub" style="text-transform:none;letter-spacing:0">the party has 🪙 ${gp(v.inventory.gold)}</span></h3>`;
+  for (const gd of here) {
+    const kind = gd.kind === "ship" ? "fitted to the ship" : gd.kind === "worn" ? "worn: takes a relic slot" : `used up · ${gd.left} left here`;
+    s += `<div class="card cgood ${gd.bought ? "got" : ""}" data-good="${gd.id}"><div class="nm">${esc(gd.name)} <span class="cprice">${gp(gd.price)} gold</span></div><div class="sub">${esc(gd.text)} <i>(${kind})</i></div>`;
+    if (gd.bought) s += `<div class="chips"><span class="chip" style="color:#c8f08a;border-color:#4a7a2e">bought</span></div>`;
+    else s += `<button class="btn small ${gd.why ? "" : "go"}" data-buy="${gd.id}" ${canAct() && !gd.why ? "" : "disabled"}>Buy</button>${gd.why ? ` <span class="sub">${esc(gd.why)}</span>` : ""}`;
+    s += `</div>`;
+  }
+  if (p.kind === "home") {
+    const have = v.inventory.reagents, need = shop.jellyCost;
+    s += `<div class="card cgood"><div class="nm">Royal jelly <span class="cprice">${need} reagents</span></div><div class="sub">Not for sale. Primordia has a single dose brought out for whoever lays ${need} reagents before her. Shared out on the chart or in the hive, it makes the whole party whole and brings back whatever is once between camps, and no time passes.</div>` +
+      `<button class="btn small ${have >= need ? "go" : ""}" id="cJelly" ${canAct() && have >= need ? "" : "disabled"}>Bring her ${need} reagents</button>${have < need ? ` <span class="sub">The party has ${have}.</span>` : ""}</div>`;
+  }
+  if (p.kind === "port") {
+    s += `<div class="card cgood"><div class="nm">The tables</div><div class="sub">One throw each time the ship makes port here. The game rolls a d${shop.die} for the party and one for the house, for everyone to see: the higher wins the stake, and a tie is the house's.</div>`;
+    if (shop.gambled) s += `<div class="sub"><i>The party has had its throw this port call.</i></div>`;
+    else s += `<div class="give">` + shop.stakes.map((n) => `<button class="btn small" data-stake="${n}" ${canAct() && v.inventory.gold >= n ? "" : "disabled"}>Stake ${gp(n)}</button>`).join("") + `</div>`;
+    s += `</div>`;
+  }
+  const fitted = [shop.ship.glass ? "the lookout's long glass" : "", shop.ship.gun ? "a swivel gun" : ""].filter(Boolean);
+  if (fitted.length) s += `<div class="sub" id="cFitted" style="margin:2px 0 6px">Fitted to the Felis Margarita: ${fitted.join(", ")}.</div>`;
+  if (other.length) s += `<div class="sub" style="margin:2px 0 8px;opacity:.8">At ${esc(ch.places.find((q) => q.kind !== "mark" && q.id !== p.id)?.name ?? "the other port")}: ${other.map((gd) => `${esc(gd.name)} (${gp(gd.price)})${gd.bought ? " ✓" : ""}`).join(", ")}.</div>`;
+  return s;
 }
 
 /** A card held up over the chart: a strange sight met at sea, or a port's card. */
@@ -427,7 +480,7 @@ function drawLore(ch: ViewChart) {
 function drawRoll() {
   const now = performance.now();
   if (roll && roll.until <= now) roll = null;
-  const key = roll ? `${roll.n}/${roll.until}` : "";
+  const key = roll ? `${roll.n}/${roll.house}/${roll.until}` : "";
   if (key === lastRoll) return;
   lastRoll = key;
   let el = document.getElementById("cRoll");
@@ -435,6 +488,11 @@ function drawRoll() {
   const breaks = view?.chart?.breaks ?? 1;
   if (!roll) { el.className = ""; el.innerHTML = ""; return; }
   el.className = "show" + (roll.broke ? " broke" : "");
+  if (roll.house !== undefined) { // a throw at Midhaven's tables
+    el.innerHTML = `<div style="display:flex;gap:26px;justify-content:center"><div><div class="die">${roll.n}</div><div class="sub">the party</div></div><div><div class="die" style="opacity:.8">${roll.house}</div><div class="sub">the house</div></div></div>` +
+      `<div class="what">${roll.won ? "THE PARTY WINS" : roll.n === roll.house ? "A TIE: THE HOUSE'S" : "THE HOUSE WINS"}</div><div class="sub">${roll.won ? "+" : "−"}${Number(roll.stake ?? 0).toLocaleString("en-US")} gold, at the tables</div>`;
+    return;
+  }
   el.innerHTML = `<div class="die">${roll.n}</div><div class="what">${roll.broke ? "THE BOILER'S BLOWN" : "SHE RUNS"}</div><div class="sub">the boiler roll, on a d${roll.die}: ${breaks === 1 ? "a 1" : breaks + " or lower"} breaks it</div>`;
 }
 

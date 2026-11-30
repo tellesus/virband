@@ -21,6 +21,7 @@ import {
 import type { ChartResult } from "../shared/chart";
 import { DEFAULT_LORE } from "../shared/lore";
 import { autoActAll, autoActUnit } from "../shared/ai";
+import { chartBuy, chartGamble, chartJelly, shareJelly } from "../shared/shop";
 import { PARTY_MAX, ROSTER, TEMPLATES } from "../shared/data";
 import { makeView } from "../shared/view";
 import type { Campaign, Game, GameEvent, LoreCard } from "../shared/types";
@@ -454,6 +455,24 @@ function handle(c: Client, msg: any) {
       snapshot();
       const r: MapResult = msg.type === "mapBoon" ? mapBoon(game, String(msg.hero), String(msg.boon))
         : mapRelic(game, msg.index | 0, typeof msg.hero === "string" && msg.hero ? msg.hero : null);
+      if (!r.ok) { history.pop(); return reply(r.error); }
+      events.push(...r.events);
+      saveCampaign();
+      broadcast(events);
+      return;
+    }
+    // ---- what gold buys in port, the tables, and royal jelly (shop.ts): the table's business, like sailing
+    case "chartBuy":
+    case "chartGamble":
+    case "chartJelly":
+    case "shareJelly": {
+      if (c.role !== "dm" && !(c.role === "player" && mineOf(c).length)) return reply("Pick a hero first.");
+      if (!onExpedition()) return reply("The chart isn't open.");
+      snapshot();
+      const r = msg.type === "chartBuy" ? chartBuy(game, String(msg.id))
+        : msg.type === "chartGamble" ? chartGamble(game, msg.stake | 0)
+        : msg.type === "chartJelly" ? chartJelly(game)
+        : shareJelly(game);
       if (!r.ok) { history.pop(); return reply(r.error); }
       events.push(...r.events);
       saveCampaign();

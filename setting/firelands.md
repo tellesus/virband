@@ -114,3 +114,23 @@ Sent after reading the draft of the chart, where the ship could outrun a fight a
 What follows from that for the game: outrunning is a roll, and a 1 strands the ship for one long fight in three waves.
 Not told, and decided by the game's author until he says otherwise: which die (a d20), who the attackers are, how a
 wave arrives, and whether outrunning is limited in any other way.
+
+### The Felis Margarita's boiler, royal jelly, and the shop (his notes, 2026-11-30)
+
+Sent after reading the draft of a shop for the two ports, which had sold "a bunker of good coal":
+
+> The Felis operates on magical stone that can have its heat turned up and down so it doesn't use coal, it does still vent steam and have stacks though.
+
+> The spyglass is cool but maybe have it reveal things within a larger than default radius instead of seeing everything
+
+> Lets not do the resin plate their AC is already too high ;)
+
+> You can turn in 100 reagents for a single dose of royal jelly in Sanspire with Primordia
+
+> Add an "arcanomechanic grappling hook" that lets you attach to a high place within 7 squares and swing to any spot within 7 squares of that high place as a very rare magic item with a price of 40k gold
+
+What follows from that for the game: nothing aboard burns coal (the draft's coal item was dropped, not re-skinned:
+how the stone works is his to say); she has stacks and vents steam; the party's armour is not to be raised by anything
+bought; royal jelly comes from Primordia herself, for reagents, not gold. Not told, and decided by the game's author
+until he says otherwise: what a dose of royal jelly does in a fight or on the chart, what counts as "a high place"
+out on the Dune Sea (where there are no tall cave walls), and how often the hook can be used.

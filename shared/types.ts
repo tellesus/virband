@@ -250,6 +250,10 @@ export interface Chart {
   /** The DM's own cards: the two ports, and the strange sights met at sea. All of it is his to rewrite. */
   cards: { queen: LoreCard; midhaven: LoreCard; sights: LoreCard[] };
   lastRoll?: { n: number; day: number }; // the last boiler roll, for the screen
+  /** What has been fitted to the Felis Margarita on this chart (shop.ts). */
+  ship?: { glass?: boolean; gun?: boolean };
+  /** What the party has bought on this chart. `flasksSold` and `gambled` start again each time the ship makes port. */
+  shop?: { bought: string[]; flasksSold?: number; gambled?: boolean };
   shifts: number; // how many times the sand has moved
 }
 
@@ -280,7 +284,8 @@ export interface Campaign {
   delvesCompleted: number;
   delvesAttempted: number;
   adaptations: string[]; // approved adaptation ids
-  inventory: { gems: Record<GemType, number>; reagents: number; gold: number };
+  /** `flasks` and `jelly`: frost flasks bought at Midhaven and doses of royal jelly from Primordia (shop.ts). */
+  inventory: { gems: Record<GemType, number>; reagents: number; gold: number; flasks?: number; jelly?: number };
   lifetime: Record<string, HeroStats>;
   history: { date: string; result: string; rooms: number; summary: string }[];
   map?: Overworld | null;

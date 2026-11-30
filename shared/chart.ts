@@ -32,6 +32,8 @@ export const CHART_PLAN = {
   dayReach: 240,
   openSandDays: 2,
   riverCards: 1, // the two-day run along the Widebloom is the quiet road: one card for both days
+  sightDays: 1, // the party knows what a mark holds once the ship lies within this many days' sail of it
+  glassDays: 2, // ...and this many with the lookout's long glass (bought at Midhaven, shop.ts)
   boilerDie: 20, // outrunning rolls this die
   boilerBreaks: 1, // ...and the boiler breaks on this or lower
   wreckGem: 0.35, // chance a wreck holds a gemstone too
@@ -83,6 +85,7 @@ function mulberry(seed: number) {
   };
 }
 /** The chart's own dice: one step of its saved state. */
+export const chartDice = (ch: Chart) => draw(ch);
 function draw(ch: Chart): number {
   let t = (ch.rng = (ch.rng + 0x6d2b79f5) >>> 0);
   t = Math.imul(t ^ (t >>> 15), t | 1);
@@ -217,11 +220,16 @@ function nextCard(g: Game) {
 }
 seaHooks.back = (g) => { EV = []; nextCard(g); return EV; };
 
-/** The party sights whatever lies one lane away from where the ship is. */
+/**
+ * The party sights whatever lies near the ship: a day's sail away (which is one lane), or two days' with the
+ * lookout's long glass aboard.
+ */
 function sight(ch: Chart) {
   ch.places[ch.at].seen = true;
-  for (const id of lanesFrom(ch, ch.at)) ch.places[id].seen = true;
+  const reach = ch.ship?.glass ? CHART_PLAN.glassDays : CHART_PLAN.sightDays;
+  for (const p of ch.places) { const t = tripBetween(ch, ch.at, p.id); if (t && t.days <= reach) p.seen = true; }
 }
+export const lookOut = (ch: Chart) => sight(ch);
 
 /** Chart a new campaign and open it for the DM to arrange. One expedition at a time: a hive map under way stays. */
 export function newChart(g: Game, seed: number, cards: LoreCard[]): ChartResult {
@@ -375,7 +383,10 @@ export function chartSail(g: Game, to: number): ChartResult {
     log(g, `${TRAVEL_INFO.calm.name}. ${TRAVEL_INFO.calm.text}`);
     ev("card", { card: "calm" });
   }
-  if (dest.kind !== "mark") shiftSands(g, ch);
+  if (dest.kind !== "mark") {
+    shiftSands(g, ch);
+    if (ch.shop) { delete ch.shop.flasksSold; delete ch.shop.gambled; } // a new port call: fresh stock, and the tables take the party again
+  }
   sight(ch);
   if (dest.kind === "mark") log(g, dest.holds === "sand" ? "The mark is open sand. If there was rock here, it is covered." : dest.cleared ? `${dest.name}: the party has been here already.` : `${dest.name} lies off the bow.`);
   void m;

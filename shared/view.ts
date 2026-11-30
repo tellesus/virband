@@ -2,6 +2,7 @@ import type { Campaign, Chart, ChartLane, Game, Item, Pos, Trap, Fx, Phase, Unit
 import { ABILITIES, ADAPTATIONS, TEMPLATES, headsOf } from "./data";
 import { alive, isHero, visibleSet, conduits, surgeIn, DEVICE, lichOf, wavesOf, waveIn, expeditionMap, SEA_RULES } from "./engine";
 import { CHART_PLAN, DUNGEONS, PLACE_INFO, TRAVEL_INFO, canLand, chartMoves, daysToGeneration, placeLook, tripBetween } from "./chart";
+import { GOODS, SHOP_RULES, buyBlocked, flasksLeft, goodText } from "./shop";
 import { encounterFor, growthBudget, lockedParty, mapHp, mapMoves, mapParty } from "./overworld";
 import { GROWTH_RULES, boonOffer, boonsOf, growthOn, mapMaxHp, relicById, relicsOf } from "./growth";
 import type { BoonDef, RelicDef } from "./growth";
@@ -169,6 +170,17 @@ export interface ViewChart {
   shifts: number;
   /** The DM's cards, to rewrite: the two ports and the strange sights. */
   cards?: { queen: LoreCard; midhaven: LoreCard; sights: LoreCard[] };
+  /**
+   * What gold buys, once the expedition has begun (shop.ts). `here`: sold where the ship lies. `why`: the reason it
+   * cannot be bought right now, in words. `left`: how many of a thing that restocks are still for sale.
+   */
+  shop?: {
+    goods: { id: string; name: string; text: string; price: number; kind: string; port: string; here: boolean; bought: boolean; left?: number; why?: string }[];
+    ship: { glass: boolean; gun: boolean };
+    sight: number; // days' sail the party sights marks from
+    stakes: number[]; gambled: boolean; die: number;
+    jellyCost: number;
+  };
 }
 
 export interface ViewHex {
@@ -256,6 +268,22 @@ function makeChartView(g: Game, ch: Chart, isDm: boolean): ViewChart {
     die: CHART_PLAN.boilerDie, breaks: CHART_PLAN.boilerBreaks,
     shifts: ch.shifts,
     ...(isDm ? { cards: ch.cards } : {}),
+    ...(ch.started ? {
+      shop: {
+        goods: GOODS.map((gd) => {
+          const why = g.phase === "chart" ? buyBlocked(g, gd.id) : "Not now.";
+          return {
+            id: gd.id, ...goodText(gd), price: gd.price, kind: gd.kind, port: gd.port, here: ch.places[ch.at].kind === gd.port,
+            bought: gd.kind !== "flask" && !!ch.shop?.bought.includes(gd.id),
+            ...(gd.kind === "flask" ? { left: flasksLeft(ch) } : {}), ...(why ? { why } : {}),
+          };
+        }),
+        ship: { glass: !!ch.ship?.glass, gun: !!ch.ship?.gun },
+        sight: ch.ship?.glass ? CHART_PLAN.glassDays : CHART_PLAN.sightDays,
+        stakes: [...SHOP_RULES.stakes], gambled: !!ch.shop?.gambled, die: SHOP_RULES.die,
+        jellyCost: SHOP_RULES.jellyReagents,
+      },
+    } : {}),
   };
 }
 

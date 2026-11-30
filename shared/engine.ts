@@ -326,9 +326,11 @@ function overboard(g: Game, src: Unit | null, tgt: Unit, from: Pos) {
   const back = !unitAt(g, from, true) && !echoAt(g, from) ? from : freeAdjacent(g, from, 3).sort((a, b) => dist(a, from) - dist(b, from))[0] ?? from;
   emit({ t: "move", id: tgt.id, path: [{ ...tgt.pos }, { ...back }], slide: true });
   tgt.pos = { ...back };
-  log(g, `${tgt.name} goes into the open sand and is hauled back on the line.`);
-  damage(g, src, tgt, rollDice(g, "6d6"), "bludgeoning", { label: "The sand" });
-  if (tgt.hp > 0 && !tgt.down) { tgt.status.prone = 1; tgt.moveLeft = 0; }
+  const roped = !!tgt.mods?.lifeline; // a sailor's lifeline (bought at Midhaven): half the battering, and on their feet
+  log(g, `${tgt.name} goes into the open sand and is hauled back on the line${roped ? ", quick and clean on a proper lifeline" : ""}.`);
+  const batter = rollDice(g, "6d6");
+  damage(g, src, tgt, roped ? Math.floor(batter / 2) : batter, "bludgeoning", { label: "The sand" });
+  if (tgt.hp > 0 && !tgt.down && !roped) { tgt.status.prone = 1; tgt.moveLeft = 0; }
 }
 
 function isClimber(u: Unit) {

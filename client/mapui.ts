@@ -510,6 +510,7 @@ export function partyHtml(v: View, m: ViewMap): string {
     s += offerBlock(m, id);
   }
   s += relicsBlock(m, list);
+  s += packBlock(v, m);
   if (me.role === "player") {
     // one player can run several heroes, or the whole party
     // (with no fixed party yet this takes the free main characters first, and stops when four are picked)
@@ -538,6 +539,9 @@ export function wireParty(el: HTMLElement, v: View, m: ViewMap) {
     deps.toast("Copied: each relic, its rarity, who carries it, and what it would do at the table.");
   });
   b("mTakeAll", () => deps.send({ type: "pickHero", all: true }));
+  b("mJelly", () => deps.ask("Share out the royal jelly?", "One dose goes round the whole party: every wound closes, and whatever is once between camps comes back, as after a full rest. No time passes. The dose is gone.", [
+    { label: "Share it out", fn: () => deps.send({ type: "shareJelly" }) }, { label: "Keep it" },
+  ]));
   el.querySelectorAll<HTMLElement>("[data-tonic]").forEach((x) => (x.onclick = (e) => { e.stopPropagation(); deps.send({ type: "mapTonic", hero: x.dataset.tonic }); }));
   el.querySelectorAll<HTMLElement>("[data-seat]").forEach((x) => (x.onclick = () => {
     const id = x.dataset.seat!;
@@ -571,6 +575,20 @@ function offerBlock(m: ViewMap, id: string): string {
   if (!can) return s + `<div class="sub">${offer.map((b) => `<span title="${esc(b.text)}">${esc(b.name)}</span>`).join(" · ")}</div></div>`;
   for (const b of offer) s += `<button class="btn boonpick" ${can ? "" : "disabled"} data-boon="${b.id}" data-hero="${id}" data-name="${esc(b.name)}" data-text="${esc(b.text)}"><b>${esc(b.name)}</b><span>${esc(b.text)}</span></button>`;
   return s + `</div>`;
+}
+
+/** What else is in the pack besides reagents: frost flasks bought at Midhaven, and royal jelly from Primordia (shop.ts). */
+function packBlock(v: View, m: ViewMap): string {
+  const inv = v.inventory;
+  if (!m.started || (!inv.flasks && !inv.jelly)) return "";
+  let s = `<h3>In the pack</h3>`;
+  if (inv.flasks) s += `<div class="card mrelic" id="mFlasks"><div class="nm">❄ Frost flask × ${inv.flasks}</div><div class="sub">Any hero can throw one in a fight: an action, 6 tiles, 3d6 cold to everything within 1 tile of where it breaks.</div></div>`;
+  if (inv.jelly) {
+    const need = (m.party ?? []).some((id) => m.heroes[id] && m.heroes[id].hp < m.heroes[id].maxHp) || m.resurrectUsed || !!m.growth?.spent.length;
+    s += `<div class="card mrelic"><div class="nm">🍯 Royal jelly × ${inv.jelly}</div><div class="sub">A dose from Primordia. Shared out, it makes the whole party whole and brings back whatever is once between camps. No time passes.</div>` +
+      `<div class="give"><button class="btn small ${need ? "go" : ""}" id="mJelly" ${canAct() && need && !m.won ? "" : "disabled"} title="${need ? "" : "Nobody needs it yet."}">Share it out</button></div></div>`;
+  }
+  return s;
 }
 
 /** The relics found so far that nobody carries yet, with a button for each hero who has room. */
