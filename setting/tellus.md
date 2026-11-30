@@ -91,6 +91,9 @@ His introduction: "Here's another handout text excerpt:"
 
 > We might need a "wait" feature for that reason, or maybe just a "Wait out withdrawal" that advances time a week and breaks the addiction.
 
+On the royal jelly rule as built, the same day: "Days also pass as the ship travels the sands" and "Yes, keep the
+roll" (a second dose in a day addicts on a d20 roll of 10 or lower).
+
 So: the game is set in the Firelands era, about 300 years after the Cataclysm. The party, the Queen and anyone
 learned say "Vir"; sailors, townsfolk and other common people say "Maggotaur". The lore card "The Lost Modron" stands.
 The royal jelly rule is built as he wrote it (README, "What gold buys"; `shared/jelly.ts`).

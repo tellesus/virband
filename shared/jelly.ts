@@ -8,7 +8,7 @@ import type { Overworld } from "./types";
 // This file only keeps the party's count (on the hive map, where the rest of the party's state lives). The doses
 // themselves are in the campaign's pack; shop.ts shares them out.
 
-/** Numbers in one place. The first is the DM's; the rest are the game author's reading of his words. */
+/** Numbers in one place. The week is the DM's, and he confirmed the roll ("Yes, keep the roll"); the last two are the game author's reading of his words. */
 export const JELLY = {
   withdrawalDays: 7, // "a week of withdrawal"
   die: 20, // "it can create addiction": a second dose in one day rolls this die where everyone can see...

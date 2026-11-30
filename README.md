@@ -262,7 +262,9 @@ against your book.
     broken. It mends nobody. In port the days pass as days, and the hive breeds on them as on any others; inside the
     hive every night is a generation, as a camp is. There is no lying up out on the sand.
   - A "day" for royal jelly ends when the party sleeps: any day that passes on the chart, or a camp in the hive.
-  - The game author's numbers, his to change: the d20 and its 10; half health as the short rest; 4 worse to hit as
+  - The d20 and its 10 are confirmed by the DM ("Yes, keep the roll", 2026-11-30), and so is that days at sea count
+    toward the week ("Days also pass as the ship travels the sands").
+  - The game author's numbers, his to change: half health as the short rest; 4 worse to hit as
     "poisoned"; waiting only in port or in the hive; the wait being the days left of the week rather than a fresh
     seven. The church of Celenthia still mends an addicted party's wounds for nothing, which softens the rule.
 - **The tables** (Midhaven, from his notes on the town): one throw each port call, for 100, 500 or 2,000 gold. The
