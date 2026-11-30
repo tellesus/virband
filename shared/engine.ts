@@ -4,7 +4,7 @@ import type {
 } from "./types";
 import { GEM_TYPES } from "./types";
 import {
-  ABILITIES, ADAPTATIONS, BOSSES, GEM_INFO, HYDRA, headsOf, MAIN_HEROES, PARTY_MAX, ROSTER, SITES, SPAWNABLE, SURFACE_UNITS, TEMPLATES, TERRAIN_COSTS, TRAP_COSTS,
+  ABILITIES, ADAPTATIONS, BOSSES, GEM_INFO, HYDRA, headsOf, MAIN_HEROES, PARTY_MAX, ROSTER, SITES, siteRoster, SPAWNABLE, SURFACE_UNITS, TEMPLATES, TERRAIN_COSTS, TRAP_COSTS,
   TREASURE, TREASURE_COSTS, ZONES, allAbilities, kitOf, treasureGold,
 } from "./data";
 import { d20, pick, rand, randInt, rollDice } from "./rng";
@@ -2377,7 +2377,40 @@ export function checkEnd(g: Game) {
     g.units = g.units.filter((u) => !(u.side === "enemy" && u.isObject));
     log(g, "Nothing is left to guard the egg sacs. The party burns them where they hang.");
   }
-  if (enemies(g).length === 0) roomCleared(g);
+  if (enemies(g).length === 0) {
+    const w = wavesOf(g);
+    if (w) {
+      const d = g.delve!;
+      if (d.waveFresh) return; // a wave has only just arrived: the DM has not had his turn to bring it over the rail
+      if ((d.wave ?? 0) < w.length - 1) { nextWave(g, g.round); return; } // the board is clear: the next lot come at once
+    }
+    roomCleared(g);
+  }
+}
+
+/** The waves of the surface fight being fought, if it comes in waves. */
+export function wavesOf(g: Game) {
+  const site = g.delve?.site;
+  return site && g.room ? SITES[site]?.waves : undefined;
+}
+/** Rounds until the next wave comes by itself (null: none to come, or not that kind of fight). */
+export function waveIn(g: Game): number | null {
+  const w = wavesOf(g);
+  const d = g.delve;
+  if (!w || !d || (d.wave ?? 0) >= w.length - 1) return null;
+  return Math.max(0, (d.waveRound ?? 1) + (SITES[d.site!].waveEvery ?? 4) - Math.max(1, g.round));
+}
+/** The next wave arrives: the DM gets its budget and its wider roster, and brings it over the rail in his turn. */
+function nextWave(g: Game, round: number) {
+  const w = wavesOf(g)!;
+  const d = g.delve!;
+  d.wave = (d.wave ?? 0) + 1;
+  d.waveRound = round;
+  d.waveFresh = true;
+  const wave = w[d.wave];
+  g.budget += wave.budget;
+  log(g, `Wave ${d.wave + 1} of ${w.length}: ${wave.arrive}`);
+  emit({ t: "banner", text: wave.banner });
 }
 
 function roomCleared(g: Game) {
@@ -2736,6 +2769,15 @@ function buildRoom(g: Game, fresh: boolean) {
   // 10 + 3 per room with +6 in a boss room and +3 a round late on, which starved room one and flooded the last.)
   g.budget = 14 + 2 * d.index + (kind === "ambush" ? 3 : kind === "elite" ? 4 : kind === "boss" ? 2 : 0) + (d.site ? SITES[d.site]?.budget ?? 0 : ad.budget) + (d.bonus ?? 0);
   g.income = 2;
+  const waves = d.site ? SITES[d.site]?.waves : undefined;
+  if (waves) {
+    // a fight in waves: each wave brings its own budget, and nothing trickles in between
+    g.budget = waves[0].budget + (d.bonus ?? 0);
+    g.income = 0;
+    d.wave = 0;
+    d.waveRound = 1;
+    delete d.waveFresh;
+  }
   if (!d.site) seedTreasure(g); // (nothing is lying about on the party's own deck)
   if (kind === "boss") {
     const bossT = bossRoomBoss(g);
@@ -2833,6 +2875,7 @@ export function endDmPhase(g: Game): Result {
   EV = [];
   if (g.phase !== "dm") return { ok: false, error: "Not the DM's phase.", events: [] };
   for (const w of enemies(g).filter((u) => hasTag(u, "program"))) { autoProgram(g, w); announce(g, w); } // slots the DM left empty fill themselves
+  if (g.delve) delete g.delve.waveFresh; // he has had his turn with the wave that came
   tickRound(g);
   if (g.phase === "dm") {
     g.round++;
@@ -2900,6 +2943,15 @@ function tickRound(g: Game) {
   }
   // Budget income (hive time runs fast).
   g.budget += g.income;
+  const wv = wavesOf(g);
+  if (wv) {
+    // a fight in waves: the next lot come by themselves when their time is up, whatever still stands on the deck
+    const d = g.delve!;
+    const more = (d.wave ?? 0) < wv.length - 1;
+    const left = more ? (d.waveRound ?? 1) + (SITES[d.site!].waveEvery ?? 4) - (g.round + 1) : 0;
+    if (more && left <= 0) { log(g, `Round ${g.round} ends.`); nextWave(g, g.round + 1); }
+    else log(g, more ? `Round ${g.round} ends. The next sail is ${left} round${left === 1 ? "" : "s"} off, or here sooner if the deck is cleared.` : `Round ${g.round} ends. No more sails stand in: this is the last of them.`);
+  } else
   log(g, g.delve?.site ? `Round ${g.round} ends. More are on their way (+${g.income} budget).` : `Round ${g.round} ends. The hive stirs (+${g.income} budget).`);
   if (liveHeroes(g).length === 0) checkEnd(g);
 }
@@ -2926,6 +2978,16 @@ export type DmAction =
   | { type: "addBudget"; amount: number }
   | { type: "healAll" };
 
+/** A tile at the edge of a surface place: open sand lies beside it. */
+export function atRail(g: Game, pos: Pos) {
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    if (!dx && !dy) continue;
+    const n = tileAt(g, { x: pos.x + dx, y: pos.y + dy });
+    if (!n || n.t === "dune") return true; // (the board's edge is open sand too)
+  }
+  return false;
+}
+
 function dmCanPlaceHere(g: Game, pos: Pos, kind: string, templ?: string): string | null {
   const t = tileAt(g, pos);
   if (!t) return "Off the map.";
@@ -2938,6 +3000,7 @@ function dmCanPlaceHere(g: Game, pos: Pos, kind: string, templ?: string): string
     const mouth = g.room!.mouths.some((m) => samePos(m, pos));
     const sdef = g.room!.site ? SITES[g.room!.site] : undefined;
     if (seen && sdef?.surfacing && t.t === "dune" && TEMPLATES[templ ?? ""]?.tags.includes("sandswim")) return null; // it comes up out of the sand
+    if (seen && sdef?.rail && t.t !== "dune" && atRail(g, pos)) return null; // over the rail, wherever there is room
     if (seen && !mouth) return g.room!.site ? `Players can see that tile. More can only arrive at ${SITES[g.room!.site]?.boarding ?? "a way in"}.` : "Players can see that tile. Spawn in darkness or at a tunnel mouth.";
   }
   return null;
@@ -2956,6 +3019,7 @@ export function dmAction(g: Game, a: DmAction): Result {
         // the surface and the hive keep to themselves
         const site = g.delve?.site;
         if (site && !SITES[site]?.roster.includes(a.templ)) return fail("Nothing of the hive is out here.");
+        if (site && !siteRoster(site, g.delve?.wave).includes(a.templ)) return fail("Not yet: that one comes with a later wave.");
         if (!site && SURFACE_UNITS.includes(a.templ)) return fail("That belongs to the surface, not the hive.");
         const boss = BOSSES.includes(a.templ);
         const cost = boss ? 0 : tpl.cost + (a.ambush ? 1 : 0);

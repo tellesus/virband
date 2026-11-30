@@ -134,4 +134,5 @@ The fire hydra and an outcropping (2026-11-29)
   floor_rock.jpg    the bare rock of an outcropping (repeats, 6 tiles to a copy; the game darkens it a little so the shore reads)
   wall_rock.jpg     boulders (3 tiles to a copy)
   splash_outcrop.jpg   the wide picture as a fight on an outcropping opens
+  splash_stranded.jpg  the wide picture as the stranded ship's fight opens (the boiler venting, three sails closing in)
   Without any of these the game draws its own.

@@ -168,6 +168,17 @@ Lobby, "Go ashore". Bare rock in open sand, three gems lying in it, six creature
 - [ ] Bots win every time and are hardly hurt, even at a budget of 30. They all come on foot with one kind of attack. Does it
       need something that shoots, or just more of them?
 
+## The stranded ship (new 2026-11-29, first-pass numbers; nobody has played it)
+Lobby, "The boiler's blown!". Your rule: a 1 on the roll to outrun breaks the boiler, and the party holds the deck
+against three waves. The roll itself waits for the chart; this is the fight.
+- [ ] Three waves of sand pirates (budgets 20, 28, 38; the captain only with the third). Is "progressively harder" right, or should
+      a wave be something else (hatchlings out of the sand, things off an outcropping)?
+- [ ] A wave comes when the deck is cleared, or 4 rounds after the last one at the latest. Did waves ever overlap? Should they?
+- [ ] Nothing is refreshed between waves (Action Surge, Fireball, Sunbeam stay spent). Right for a punishment, or too mean?
+- [ ] Bringing a wave over the rail anywhere, in plain sight: fair, or should there be a few boarding points the party can hold?
+- [ ] About 13 rounds for bots. Is one fight that long welcome at the table, or should the waves be smaller?
+- [ ] Does the top bar's count ("the next in 2 rounds, or sooner") tell the players what they need?
+
 ## Hero checks (each player tests their own kit)
 - [ ] **Knife Handle:** drop an echo, swap with it, attack from it; feed a gem to the sword; resurrection fires once when downed.
 - [ ] **Fahar:** rifle at long range, revolvers up close, stealth works.

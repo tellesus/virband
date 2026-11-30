@@ -1,7 +1,7 @@
 import type { Pos, AbilityDef, GemType } from "../shared/types";
 import type { View, ViewUnit } from "../shared/view";
 import {
-  ABILITIES, TEMPLATES, DAMAGE_COLORS, SPAWNABLE, BOSSES, SITES, HYDRA, TRAP_COSTS, TRAP_TIPS, TRAP_RULES, TERRAIN_COSTS, TREASURE_COSTS, GEM_INFO, MAIN_HEROES, MERCENARIES, ROSTER, PARTY_MAX, ZONES, kitOf, TREASURE, treasureDice, crText,
+  ABILITIES, TEMPLATES, DAMAGE_COLORS, SPAWNABLE, BOSSES, SITES, siteRoster, HYDRA, TRAP_COSTS, TRAP_TIPS, TRAP_RULES, TERRAIN_COSTS, TREASURE_COSTS, GEM_INFO, MAIN_HEROES, MERCENARIES, ROSTER, PARTY_MAX, ZONES, kitOf, TREASURE, treasureDice, crText,
 } from "../shared/data";
 import { GEM_TYPES } from "../shared/types";
 import { DIRS, DIR_NAMES, GLITCH_ACT, PROGRAM_SLOTS, dirToward, laneTiles, programOrigin, programShape, type Grid } from "../shared/program";
@@ -825,6 +825,13 @@ function renderTop() {
   let html = `<span class="title">VIRBAND</span>`;
   if (v?.delve && room) html += `<span class="pill">${v.delve.site ? "" : `Room ${v.delve.index + 1}/${v.delve.rooms}: `}${room.name}</span>`;
   if (v && v.phase !== "lobby") html += `<span class="pill">${phaseName[v.phase] ?? v.phase}${v.round ? " · Round " + v.round : ""}</span>`;
+  if (v?.delve?.wave && room && ["setup", "players", "dm"].includes(v.phase)) {
+    // a fight in waves: which one is on the deck, and how long until the next comes whatever happens
+    const w = v.delve.wave;
+    const when = w.next === null ? "the last" : v.phase === "setup" ? "the next comes when this one is beaten, or after 4 rounds" : w.next <= 1 ? "THE NEXT COMES NEXT ROUND" : `the next in ${w.next} rounds, or sooner`;
+    const tip = "The attackers come in " + w.of + " waves, each harder than the last. The next wave arrives as soon as the deck is clear of this one, or by itself when the count runs out, whatever still stands. Beat the last wave to win.";
+    html += `<span class="pill" id="wavePill" title="${tip}" style="border-color:#8a6a2a;color:${w.next !== null && w.next <= 1 && v.phase !== "setup" ? "#ffcf7a" : "#d8c090"}">⚑ Wave ${w.n} of ${w.of}: ${w.name} · ${when}</span>`;
+  }
   html += `<span class="grow"></span>`;
   if (v) {
     const inv = v.inventory;
@@ -1076,7 +1083,9 @@ function dmPanel(): string {
     const site = v.delve?.site ? SITES[v.delve.site] : undefined; // a fight on the surface: its own creatures, none of the hive's traps
     h += `<h3 title="Only you see the budget. These buttons change it without telling the players.">Budget: <span style="color:#ffd25a">${v.budget}</span> <button class="btn small" data-bud="5">+5</button> <button class="btn small" data-bud="1">+1</button> <button class="btn small" data-bud="-1">−1</button></h3>`;
     h += `<div class="sub" style="margin-bottom:4px">${ph === "setup" ? (site ? site.place : "Place anywhere.") : site ? `More can only arrive at ${site.boarding}.` : "Spawn in darkness or at a tunnel mouth."} <label${tipAttr("<b>Hidden ambush</b><div class=\"tmeta\">+1 budget on each Vir placed while ticked</div><div>The Vir lies in wait: the players do not see it until it acts or Scholar's Insight flushes it out. You see it marked “ambush”.</div>")}><input type="checkbox" id="ambush" ${ambushToggle ? "checked" : ""}/> hidden ambush (+1)</label></div>`;
-    h += `<div class="card"><div class="sub">${site ? site.rosterName : "Vir"}</div><div class="grid2">` + (site ? site.roster : SPAWNABLE).map((s) => {
+    const wave = v.delve?.wave;
+    const later = site?.waves && wave ? site.roster.filter((s) => !siteRoster(v.delve!.site!, wave.n - 1).includes(s)) : [];
+    h += `<div class="card"><div class="sub">${site ? site.rosterName : "Vir"}${wave ? ` · wave ${wave.n} of ${wave.of}${later.length ? ` <span style="opacity:.7">(still to come: ${later.map((s) => TEMPLATES[s].name).join(", ")})</span>` : ""}` : ""}</div><div class="grid2">` + (site ? siteRoster(v.delve!.site!, wave ? wave.n - 1 : 0) : SPAWNABLE).map((s) => {
       const t = TEMPLATES[s];
       return `<button class="pal ${placing?.kind === "spawn" && placing.key === s ? "on" : ""}" data-spawn="${s}"${tipAttr(spawnCard(s))}>${palThumb(s)}<span class="n">${t.name}</span><span class="c">${t.cost}</span></button>`;
     }).join("") + (site ? "" : `</div><div class="sub" style="margin-top:6px">Bosses (free)</div><div class="grid2">` + BOSSES.map((s) => `<button class="pal ${placing?.kind === "spawn" && placing.key === s ? "on" : ""}" data-spawn="${s}"${tipAttr(spawnCard(s))}>${palThumb(s)}<span class="n">${TEMPLATES[s].name}</span><span class="c">—</span></button>`).join("")) + `</div></div>`;

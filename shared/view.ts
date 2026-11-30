@@ -1,6 +1,6 @@
 import type { Campaign, Game, Item, Pos, Trap, Fx, Phase, Unit, HeroStats, HexKind, MapHex, MapPath, Overworld, Instr } from "./types";
 import { ABILITIES, ADAPTATIONS, TEMPLATES, headsOf } from "./data";
-import { alive, isHero, visibleSet, conduits, surgeIn, DEVICE, lichOf } from "./engine";
+import { alive, isHero, visibleSet, conduits, surgeIn, DEVICE, lichOf, wavesOf, waveIn } from "./engine";
 import { encounterFor, growthBudget, lockedParty, mapHp, mapMoves, mapParty } from "./overworld";
 import { GROWTH_RULES, boonOffer, boonsOf, growthOn, mapMaxHp, relicById, relicsOf } from "./growth";
 import type { BoonDef, RelicDef } from "./growth";
@@ -95,7 +95,9 @@ export interface View {
   units: ViewUnit[];
   log: string[];
   /** `site`: set for a fight on the surface (a key of SITES in data.ts), missing for a delve into the hive. */
-  delve: null | { rooms: number; index: number; result?: string; kinds?: string[]; pending?: string[]; site?: string };
+  delve: null | { rooms: number; index: number; result?: string; kinds?: string[]; pending?: string[]; site?: string;
+    /** A surface fight in waves: which is on the board (1-based), of how many, its name, and the rounds until the next comes by itself (null: this is the last). */
+    wave?: { n: number; of: number; name: string; next: number | null } };
   inventory: Campaign["inventory"];
   lifetime: Record<string, HeroStats>;
   ledger: { gems: any; reagents: number; gold: number; heroStats: Record<string, HeroStats>; dmgByType: Record<string, number>; roomsCleared: number; lines: string[] };
@@ -304,7 +306,7 @@ export function makeView(g: Game, role: "dm" | "player" | "spectator", heroId?: 
     role, heroId, phase: g.phase, round: g.round,
     room, units,
     log: g.log.slice(-60),
-    delve: d ? { rooms: d.rooms, index: d.index, result: d.result, kinds: isDm ? d.kinds : undefined, pending: isDm ? d.pending : undefined, ...(d.site ? { site: d.site } : {}) } : null,
+    delve: d ? { rooms: d.rooms, index: d.index, result: d.result, kinds: isDm ? d.kinds : undefined, pending: isDm ? d.pending : undefined, ...(d.site ? { site: d.site } : {}), ...(wavesOf(g) ? { wave: { n: (d.wave ?? 0) + 1, of: wavesOf(g)!.length, name: wavesOf(g)![d.wave ?? 0].name, next: waveIn(g) } } : {}) } : null,
     inventory: g.campaign.inventory,
     lifetime: g.campaign.lifetime,
     ledger: {

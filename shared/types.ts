@@ -242,6 +242,11 @@ export interface Campaign {
 export interface Delve {
   hex?: number; // set when this delve is an encounter on the overworld map
   site?: string; // set when this is a fight on the surface (a key of SITES), not a delve into the hive
+  /** A surface fight that comes in waves (SITES[site].waves): which wave is on the board (0-based), the round it
+   *  arrived for, and whether it has only just arrived (the DM has not yet had a turn to bring it over the rail). */
+  wave?: number;
+  waveRound?: number;
+  waveFresh?: boolean;
   bonus?: number; // extra DM budget in every room (deeper hexes, hive generations)
   boss?: string; // a fixed boss for the last room
   rooms: number;

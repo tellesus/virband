@@ -141,11 +141,12 @@ switches listed in `MOD_NOTES`), extra `uses` of an ability, `tags`, `resist`, o
 of effect is a new line in `MOD_NOTES` and one place in `shared/engine.ts` that reads it.
 
 ## The Dune Sea (fights on the surface)
-Three fights so far, each started from the lobby under "Or a fight on the Dune Sea" (with an expedition under way, put
+Four fights so far, each started from the lobby under "Or a fight on the Dune Sea" (with an expedition under way, put
 the map away first; it is kept exactly as it is). Each is one room, the party starts fresh, and none is part of any
 hive map: the hive learns nothing from it and it is not counted as a delve. Gold, gems and tonics are the party's real
 ones. **Pirates alongside!** is the deck of the Felis Margarita against sand pirates (this section); **Something in
-the sand!** is the fire hydra and **Go ashore** is an outcropping with things of earth and fire (the two sections after).
+the sand!** is the fire hydra and **Go ashore** is an outcropping with things of earth and fire (the two sections after), and **The boiler's blown!** is
+the stranded ship, held against three waves (the section after those).
 
 - **The open sand** round both ships holds nothing up. Nobody can walk onto it or be placed on it. A pirate shoved,
   thrown or dragged into it is gone, with whatever it carried (no purse). A hero who goes in is on a line: hauled
@@ -226,6 +227,37 @@ into two places if they should not meet.
 Where it lives: the six templates and `SITES.outcrop` in `shared/data.ts`; `tryOutcrop` in `shared/mapgen.ts`;
 `deathBurst` on a template, and `ignite`, `scalding`, `gemgut` and `blinded` in `shared/engine.ts`. No template is
 named `elemental`: that name is Muddle's earth spirit (its picture and its sound).
+
+### The stranded ship ("The boiler's blown!")
+The DM's rule: the Felis Margarita is experimental, and when the party uses her speed to outrun an enemy, a roll of 1
+means the boiler was pushed too hard. While it is mended she lies stranded, and the party fights **three waves of
+progressively harder attackers** who take her for easy prey. The roll belongs to the chart of the Dune Sea, which is
+not built yet; this is the fight, playable from the lobby in the meantime.
+
+- **The place** is her deck alone in open sand: no second ship, no hatches. The open sand works as in the other fights.
+- **Three waves of sand pirates.** The DM gets each wave's budget when it arrives, and nothing per round.
+
+  | Wave | Budget | What it can bring |
+  |---|---|---|
+  | 1. Scavengers | 20 | Sand Pirates, Musketeers |
+  | 2. A boarding crew | 28 | and Harpooners, Grenadiers |
+  | 3. The captain's own | 38 | and the Pirate Captain |
+
+- **When a wave comes.** The first is placed anywhere on her deck in setup. The next arrives the moment the deck is
+  clear of the one before, or by itself 4 rounds after that one came, whatever still stands. The top bar counts it
+  down for everyone and the journal says it at the end of each round.
+- **Over the rail.** Once the fight is on, the DM brings pirates aboard on any free deck tile that touches the open
+  sand, in plain sight. The party cannot block the rail: it is more than thirty tiles long.
+- **A wave always gets its turn.** A wave that has just arrived cannot be "beaten" before the DM has had a turn to
+  bring it aboard. If he brings nobody, the next wave comes (or the fight is won) when his turn ends.
+- **Winning** is beating the third wave. Nothing is rested or refreshed between waves: once-a-room abilities stay
+  spent, which is what makes the third wave the hard one.
+- Bots (the DM's side on autopilot, landing each wave whole) lose about one fight in thirty, take about 13 rounds and
+  end at about half health with one hero dropped along the way.
+
+Not from the DM, and first-pass: that all three waves are sand pirates, the budgets, the 4 rounds, and that a wave
+comes early when the deck is cleared. Where it lives: `SITES.stranded` in `shared/data.ts` (`waves`, `waveEvery`,
+`rail`); `wavesOf`, `nextWave` and `atRail` in `shared/engine.ts`. Any surface place can be given waves the same way.
 
 ## How a room plays
 - **Setup:** the DM spends the room's budget (spawns, hidden traps, terrain), then **Begin combat**. Every room already has
@@ -414,12 +446,14 @@ see `packBite`, `elementalSeize` and `elementalTurn` in `shared/engine.ts`.
   surface keep to themselves, and whole deck fights played by bots (it prints how often someone goes overboard).
 - `npx tsx scripts/hydratest.ts` checks the fire hydra (heads, growing back, cold, the dive, what arrives) and has bots fight it with
   four different parties; `npx tsx scripts/outcroptest.ts` checks 300 generated outcroppings, each of the six creatures, and bot fights.
+- `npx tsx scripts/strandedtest.ts` checks the stranded ship: how each wave arrives (deck cleared, the count running out, a DM who
+  holds back), coming over the rail, what players are told, and whole fights played by bots with three parties.
 - `npx tsx scripts/bosstest.ts` checks the lich and the Warden rule by rule and has bots fight each boss alone; with `COMPARE=1` it also
   prints how the four bosses compare in a full room.
 - The lich's rules are under "the lich and his phylactery" in `shared/engine.ts`; the Warden's under "the Clockwork Warden" there, with the
   shapes of its instructions in `shared/program.ts` (shared with the DM's screen, so the preview is what the server locks). A new boss
   goes in `BOSSES` in `shared/data.ts`; give it an `ai` branch in `shared/ai.ts` so the bots and Auto-act selected can play it.
-- Click-bots (`scripts/clickbot.js`, run from the DM tab at a fresh lobby): `runBosses`, `runDelve`, `runAbandon`, `runMap`, `runGrowth`, `runSurface`, `runHydra`, `runOutcrop`, `runMerc`, `runBorc`, `run`.
+- Click-bots (`scripts/clickbot.js`, run from the DM tab at a fresh lobby): `runBosses`, `runDelve`, `runAbandon`, `runMap`, `runGrowth`, `runSurface`, `runHydra`, `runOutcrop`, `runStranded`, `runMerc`, `runBorc`, `run`.
 - Rules engine is `shared/engine.ts`; abilities and enemies are data in `shared/data.ts`.
 - The project is a local git repository (2026-11-29, nothing is uploaded anywhere). `saves/`, `backups/`, `dist/` and `node_modules/` are
   left out of it. `git log --oneline` lists the snapshots; most source files have LF line endings and a few (this file, `client/render.ts`,

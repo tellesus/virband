@@ -1551,7 +1551,7 @@ export async function runOutcrop() {
   for (const el of document.querySelectorAll(".hcard")) { if (!el.classList.contains("mine")) { el.click(); await w(200); } }
   const done0 = view().delvesCompleted;
   const btn = document.querySelector('[data-site="outcrop"]');
-  rec("the lobby offers three fights on the Dune Sea, this one called Go ashore", !!btn && btn.textContent === "Go ashore" && document.querySelectorAll("[data-site]").length === 3, btn && btn.textContent);
+  rec("the lobby offers four fights on the Dune Sea, this one called Go ashore", !!btn && btn.textContent === "Go ashore" && document.querySelectorAll("[data-site]").length === 4, btn && btn.textContent);
   await click(btn, 1100);
   rec("it starts a fight in setup on a nameless outcropping", view().phase === "setup" && view().delve && view().delve.site === "outcrop" && view().room.name === "A Nameless Outcropping", view().room && view().room.name);
   await click(document.getElementById("splash"), 300);
@@ -1635,5 +1635,106 @@ export async function runOutcrop() {
   await click(document.getElementById("finish"), 900);
   rec("back at the lobby, and it was not counted as a delve", view().phase === "lobby" && view().delvesCompleted === done0);
   rec("no script errors on the outcropping", errs.length === 0, errs.slice(0, 3).join(" | "));
+  return out;
+}
+
+// The stranded ship (the DM's rule: a 1 on the roll to outrun breaks the boiler), end to end: lobby button, the first
+// wave from the palette, a wave arriving when the deck is cleared, over the rail, the count in the top bar, the
+// captain with the last wave, winning. Needs a fresh lobby and leaves one.
+export async function runStranded() {
+  const V = window.__virband;
+  const w = (ms) => new Promise((r) => setTimeout(r, ms));
+  const out = [];
+  const errs = [];
+  window.addEventListener("error", (e) => errs.push(e.message));
+  const rec = (name, ok, note = "") => out.push({ name, ok: !!ok, note: String(note ?? "") });
+  const view = () => V.view;
+  const dm = async (a) => { V.send({ type: "dm", action: a }); await w(220); };
+  const byText = (txt) => [...document.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(txt));
+  const enemies = () => view().units.filter((u) => u.side === "enemy");
+  const code = (x, y) => (x < 0 || y < 0 || x >= view().room.w || y >= view().room.h ? "d" : view().room.tiles[y * view().room.w + x]);
+  const taken = (x, y) => view().units.some((u) => u.pos.x === x && u.pos.y === y);
+  const click = async (el, ms = 450) => { if (el) el.click(); await w(ms); };
+  const esc = () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); };
+  const pal = () => [...document.querySelectorAll("#right .pal")].map((b) => b.textContent.trim());
+  const pill = () => (document.getElementById("wavePill") || { textContent: "" }).textContent;
+  const atRail = (x, y) => { for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy) && code(x + dx, y + dy) === "d") return true; return false; };
+  const deck = (rail) => { for (let x = 22; x >= 6; x--) for (let y = 3; y < view().room.h - 3; y++) if (code(x, y) === "s" && !taken(x, y) && atRail(x, y) === rail) return { x, y }; return null; };
+  const killAll = async () => { for (const e of enemies()) await dm({ type: "setHp", id: e.id, hp: 0 }); await w(500); };
+
+  if (view().phase !== "lobby") return [{ name: "start", ok: false, note: "Needs a fresh lobby (phase is " + view().phase + ")." }];
+  for (const el of document.querySelectorAll(".hcard")) { if (!el.classList.contains("mine")) { el.click(); await w(200); } }
+  const done0 = view().delvesCompleted;
+  const btn = document.querySelector('[data-site="stranded"]');
+  rec("the lobby offers the stranded ship: The boiler's blown!", !!btn && btn.textContent === "The boiler's blown!", btn && btn.textContent);
+  await click(btn, 1100);
+  rec("it starts a fight in setup on the stranded ship", view().phase === "setup" && view().delve && view().delve.site === "stranded" && view().room.name === "The Felis Margarita, Stranded", view().room && view().room.name);
+  await click(document.getElementById("splash"), 300);
+  rec("she lies alone in open sand, all of it in sight, with nobody aboard yet", enemies().length === 0 && view().room.mouths.length === 0 && !view().room.tiles.includes("?") && view().room.tiles.includes("d"));
+  rec("the top bar says wave 1 of 3, by name", /Wave 1 of 3: Scavengers/.test(pill()), pill());
+  let p = pal().filter((t) => /Pirate/.test(t)); // (the palette also holds treasure)
+  rec("the first wave's palette is deckhands and musketeers only", p.length === 2 && p.some((t) => t.startsWith("Sand Pirate")) && p.some((t) => t.startsWith("Pirate Musketeer")), p.join(" / "));
+  rec("...and the panel says who is still to come", /still to come: .*Harpooner.*Captain/.test(document.getElementById("right").textContent), "");
+  rec("the DM starts with the first wave's budget", view().budget === 20, view().budget);
+  const a = deck(false);
+  await click(byText("Sand Pirate"), 150);
+  V.clickTile(a.x, a.y); await w(350);
+  rec("a deckhand placed from the palette in the middle of her deck", enemies().length === 1 && enemies()[0].pos.x === a.x && enemies()[0].pos.y === a.y, V.toast());
+  esc();
+  await dm({ type: "spawn", templ: "captain", pos: deck(false) });
+  rec("the captain cannot be brought with the first wave", enemies().length === 1 && /later wave/.test(V.toast() || ""), V.toast());
+  await click(byText("Begin combat"), 800);
+  rec("Begin combat", view().phase === "players", V.toast());
+  rec("the top bar counts the rounds to the next wave", /the next in 4 rounds/.test(pill()), pill());
+
+  // clear the deck: the second wave comes at once
+  const b0 = view().budget;
+  await killAll();
+  rec("clearing the deck does not end the fight: wave 2 of 3", view().phase === "players" && view().delve.wave.n === 2 && /Wave 2 of 3: A boarding crew/.test(pill()), pill());
+  rec("the journal says a second sail closes, and the DM has its budget", view().log.some((l) => /Wave 2 of 3: A second sail/.test(l)) && view().budget === b0 + 28, view().budget);
+  p = pal().filter((t) => /Pirate/.test(t));
+  rec("the palette now has harpooners and grenadiers, not yet the captain", p.length === 4 && p.some((t) => t.startsWith("Pirate Harpooner")) && p.some((t) => t.startsWith("Pirate Grenadier")) && !p.some((t) => t.startsWith("Pirate Captain")), p.join(" / "));
+  const mid = deck(false);
+  await click(byText("Pirate Harpooner"), 150);
+  V.clickTile(mid.x, mid.y); await w(350);
+  rec("mid-fight nobody can appear in the middle of the deck: the DM is pointed at the rail", enemies().length === 0 && /the rail/.test(V.toast() || ""), V.toast());
+  const rail = deck(true);
+  V.clickTile(rail.x, rail.y); await w(350);
+  rec("...but a harpooner comes over the rail", enemies().length === 1 && enemies()[0].templ === "harpooner" && enemies()[0].pos.x === rail.x, V.toast());
+  esc();
+  rec("the DM's hint names the rail", /More can only arrive at the rail/.test(document.getElementById("right").textContent));
+  await click(byText("Force end of hero phase"), 800);
+  const top = document.getElementById("top").textContent;
+  rec("the DM's turn is the pirates', by name", top.includes("The Pirates' Turn"), top.slice(0, 140));
+  const r2 = deck(true);
+  await dm({ type: "spawn", templ: "grenadier", pos: r2 });
+  rec("more of the wave come over the rail in the DM's turn", enemies().length === 2, V.toast());
+  await click(byText("Auto-act minions"), 3000);
+  await click(byText("End hive phase"), 900);
+  rec("the round ends with the count in the journal", view().phase === "players" && view().log.some((l) => /The next sail is \d rounds? off/.test(l)), view().log.slice(-2).join(" | "));
+  rec("nobody is standing in the sand", view().units.every((u) => code(u.pos.x, u.pos.y) !== "d"));
+
+  // the last wave
+  await killAll();
+  rec("beating the second wave brings the third: the last", view().delve.wave.n === 3 && view().delve.wave.next === null && /Wave 3 of 3: The captain's own · the last/.test(pill()), pill());
+  await click(byText("Pirate Captain"), 150);
+  const r3 = deck(true);
+  V.clickTile(r3.x, r3.y); await w(350);
+  const cap = enemies().find((u) => u.templ === "captain");
+  rec("the captain comes over the rail with it", !!cap, V.toast());
+  esc();
+  await click(byText("Force end of hero phase"), 800);
+  await click(byText("Auto-act minions"), 2600);
+  await click(byText("End hive phase"), 900);
+  rec("the journal says no more sails stand in", view().log.some((l) => /this is the last of them/.test(l)));
+  for (let g = 0; g < 6 && enemies().length && (view().phase === "players" || view().phase === "dm"); g++) await killAll();
+  await w(600);
+  const h1 = document.querySelector("#overlay h1");
+  rec("beating the last wave shows UNDER WAY AGAIN", view().phase === "delveEnd" && view().delve.result === "victory" && !!h1 && h1.textContent === "UNDER WAY AGAIN", h1 ? h1.textContent : view().phase);
+  const ov = document.getElementById("overlay").textContent;
+  rec("the end screen is about the boiler, with no hive adaptations", ov.includes("The boiler is patched") && !ov.includes("The hive adapts") && !document.querySelector("#overlay input[data-ad]"));
+  await click(document.getElementById("finish"), 900);
+  rec("back at the lobby, and it was not counted as a delve", view().phase === "lobby" && view().delvesCompleted === done0);
+  rec("no script errors on the stranded ship", errs.length === 0, errs.slice(0, 3).join(" | "));
   return out;
 }

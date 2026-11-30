@@ -104,3 +104,13 @@ Forward Base, Cursewater River, Deathmarsh, The Shattered Kingdom, The Crimson F
 The README called it "the Vir hive beneath Sanspire" and one room was named "Sanspire's Undercroft". Both were the game
 author's wording and were corrected on 2026-11-29 (the room is now "The Buried Undercroft"). One boss is still named
 the Maw of Sanspire, which is the DM's to keep or rename.
+
+### Outrunning with the Felis Margarita, and the boiler (his rule, 2026-11-29)
+
+Sent after reading the draft of the chart, where the ship could outrun a fight at sea:
+
+> The Felis is experimental, so if you use its speed to outrun an enemy don't roll a 1, on a 1 you pushed the boiler too hard and it has to be repaired, while it is being repaired the party has to fight three waves of progressively harder attackers who see the ship stranded on the dune sea as easy prey.
+
+What follows from that for the game: outrunning is a roll, and a 1 strands the ship for one long fight in three waves.
+Not told, and decided by the game's author until he says otherwise: which die (a d20), who the attackers are, how a
+wave arrives, and whether outrunning is limited in any other way.

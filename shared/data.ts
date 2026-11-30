@@ -878,7 +878,23 @@ export interface SiteDef {
   titles: { won: string; fled: string; lost: string }; // the end screen
   notes: { won: string; fled: string; lost: string };
   button: string; blurb: string; // the lobby
+  /**
+   * The fight comes in waves instead of a trickle: the DM gets each wave's budget when it arrives and nothing per
+   * round. The next wave arrives when the board is clear of the last, or by itself `waveEvery` rounds after the last
+   * one came, whichever is first. The fight is won when the last wave is beaten. Each wave's roster is what the DM may
+   * bring from then on (write them widening); `roster` above stays the union of them all.
+   */
+  waves?: { name: string; budget: number; roster: string[]; banner: string; arrive: string }[];
+  waveEvery?: number;
+  /** Once the fight is on, more arrive over the rail: any free tile of the place that touches open sand. */
+  rail?: boolean;
 }
+/** What the DM may bring to a surface place right now (a place with waves widens its list wave by wave). */
+export const siteRoster = (site: string, wave?: number): string[] => {
+  const s = SITES[site];
+  if (!s) return [];
+  return s.waves ? s.waves[Math.max(0, Math.min(s.waves.length - 1, wave ?? 0))].roster : s.roster;
+};
 export const SITES: Record<string, SiteDef> = {
   deck: {
     room: "The Deck of the Felis Margarita",
@@ -923,6 +939,43 @@ export const SITES: Record<string, SiteDef> = {
     },
     button: "Something in the sand!",
     blurb: "One fight against a fire hydra, with the Felis Margarita lying alone in open sand. It swims in the sand and comes over the rail; it grows its heads back unless it is hit with cold.",
+  },
+  stranded: {
+    // The DM's rule (2026-11-29): the Felis Margarita is experimental, and outrunning an enemy on a roll of 1 breaks
+    // her boiler; while it is mended the party fights three waves of progressively harder attackers who take the
+    // stranded ship for easy prey. The roll belongs to the chart; this is the fight.
+    room: "The Felis Margarita, Stranded",
+    look: "deck",
+    rosterName: "Sand pirates",
+    roster: ["pirate", "musketeer", "harpooner", "grenadier", "captain"],
+    intro: "The boiler lets go with a bang that shakes the whole deck, and the paddlewheels stop. The Felis Margarita lies dead in the open sand while her crew tear the boiler down below. Sails are already turning toward her.",
+    budget: 0, // (the waves carry the budget)
+    place: "Place the first wave anywhere on her deck. Later waves come over the rail.",
+    boarding: "the rail: any free deck tile that touches the open sand",
+    rail: true,
+    waveEvery: 4,
+    waves: [
+      { name: "Scavengers", budget: 20, roster: ["pirate", "musketeer"], banner: "SCAVENGERS", arrive: "" },
+      {
+        name: "A boarding crew", budget: 28, roster: ["pirate", "musketeer", "harpooner", "grenadier"], banner: "A SECOND SAIL",
+        arrive: "A second sail closes on the stranded ship: a proper boarding crew this time, with harpoons and powder.",
+      },
+      {
+        name: "The captain's own", budget: 38, roster: ["pirate", "musketeer", "harpooner", "grenadier", "captain"], banner: "THE CAPTAIN COMES",
+        arrive: "The biggest ship yet heaves to alongside. Her captain has watched two crews soften the prize, and now she comes for it herself.",
+      },
+    ],
+    banner: "OVER THE RAIL", turn: "The Pirates' Turn", moving: "They come over the rail…",
+    won: "The last of them goes over the side. Below, the boiler holds its pressure, and the paddlewheels begin to turn.",
+    lost: "The party has fallen. The ship is taken where she lies.",
+    titles: { won: "UNDER WAY AGAIN", fled: "THEY DRAW OFF", lost: "THE SHIP IS TAKEN" },
+    notes: {
+      won: "Three crews came for a ship that could not run, and none of them has her. The boiler is patched, the wheels bite, and the Felis Margarita leaves the wreckage astern.",
+      fled: "The sails stand off out of range to think again. The party keeps what it took, and the boiler is mended before they find their nerve.",
+      lost: "The party is beaten on its own deck with the boiler still in pieces. Half the coin from this fight is lost with it.",
+    },
+    button: "The boiler's blown!",
+    blurb: "The Felis Margarita lies stranded with her boiler under repair, and the party holds the deck against three waves of sand pirates, each harder than the last. A wave comes when the one before is beaten, or four rounds after it at the latest.",
   },
   outcrop: {
     room: "A Nameless Outcropping",
