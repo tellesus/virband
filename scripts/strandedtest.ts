@@ -83,7 +83,7 @@ function begun(seed = 7): Game {
   // a DM who holds his budget back cannot stall the fight, and cannot be skipped either
   const g = begun();
   killAll(g); // wave 2 arrives in the heroes' turn; nothing of it is on the deck yet
-  check("an empty deck with a wave only just arrived is not a win and not the next wave", g.delve!.wave === 1 && g.delve!.waveFresh === true);
+  check("an empty deck with a wave only just arrived is not a win and not the next wave", g.delve!.wave === 1 && g.delve!.waveFresh === 1);
   checkEnd(g);
   check("...however often the game looks", g.delve!.wave === 1 && g.phase === "players");
   endPlayersPhase(g);
@@ -93,6 +93,19 @@ function begun(seed = 7): Game {
   endPlayersPhase(g);
   endDmPhase(g); // nobody again
   check("...and if he brings nobody of the last wave either, the fight is won", g.phase === "delveEnd" && g.delve!.result === "victory", g.phase);
+}
+{
+  // the last of a wave dies while the DM is moving: what is left of that turn is not the new wave's turn
+  const g = begun();
+  endPlayersPhase(g);
+  killAll(g); // (a spirit pack, an aura, a bomb of their own: it happens in his turn)
+  check("a wave that arrives in the middle of the DM's turn is owed his next whole turn", g.phase === "dm" && g.delve!.wave === 1 && g.delve!.waveFresh === 2);
+  endDmPhase(g); // he had already moved everything, and ends the turn
+  check("...so ending that turn with the deck empty skips nothing", g.delve!.wave === 1 && g.phase === "players" && g.delve!.waveFresh === 1, "wave " + g.delve!.wave);
+  endPlayersPhase(g);
+  check("he brings it over the rail in the turn after", dmAction(g, { type: "spawn", templ: "harpooner", pos: railTiles(g).find((p) => free(g, p))! } as any).ok);
+  endDmPhase(g);
+  check("...and then the wave is on the deck like any other", g.delve!.wave === 1 && g.delve!.waveFresh === undefined && enemies(g).length === 1);
 }
 {
   // the timer: a wave that is still standing does not hold the next one back
@@ -187,7 +200,7 @@ function begun(seed = 7): Game {
   const g = begun();
   killAll(g);
   const back: Game = JSON.parse(JSON.stringify(g));
-  check("the wave is part of the saved fight", back.delve!.wave === 1 && back.delve!.waveFresh === true && wavesOf(back)!.length === 3 && waveIn(back) === 4);
+  check("the wave is part of the saved fight", back.delve!.wave === 1 && back.delve!.waveFresh === 1 && wavesOf(back)!.length === 3 && waveIn(back) === 4);
 }
 
 // ================================================================ 5. the other fights are as they were

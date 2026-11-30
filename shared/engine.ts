@@ -2406,7 +2406,9 @@ function nextWave(g: Game, round: number) {
   const d = g.delve!;
   d.wave = (d.wave ?? 0) + 1;
   d.waveRound = round;
-  d.waveFresh = true;
+  // He is owed one whole turn with it. If it arrived in the middle of his turn (the last of them died while he was
+  // moving), what is left of this turn does not count: he may already have told everything to act.
+  d.waveFresh = g.phase === "dm" ? 2 : 1;
   const wave = w[d.wave];
   g.budget += wave.budget;
   log(g, `Wave ${d.wave + 1} of ${w.length}: ${wave.arrive}`);
@@ -2875,7 +2877,7 @@ export function endDmPhase(g: Game): Result {
   EV = [];
   if (g.phase !== "dm") return { ok: false, error: "Not the DM's phase.", events: [] };
   for (const w of enemies(g).filter((u) => hasTag(u, "program"))) { autoProgram(g, w); announce(g, w); } // slots the DM left empty fill themselves
-  if (g.delve) delete g.delve.waveFresh; // he has had his turn with the wave that came
+  if (g.delve?.waveFresh) { g.delve.waveFresh--; if (!g.delve.waveFresh) delete g.delve.waveFresh; } // he has had a turn with the wave that came
   tickRound(g);
   if (g.phase === "dm") {
     g.round++;
