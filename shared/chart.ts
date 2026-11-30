@@ -1,5 +1,5 @@
-// The chart of the Dune Sea: the campaign's top level. The party sails the Felis Margarita from Sanspire along sea
-// lanes, past marks in the sand that hold a dungeon, a small outcropping or nothing, to Midhaven and back. The hive
+// The chart of the Dune Sea: the campaign's top level. The party sails the Felis Margarita from Sanspire across the
+// sand, to marks that hold a dungeon, a small outcropping or nothing, to Midhaven and back. The hive
 // (the hex map in overworld.ts) is a short walk from Sanspire and is the campaign's end. This file makes the chart and
 // applies what the party does on it; the fights themselves are the surface fights in engine.ts (SITES in data.ts).
 //
@@ -103,15 +103,95 @@ function freshDeck(ch: Chart): string[] {
 }
 
 export const HOME = 0, PORT = 1;
-/** Where the six marks lie: three along the northern lane, three along the southern. */
-const MARKS = [[300, 165], [520, 122], [722, 198], [282, 500], [508, 540], [736, 498]];
+/** The chart is drawn 1000 by 640. The two ports are its west and east anchors and never move. */
+const HOME_AT = { x: 108, y: 318 }, PORT_AT = { x: 884, y: 372 };
+/** Where the hive is drawn, a short walk from Sanspire. */
+export const HIVE_AT = { x: 212, y: 262 };
+/** Where the six marks lay on a chart drawn before 2026-11-30: three along a northern lane, three along a southern. */
+const RING_MARKS = [[300, 165], [520, 122], [722, 198], [282, 500], [508, 540], [736, 498]];
 
-/** Make a chart. The ports and the lanes are always the same; what each mark holds is dealt from the seed. */
+type XY = { x: number; y: number };
+/** The Widebloom, from Sanspire to Lake Desire: two curves, as control points. The screen draws it from these too. */
+export function riverCurve(home: XY, port: XY): [XY, XY, XY, XY][] {
+  const mid = { x: 420, y: home.y + 118 }, c2 = { x: home.x + 210, y: home.y + 132 };
+  return [
+    [{ x: home.x + 14, y: home.y + 18 }, { x: home.x + 70, y: home.y + 92 }, c2, mid],
+    [mid, { x: 2 * mid.x - c2.x, y: 2 * mid.y - c2.y }, { x: 700, y: port.y - 26 }, { x: port.x - 84, y: port.y + 6 }],
+  ];
+}
+/** Lake Desire, where the river ends, just west of Midhaven. */
+export const lakeAt = (port: XY) => ({ x: port.x - 66, y: port.y + 8, rx: 34, ry: 17 });
+function riverPoints(home: XY, port: XY): XY[] {
+  const out: XY[] = [];
+  for (const [a, b, c, d] of riverCurve(home, port))
+    for (let i = 0; i <= 24; i++) {
+      const t = i / 24, u = 1 - t;
+      out.push({ x: u * u * u * a.x + 3 * u * u * t * b.x + 3 * u * t * t * c.x + t * t * t * d.x, y: u * u * u * a.y + 3 * u * u * t * b.y + 3 * u * t * t * c.y + t * t * t * d.y });
+    }
+  return out;
+}
+
+/** How a scatter of marks is judged (all in the chart's own units). */
+const SCATTER = {
+  box: { x0: 190, x1: 860, y0: 86, y1: 578 }, // room for a name under each mark and the ship over it
+  apart: 168, // between any two marks
+  nameWide: 188, nameHigh: 52, // ...and two side by side need this much, so their names do not run together
+  fromPort: 160, fromHive: 100, fromRiver: 62, fromLake: 96,
+};
+/**
+ * Six marks scattered over the sand (the DM's request of 2026-11-30: destinations distributed across the sand, not a
+ * ring, with the two cities as the west and east anchors). Dealt from the seed: spread out but irregular, clear of the
+ * river, the lake, the ports and the hive, with something a day's sail from each port and marks on both banks.
+ */
+function scatterMarks(seed: number): XY[] {
+  const river = riverPoints(HOME_AT, PORT_AT), lake = lakeAt(PORT_AT);
+  const d = (a: XY, b: XY) => Math.hypot(a.x - b.x, a.y - b.y);
+  const riverY = (x: number) => river.reduce((best, p) => (Math.abs(p.x - x) < Math.abs(best.x - x) ? p : best)).y;
+  const clear = (c: XY, pts: XY[]) =>
+    d(c, HOME_AT) >= SCATTER.fromPort && d(c, PORT_AT) >= SCATTER.fromPort && d(c, HIVE_AT) >= SCATTER.fromHive && d(c, lake) >= SCATTER.fromLake
+    && !(c.x > 820 && c.y > 430) // the compass rose painted on the parchment
+    && river.every((p) => d(c, p) >= SCATTER.fromRiver && d({ x: c.x, y: c.y + 42 }, p) >= 30) // (its name must not sit on the water either)
+    && pts.every((p) => d(c, p) >= SCATTER.apart && !(Math.abs(c.x - p.x) < SCATTER.nameWide && Math.abs(c.y - p.y) < SCATTER.nameHigh));
+  const day = CHART_PLAN.dayReach * 1.5; // (under this, a voyage rounds to one day)
+  for (let attempt = 0; attempt < 400; attempt++) {
+    const rnd = mulberry(((seed ^ 0x51ca77e5) >>> 0) + attempt * 7919);
+    const pts: XY[] = [];
+    for (let tries = 0; pts.length < 6 && tries < 500; tries++) {
+      const c = { x: Math.round(SCATTER.box.x0 + rnd() * (SCATTER.box.x1 - SCATTER.box.x0)), y: Math.round(SCATTER.box.y0 + rnd() * (SCATTER.box.y1 - SCATTER.box.y0)) };
+      if (clear(c, pts)) pts.push(c);
+    }
+    if (pts.length < 6) continue;
+    const south = pts.filter((p) => p.y > riverY(p.x)).length;
+    const thirds = [0, 0, 0];
+    for (const p of pts) thirds[Math.min(2, Math.floor(((p.x - SCATTER.box.x0) / (SCATTER.box.x1 - SCATTER.box.x0)) * 3))]++;
+    if (south < 2 || south > 3 || thirds.some((n) => n === 0)) continue; // on both banks, and across the whole width
+    if (!pts.some((p) => p.x > 340 && p.x < 700 && Math.abs(p.y - riverY(p.x)) < 150)) continue; // ...and one out in the middle, so the marks never stand in a ring round an empty sea
+    if (!pts.some((p) => d(p, HOME_AT) < day - 8) || !pts.some((p) => d(p, PORT_AT) < day - 8)) continue; // something in sight of each port
+    return pts.sort((a, b) => a.x - b.x || a.y - b.y); // (numbered west to east)
+  }
+  return [[262, 132], [330, 520], [470, 250], [585, 548], [640, 120], [760, 520]].map(([x, y]) => ({ x, y })); // (never needed in 100,000 seeds; here so a chart is always drawn)
+}
+
+/**
+ * Make a chart: the two ports, the river run between them, and six marks scattered over the sand. Where the marks
+ * lie and what each holds are dealt from the seed. There are no lanes: the ship sails straight to wherever she is
+ * pointed, and a voyage is as many days as it is far.
+ */
 export function generateChart(seed: number): Chart {
+  return dealChart(seed, scatterMarks(seed), false);
+}
+/**
+ * A chart as it was drawn before 2026-11-30: the marks on two lanes, north and south, a day apart. Charts saved then
+ * (the DM's own running one) keep this shape and its rules; nothing draws a new one like it.
+ */
+export function generateRingChart(seed: number): Chart {
+  return dealChart(seed, null, true);
+}
+function dealChart(seed: number, at: XY[] | null, ring: boolean): Chart {
   const rnd = mulberry(seed);
   const places: ChartPlace[] = [
-    { id: HOME, kind: "home", name: PLACE_INFO.home.name, x: 108, y: 318, seed: 0, seen: true },
-    { id: PORT, kind: "port", name: PLACE_INFO.port.name, x: 884, y: 372, seed: 0, seen: true },
+    { id: HOME, kind: "home", name: PLACE_INFO.home.name, ...HOME_AT, seed: 0, seen: true },
+    { id: PORT, kind: "port", name: PLACE_INFO.port.name, ...PORT_AT, seed: 0, seen: true },
   ];
   // three dungeons and three small outcroppings, in a dealt order
   const holds: { holds: "dungeon" | "outcrop"; dungeon?: string }[] = [
@@ -119,18 +199,20 @@ export function generateChart(seed: number): Chart {
     { holds: "outcrop" }, { holds: "outcrop" }, { holds: "outcrop" },
   ];
   for (let i = holds.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [holds[i], holds[j]] = [holds[j], holds[i]]; }
-  MARKS.forEach(([x, y], i) => {
+  RING_MARKS.forEach(([x, y], i) => {
     const h = holds[i];
+    const rx = Math.round(x + (rnd() - 0.5) * 44), ry = Math.round(y + (rnd() - 0.5) * 36); // (drawn either way, so both shapes deal the same seeds)
     places.push({
       id: 2 + i, kind: "mark", name: h.dungeon ? DUNGEONS[h.dungeon].name : PLACE_INFO.outcrop.name,
-      x: Math.round(x + (rnd() - 0.5) * 44), y: Math.round(y + (rnd() - 0.5) * 36),
+      x: at ? at[i].x : rx, y: at ? at[i].y : ry,
       holds: h.holds, ...(h.dungeon ? { dungeon: h.dungeon } : {}), seed: Math.floor(rnd() * 1e9),
     });
   });
   const lane = (a: number, b: number, days = 1, river = false) => ({ a, b, days, ...(river ? { river: true } : {}) });
   const ch: Chart = {
     seed, places,
-    lanes: [lane(HOME, 2), lane(2, 3), lane(3, 4), lane(4, PORT), lane(HOME, 5), lane(5, 6), lane(6, 7), lane(7, PORT), lane(HOME, PORT, 2, true)],
+    // the one charted road is the river; an older chart also has its two lanes of marks
+    lanes: [...(ring ? [lane(HOME, 2), lane(2, 3), lane(3, 4), lane(4, PORT), lane(HOME, 5), lane(5, 6), lane(6, 7), lane(7, PORT)] : []), lane(HOME, PORT, 2, true)],
     at: HOME, started: false, day: 0, rng: (seed ^ 0x5ea5eed) >>> 0, deck: [], event: null, showing: null, inHive: false,
     cards: { queen: { ...BLANK_QUEEN }, midhaven: { ...BLANK_MIDHAVEN }, sights: DEFAULT_SIGHTS.map((c) => ({ ...c })) },
     shifts: 0,
@@ -149,6 +231,8 @@ export const canLand = (p: ChartPlace) => p.kind === "mark" && (p.holds === "dun
 /** Days until the hive's next generation, as the chart counts them. */
 export const daysToGeneration = (ch: Chart) => SEA_RULES.daysPerGeneration - (ch.day % SEA_RULES.daysPerGeneration);
 
+/** Was this chart drawn with lanes of marks (before 2026-11-30)? Then it keeps them, and the rules that went with them. */
+export const hasLanes = (ch: { lanes: Chart["lanes"] }) => ch.lanes.some((l) => !l.river);
 /** Days from `a` to `b` going round by the charted lanes alone, the cheapest way. */
 export function daysByLane(ch: { lanes: Chart["lanes"] }, a: number, b: number): number {
   const best = new Map<number, number>([[a, 0]]);
@@ -174,7 +258,9 @@ export function tripBetween(ch: { lanes: Chart["lanes"]; places: { x: number; y:
   const lane = laneBetween(ch, a, b);
   if (lane) return { days: lane.days, cards: lane.river ? CHART_PLAN.riverCards : lane.days, lane: true, river: !!lane.river };
   const far = Math.round(Math.hypot(A.x - B.x, A.y - B.y) / CHART_PLAN.dayReach);
-  const days = Math.min(Math.max(CHART_PLAN.openSandDays, far), daysByLane(ch, a, b));
+  // A chart with no lanes but the river (every chart drawn since 2026-11-30): a voyage is as many days as it is far.
+  // An older chart keeps its rule: open sand is two days at least, and never slower than going round by its lanes.
+  const days = hasLanes(ch) ? Math.min(Math.max(CHART_PLAN.openSandDays, far), daysByLane(ch, a, b)) : Math.max(1, far);
   return { days, cards: days, lane: false, river: false };
 }
 
@@ -222,7 +308,7 @@ function nextCard(g: Game) {
 seaHooks.back = (g) => { EV = []; nextCard(g); return EV; };
 
 /**
- * The party sights whatever lies near the ship: a day's sail away (which is one lane), or two days' with the
+ * The party sights whatever lies near the ship: a day's sail away, or two days' with the
  * lookout's long glass aboard.
  */
 function sight(ch: Chart) {
@@ -354,7 +440,7 @@ export function chartSail(g: Game, to: number): ChartResult {
   const dest = ch.places[to];
   ev("sail", { from, to, days: trip.days });
   ch.at = to;
-  log(g, `The Felis Margarita makes for ${dest.kind === "mark" && !dest.seen ? "an uncharted mark" : dest.name}${trip.river ? " along the Widebloom" : trip.lane ? "" : " across open sand"}: ${trip.days} day${trip.days > 1 ? "s" : ""} under steam.`);
+  log(g, `The Felis Margarita makes for ${dest.kind === "mark" && !dest.seen ? "an uncharted mark" : dest.name}${trip.river ? " along the Widebloom" : trip.lane || !hasLanes(ch) ? "" : " across open sand"}: ${trip.days} day${trip.days > 1 ? "s" : ""} under steam.`);
   seaDays(g, trip.days);
   // the cards for this voyage: a wreck is looted in passing, anything that stops the ship waits its turn
   const met: SeaCard[] = [];

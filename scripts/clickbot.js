@@ -1804,20 +1804,24 @@ export async function runChart() {
   rec("it shows two ports, six marks, the hive, and no ship yet", document.querySelectorAll("#cSvg [data-place]").length === 8 && !!q("#cSvg [data-hive]") && !q("#cShip").innerHTML);
   rec("the DM sees three dungeons and three outcroppings by name", ch().places.filter((p) => p.look === "dungeon").length === 3 && ch().places.filter((p) => p.look === "outcrop").length === 3);
   rec("the painted chart is behind it", !!q("#cBack image"), "no art/chart.jpg: the drawn fallback is in use");
-  // put a dungeon on the first mark of the northern lane, by the panel's own swap
+  // The marks lie scattered over the sand, so the bot works out which is which: N is the mark nearest Sanspire.
+  const home = ch().places[0];
+  const N = ch().places.filter((p) => p.kind === "mark").sort((a, b) => Math.hypot(a.x - home.x, a.y - home.y) - Math.hypot(b.x - home.x, b.y - home.y))[0].id;
+  rec("the marks are scattered over the sand between the two cities, with no lanes drawn", ch().lanes.length === 1 && ch().lanes[0].river && !q("#cSvg .clane") && ch().places[0].x < 200 && ch().places[1].x > 800 && ch().places.filter((p) => p.kind === "mark").every((p) => p.x > 180 && p.x < 870), JSON.stringify(ch().places.map((p) => [p.x, p.y])));
+  // put a dungeon on the mark nearest Sanspire, by the panel's own swap
   const dun = ch().places.find((p) => p.look === "dungeon");
-  if (dun.id !== 2) {
-    const was = ch().places[2].name;
+  if (dun.id !== N) {
+    const was = ch().places[N].name;
     V.chartClick(dun.id); await w(300);
     await click(q("#cSwap"), 300);
     rec("Swap arms and says what to do next", /Now click the mark/.test(q("#cSwap").textContent));
-    V.chartClick(2); await w(600);
-    rec("the two marks have traded what they hold", ch().places[2].look === "dungeon" && ch().places[dun.id].name === was, ch().places[2].name);
+    V.chartClick(N); await w(600);
+    rec("the two marks have traded what they hold", ch().places[N].look === "dungeon" && ch().places[dun.id].name === was, ch().places[N].name);
   } else { rec("Swap arms and says what to do next", true, "the dungeon was already there"); rec("the two marks have traded what they hold", true); }
-  V.chartClick(2); await w(300);
+  V.chartClick(N); await w(300);
   const nm = q("#cName");
   nm.value = "Bot's Rock"; await click(q("#cRename"), 500);
-  rec("a place can be renamed from the panel", ch().places[2].name === "Bot's Rock" && /Bot's Rock/.test(q("#cPlaces").textContent));
+  rec("a place can be renamed from the panel", ch().places[N].name === "Bot's Rock" && /Bot's Rock/.test(q("#cPlaces").textContent));
   const cx = q("#cCX");
   rec("the DM's card editor starts on the Queen's audience, blank", !!cx && q("#cCard").value === "queen" && cx.value === "");
   cx.value = "She does not rise."; await click(q("#cCSave"), 500);
@@ -1835,20 +1839,23 @@ export async function runChart() {
   rec("the expedition begins: the party is fixed and the ship lies at Sanspire", ch().started && view().map.started && view().map.party.length === 4 && ch().at === 0 && !!q("#cShip").innerHTML);
   rec("the top bar counts the day and the days to the hive's next generation", /Day\s*0/.test(q("#cDay").textContent) && /next in\s*3\s*days/.test(q("#cGen").textContent), q("#cGen").textContent);
   rec("she can make for any of the seven other places, and each says how many days away it is", ch().moves.slice().sort().join() === "1,2,3,4,5,6,7" && document.querySelectorAll("#cSvg .cplace.can").length === 7 && document.querySelectorAll("#cSvg .cplace .cdays").length === 7, [...document.querySelectorAll("#cSvg .cdays text")].map((t) => t.textContent).join(" "));
-  rec("the three nearest glow: the first mark of each lane and Midhaven by the river", [...document.querySelectorAll("#cSvg .cplace.near")].map((e) => e.dataset.place).sort().join() === "1,2,5");
-  V.chartClick(4); await w(300);
-  rec("a far mark offers a straight course: its days, its travel cards, and what the hive does meanwhile", !!q("#cGo") && /3 days across open sand/.test(q("#cGo").textContent) && /3 travel cards/.test(q("#cTrip").textContent) && /another generation/.test(q("#cTrip").textContent) && !!q("#cSvg .clane.course"), q("#cGo") && q("#cGo").textContent + " / " + (q("#cTrip") || {}).textContent);
+  const aDay = ch().places.filter((p) => ch().trips[p.id] && ch().trips[p.id].days === 1).map((p) => String(p.id)).sort().join();
+  rec("what lies a day's sail away glows, the nearest mark among it, and nothing further does", aDay.split(",").includes(String(N)) && [...document.querySelectorAll("#cSvg .cplace.near")].map((e) => e.dataset.place).sort().join() === aDay, aDay);
+  rec("two rings round the ship show a day's sail and two", document.querySelectorAll("#cSvg .cring").length === 2 && /a day/.test(q("#cLanes").textContent) && /two days/.test(q("#cLanes").textContent));
+  const F = ch().places.filter((p) => p.kind === "mark").sort((a, b) => ch().trips[b.id].days - ch().trips[a.id].days)[0], fd = ch().trips[F.id];
+  V.chartClick(F.id); await w(300);
+  rec("the farthest mark offers a straight course: its days, its travel cards, and what the hive does meanwhile", fd.days >= 2 && !!q("#cGo") && q("#cGo").textContent.includes("(" + fd.days + " days)") && !/open sand|lane/.test(q("#cGo").textContent) && q("#cTrip").textContent.includes(fd.days + " travel cards") && /generation/.test(q("#cTrip").textContent) === !!fd.breeds && !!q("#cSvg .clane.course"), q("#cGo") && q("#cGo").textContent + " / " + (q("#cTrip") || {}).textContent);
   V.chartClick(0); await w(200);
   rec("no arranging any more", !q("#cSwap") && !q("#cBegin") && !q("#cReroll"));
 
   // ---- sail a whole travel deck out and home again, answering whatever it turns up
   let sawWreck = false, sawSight = false, fought = false, ran = false, rolled = 0, stranded = false, trouble = "";
   for (let leg = 0; leg < 12 && !trouble; leg++) {
-    const to = ch().at === 0 ? 2 : 0;
+    const to = ch().at === 0 ? N : 0;
     const gold = view().inventory.gold, day = ch().day;
     await sailTo(to);
     if (ch().at !== to) { trouble = "could not sail on leg " + leg + ": " + (V.toast() || ""); break; }
-    if (leg === 0) rec("a lane sailed is a day, and the ship is at the mark", ch().day === day + 1 && ch().at === 2);
+    if (leg === 0) rec("a day's sail is a day, and the ship is at the mark", ch().day === day + 1 && ch().at === N);
     const e = ch().event;
     if (!e) { if (view().inventory.gold > gold) sawWreck = true; continue; }
     if (e.card === "sight") {
@@ -1885,10 +1892,10 @@ export async function runChart() {
       await click(q("#finish"), 900);
     } else if (ch().event) trouble = "outran on " + n + " but the event stayed";
   }
-  rec("twelve lanes sailed without getting stuck", !trouble && ch().at === 0, trouble);
+  rec("twelve voyages sailed without getting stuck", !trouble && ch().at === 0, trouble);
   rec("the whole deck came up: a wreck looted, a sight told, a fight fought, and the throttle opened", sawWreck && sawSight && fought && ran, JSON.stringify({ sawWreck, sawSight, fought, ran, rolled, stranded }));
   rec("the days fed the hive: a generation every three", view().map.clock >= 6 + Math.floor(12 / 3), "clock " + view().map.clock + " on day " + ch().day);
-  rec("the sand moved each time the ship made port, and the dungeons stayed where they were", ch().shifts >= 5 && ch().places.filter((p) => p.look === "dungeon").length === 3 && ch().places[2].look === "dungeon", "shifts " + ch().shifts);
+  rec("the sand moved each time the ship made port, and the dungeons stayed where they were", ch().shifts >= 5 && ch().places.filter((p) => p.look === "dungeon").length === 3 && ch().places[N].look === "dungeon", "shifts " + ch().shifts);
 
   // ---- a rest at Sanspire
   const dayR = ch().day;
@@ -1898,9 +1905,9 @@ export async function runChart() {
   rec("a day ashore makes everyone whole, for a day", ch().day === dayR + 1 && view().map.heroes.knife.hp === view().map.heroes.knife.maxHp);
 
   // ---- the dungeon on the first mark
-  await sailTo(2);
+  await sailTo(N);
   if (ch().event) { if (ch().event.card === "sight") await click(q("#cLore [data-out='done']"), 500); else { await click(q("#cFight"), 1200); await winFight(); await click(q("#finish"), 900); } }
-  V.chartClick(2); await w(300);
+  V.chartClick(N); await w(300);
   rec("at the dungeon the panel offers to go ashore", !!q("#cLand") && /dungeon/.test(q("#cLand").textContent));
   const dayD = ch().day;
   await click(q("#cLand"), 1200);
@@ -1908,7 +1915,7 @@ export async function runChart() {
   const err2 = await winFight();
   rec("winning it says a boon is owed and names a relic", !err2 && /boon/.test(q("#overlay").textContent) && /relic/.test(q("#overlay").textContent), err2);
   await click(q("#finish"), 900);
-  rec("back on the chart the dungeon is won and the day is gone", view().phase === "chart" && ch().places[2].cleared && ch().day === dayD + 1 && !q("#cLand"));
+  rec("back on the chart the dungeon is won and the day is gone", view().phase === "chart" && ch().places[N].cleared && ch().day === dayD + 1 && !q("#cLand"));
   const pick = q("#cPanel [data-boon]");
   rec("each hero has a boon to choose, in the party list", document.querySelectorAll("#cPanel .mboon").length === 4 && !!pick && /boon to choose/.test(document.getElementById("cBanner").textContent));
   const hero = pick.dataset.hero;
@@ -1953,9 +1960,10 @@ export async function runChart() {
   rec("put away on the chart, the lobby offers the chart", view().phase === "lobby" && document.getElementById("chartOpen").textContent === "Return to the chart");
   await click(document.getElementById("chartOpen"), 800);
 
-  // ---- a straight course across open sand, three days out, answering whatever each day turns up
+  // ---- a long straight course to the farthest mark, answering whatever each day turns up
   {
-    const far = ch().places.find((p) => ch().trips[p.id] && ch().trips[p.id].days === 3);
+    const far = ch().places.filter((p) => p.kind === "mark").sort((a, b) => ch().trips[b.id].days - ch().trips[a.id].days)[0];
+    const need = ch().trips[far.id].days;
     const day0 = ch().day;
     await sailTo(far.id);
     let met = 0, mid = true, stuck = "";
@@ -1967,7 +1975,7 @@ export async function runChart() {
       await click(q("#cOutrun"), 600);
       if (view().phase !== "chart") { const err = await winFight(); if (err) stuck = err; await click(q("#finish"), 900); }
     }
-    rec("a straight course of three days is sailed in one go", !stuck && ch().at === far.id && !ch().event && ch().day >= day0 + 3 && view().phase === "chart", stuck || "day " + day0 + " to " + ch().day);
+    rec("a straight course of two days or more is sailed in one go", need >= 2 && !stuck && ch().at === far.id && !ch().event && ch().day >= day0 + need && view().phase === "chart", stuck || need + " days: day " + day0 + " to " + ch().day);
     rec("whatever was met on the way showed the ship part-way along her course", mid, met ? met + " met" : "nothing met on this voyage");
     rec("arrived, she lies at the place with no course left on the chart", !ch().voyage && !q("#cSvg .clane.course") && !!q("#cShip").innerHTML);
   }

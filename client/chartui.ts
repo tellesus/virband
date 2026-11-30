@@ -1,9 +1,10 @@
 // The chart of the Dune Sea: the campaign's top screen. Sanspire on the left, Midhaven on the right, the Widebloom
-// between them, and two sea lanes of marks in the sand. Plain SVG and HTML laid over the board while the game is in
+// between them, and six marks scattered over the sand. Plain SVG and HTML laid over the board while the game is in
 // its "chart" phase, built like the hive map's screen (mapui.ts) and sharing its party list.
 import type { View, ViewChart, ViewMap, ViewPlace } from "../shared/view";
 import type { LoreCard } from "../shared/types";
 import { PARTY_MAX, ROSTER, TEMPLATES } from "../shared/data";
+import { HIVE_AT, lakeAt, riverCurve } from "../shared/chart";
 import { artUrl, HERO_COLOR } from "./render";
 import { sfx } from "./sfx";
 import { mapDeps, partyHtml, setPartyContext, wireParty } from "./mapui";
@@ -48,7 +49,6 @@ const LOOK: Record<string, { glyph: string; fill: string; rim: string; art?: str
 };
 /** A dungeon shows the face of what lives there once it has been sighted. */
 const DUNGEON_ART: Record<string, string> = { anchorage: "captain", hydra: "hydra", burning: "fireel" };
-const HIVE_AT = { x: 212, y: 262 };
 
 // ------------------------------------------------------------ events (sound and small effects)
 export function playChartEvents(events: any[]) {
@@ -178,15 +178,29 @@ function drawSvg(v: View, ch: ViewChart) {
     ? `<image href="${bg}" x="0" y="0" width="1000" height="640" preserveAspectRatio="xMidYMid slice"/>`
     : `<rect width="1000" height="640" fill="#b89460"/>` + Array.from({ length: 26 }, (_, i) => { const x = 140 + ((i * 197) % 780), y = 60 + ((i * 113) % 520); return `<path d="M${x} ${y} q 26 -20 52 0 q -14 -6 -24 6" fill="none" stroke="#6a4a26" stroke-width="1.6" opacity=".45"/>`; }).join("");
   const home = P[0], port = P[1];
-  const river = `M${home.x + 14} ${home.y + 18} C ${home.x + 70} ${home.y + 92}, ${home.x + 210} ${home.y + 132}, 420 ${home.y + 118} S 700 ${port.y - 26}, ${port.x - 84} ${port.y + 6}`;
+  // (the same curve the chart's maker keeps the marks clear of)
+  const river = riverCurve(home, port).map(([a, b, c, d], i) => `${i ? "" : `M${a.x} ${a.y}`} C ${b.x} ${b.y}, ${c.x} ${c.y}, ${d.x} ${d.y}`).join(" ");
+  const lake = lakeAt(port);
   back += `<path d="${river}" fill="none" stroke="#1d2f3a" stroke-width="9" stroke-linecap="round" opacity=".55"/><path d="${river}" fill="none" stroke="#6fa6c4" stroke-width="5" stroke-linecap="round"/>`;
-  back += `<ellipse cx="${port.x - 66}" cy="${port.y + 8}" rx="34" ry="17" fill="#6fa6c4" stroke="#1d2f3a" stroke-width="2"/>`;
+  back += `<ellipse cx="${lake.x}" cy="${lake.y}" rx="${lake.rx}" ry="${lake.ry}" fill="#6fa6c4" stroke="#1d2f3a" stroke-width="2"/>`;
   back += `<text x="${port.x - 70}" y="${port.y - 17}" class="cname small">Lake Desire</text><text x="470" y="${home.y + 150}" class="cname small" transform="rotate(-4 470 ${home.y + 150})">The Widebloom</text>`;
   back += `<rect width="1000" height="640" fill="url(#cVig)" pointer-events="none"/>`;
   $("cBack").innerHTML = back;
 
-  // ---- lanes
+  // ---- how far a day carries her: rings round the ship, on a chart with no lanes (the river is quicker than they say)
+  const laned = ch.lanes.some((l) => !l.river);
   let lanes = "";
+  if (ch.reach && ch.started && !ch.voyage && !v.map?.won) {
+    const at0 = P[ch.at];
+    for (const n of [1, 2]) {
+      const r = Math.round(ch.reach * (n + 0.5));
+      // (its name sits on the ring, on the side toward the middle of the chart, where there is room for it)
+      const dx = 500 - at0.x, dy = 320 - at0.y, far = Math.hypot(dx, dy);
+      const ux = far > 60 ? dx / far : 1, uy = far > 60 ? dy / far : 0;
+      lanes += `<circle cx="${at0.x}" cy="${at0.y}" r="${r}" class="cring"/><text x="${Math.round(at0.x + ux * (r - 12))}" y="${Math.round(at0.y + uy * (r - 12))}" class="cname small cringname">${n === 1 ? "a day" : "two days"}</text>`;
+    }
+  }
+  // ---- lanes (only a chart drawn before 2026-11-30 has any besides the river)
   for (const l of ch.lanes) {
     const a = P[l.a], b = P[l.b];
     const live = ch.started && ((l.a === ch.at && ch.moves.includes(l.b)) || (l.b === ch.at && ch.moves.includes(l.a)));
@@ -211,14 +225,14 @@ function drawSvg(v: View, ch: ViewChart) {
     const art = p.dungeon ? artUrl(DUNGEON_ART[p.dungeon] ?? "") : undefined;
     const big = p.kind !== "mark";
     const r = big ? 30 : 24;
-    s += `<g data-place="${p.id}" class="cplace k-${p.look} ${here ? "here" : ""} ${can ? "can" : ""} ${trip?.lane ? "near" : ""} ${sel === p.id ? "sel" : ""} ${swapFrom === p.id ? "swap" : ""} ${p.cleared ? "done" : ""}" transform="translate(${p.x} ${p.y})">`;
-    if (trip?.lane) s += `<circle r="${r + 20}" fill="url(#cGlow)"/>`; // (the nearest places glow; every place can be made for)
+    s += `<g data-place="${p.id}" class="cplace k-${p.look} ${here ? "here" : ""} ${can ? "can" : ""} ${trip?.days === 1 ? "near" : ""} ${sel === p.id ? "sel" : ""} ${swapFrom === p.id ? "swap" : ""} ${p.cleared ? "done" : ""}" transform="translate(${p.x} ${p.y})">`;
+    if (trip?.days === 1) s += `<circle r="${r + 20}" fill="url(#cGlow)"/>`; // (what is a day's sail away glows; every place can be made for)
     s += `<circle r="${r}" fill="${look.fill}" stroke="${look.rim}" stroke-width="${big ? 3.5 : 2.5}" class="rim"/>`;
     if (art && !p.cleared) s += `<image href="${art}" x="-27" y="-27" width="54" height="54" clip-path="url(#cRound)" preserveAspectRatio="xMidYMid slice" transform="scale(${(r - 2) / 27})"/><circle r="${r}" fill="none" stroke="${look.rim}" stroke-width="2.5"/>`;
     else s += `<text y="${big ? 10 : 8}" class="cglyph ${big ? "big" : ""}" fill="${look.rim}">${p.cleared ? "✓" : look.glyph}</text>`;
     s += `<text y="${r + 19}" class="cname ${big ? "port" : ""}">${esc(p.name)}</text>`;
     // how many days away it is from where the ship lies
-    if (trip) s += `<g class="cdays ${trip.breeds ? "breeds" : ""}" transform="translate(${Math.round(r * 0.82)} ${-Math.round(r * 0.82)})"><title>${daysText(trip.days)} from here${trip.river ? ", along the Widebloom" : trip.lane ? "" : ", across open sand"}${trip.breeds ? ". The hive breeds on the way." : ""}</title><circle r="11"/><text y="4">${trip.days}d</text></g>`;
+    if (trip) s += `<g class="cdays ${trip.breeds ? "breeds" : ""}" transform="translate(${Math.round(r * 0.82)} ${-Math.round(r * 0.82)})"><title>${daysText(trip.days)} from here${trip.river ? ", along the Widebloom" : trip.lane || !laned ? "" : ", across open sand"}${trip.breeds ? ". The hive breeds on the way." : ""}</title><circle r="11"/><text y="4">${trip.days}d</text></g>`;
     s += `</g>`;
   }
   $("cPlaces").innerHTML = s;
@@ -239,7 +253,7 @@ function drawHead(v: View, ch: ViewChart, m: ViewMap) {
   const inv = v.inventory;
   const dm = me.role === "dm";
   let h = `<div class="mtitle">THE DUNE SEA</div>`;
-  h += `<div class="pill" id="cDay" title="A lane is a day and the river run two. A course straight across open sand takes as long as it is far. A rest in port, a dungeon, a fight lost at sea and a broken boiler each cost a day too.">Day <b>${ch.day}</b></div>`;
+  h += `<div class="pill" id="cDay" title="A voyage takes as long as it is far: the rings round the ship are a day's sail and two. The river run between the ports is two days. A rest in port, a dungeon, a fight lost at sea and a broken boiler each cost a day too.">Day <b>${ch.day}</b></div>`;
   h += `<div class="pill" id="cGen" title="Time runs fast inside the hive. For every ${ch.perGeneration} days the party is away it breeds another generation, and each one makes every room of the hive harder.">Hive generations <b>${m.clock}</b> · next in <b>${ch.toGeneration}</b> day${ch.toGeneration === 1 ? "" : "s"}${dm && m.clock ? ` <span class="sub">(+${m.clock} budget a hive room)</span>` : ""}</div>`;
   h += `<div class="pill" title="The party's one purse and pack: gold, reagents (a tonic each)${inv.flasks ? ", frost flasks" : ""}${inv.jelly ? ", royal jelly" : ""}.">🪙 ${inv.gold.toLocaleString("en-US")} &nbsp; 🧪 ${inv.reagents}${inv.flasks ? ` &nbsp; ❄ ${inv.flasks}` : ""}${inv.jelly ? ` &nbsp; 🍯 ${inv.jelly}` : ""}</div>`;
   if (m.growth) h += `<div class="pill" title="Each dungeon won on the Dune Sea, and each primordium node claimed in the hive, teaches every hero a boon of their choice. Relics lie in dungeons, in the hive's caches and in its hoards; a hero carries three at most.">Boons <b>${m.growth.rounds}</b> · Relics <b>${m.growth.relics.length}</b></div>`;
@@ -324,7 +338,7 @@ function drawPanel(v: View, ch: ViewChart, m: ViewMap) {
       }
     } else if (ch.moves.includes(p.id)) {
       const trip = tripTo(ch, p.id) ?? { days: 1, cards: 1, lane: true, river: false, breeds: 0 };
-      s += `<button class="btn go big" id="cGo" ${canAct() ? "" : "disabled"}>Sail here <span style="opacity:.8">(${daysText(trip.days)}${trip.river ? ", along the Widebloom" : trip.lane ? "" : " across open sand"})</span></button>`;
+      s += `<button class="btn go big" id="cGo" ${canAct() ? "" : "disabled"}>Sail here <span style="opacity:.8">(${daysText(trip.days)}${trip.river ? ", along the Widebloom" : trip.lane || !ch.lanes.some((l) => !l.river) ? "" : " across open sand"})</span></button>`;
       // what the voyage risks, before anyone clicks
       const notes: string[] = [];
       if (trip.river) notes.push("The river is the quiet road: one travel card for both days.");

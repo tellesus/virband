@@ -146,9 +146,13 @@ Midhaven and back, and the hive (the hex map above) lies a short walk east of Sa
 **Chart the Dune Sea**. There is **one expedition at a time**: while a hive map is under way the button is greyed out
 and says so, and the game never throws a map away for you.
 
-- **The chart** is fixed geography with dealt contents. **Sanspire** (home port) and **Midhaven** (the far port, on
-  Lake Desire) are joined by the **Widebloom run** (2 days) and by two sea lanes, north and south, of three **marks**
-  each (every lane between two stops is 1 day). The six marks hold three **dungeons** and three small **outcroppings**.
+- **The chart.** **Sanspire** (home port) is its western anchor and **Midhaven** (the far port, on Lake Desire) its
+  eastern; the **Widebloom** runs between them. Six **marks** lie scattered over the sand (the DM's request of
+  2026-11-30: "destinations distributed across the sand", not a ring): dealt differently on every chart, spread out
+  but irregular, on both banks of the river and with one out in the middle, each clear of the river, the lake, the
+  hive and the others. The six marks hold three **dungeons** and three small **outcroppings**. No lanes are drawn:
+  the only charted road is the river run (2 days). A chart saved before that day keeps its two lanes of marks and
+  the rules that went with them.
 - **Before the expedition begins** the DM sees everything and the players see six uncharted marks. Drag one mark onto
   another to swap what they hold, **Roll a different chart**, or **Arrange the hive** (its hex map, as on a stand-alone
   hive map; **Back to the chart** returns). **Begin the expedition** fixes the party for the whole campaign, at sea and
@@ -158,12 +162,12 @@ and says so, and the game never throws a map away for you.
   placeholders that say so. They are kept with the chart, not in `lore.json`.
 - **Sailing.** Any seated player (or the DM) clicks a place, then clicks it again. The ship can make for **any place
   on the chart** (the DM's rule of 2026-11-30: "you should be able to travel to any POI, not just around the ring,
-  it's just longer journeys use more time and have more possibility for random encounter"). A charted lane is still 1
-  day and the river run 2. A straight course across open sand takes a day for about every quarter of the chart's
-  width, 2 days at least, and never longer than going round by the lanes: the far marks are 3 days from Sanspire, and
-  straight across the middle is 2 days where the lanes take 4. Every place shows its days from where the ship lies
-  (red when the hive will breed on the way); the three nearest glow. The party knows what a mark holds once it has
-  been sighted from one lane away, and may sail blind for one it has not.
+  it's just longer journeys use more time and have more possibility for random encounter"). A voyage takes as long
+  as it is far: a day for about every quarter of the chart's width, one day at least. The river run between the
+  ports is 2 days, quicker than the open sand between them. Every place shows its days from where the ship lies (red
+  when the hive will breed on the way), two faint rings round the ship show a day's sail and two, and what is a
+  day away glows. The party knows what a mark holds once the ship has lain within a day's sail of it, and may sail
+  blind for one it has not sighted. Every chart has something in sight of each port.
 - **Travel cards.** The game draws one card for **each day** of a voyage (the two-day river run is the quiet road and
   draws one), so a longer voyage meets more. Wrecks are looted in passing; whatever stops the ship is answered one
   at a time, in order, with the ship shown part-way along her course. The deck is twelve cards, reshuffled when it
@@ -190,7 +194,7 @@ and says so, and the game never throws a map away for you.
   The three dungeons are stable rock and never move.
 - **Days and the hive.** Sailing, a rest in port, a dungeon, a fight lost at sea and a broken boiler all cost days, and
   **every 3 days the hive breeds a generation** (+1 to your budget in every hive room). A hive on a chart also starts
-  **6 generations old**. A full tour of both lanes with the dungeons is about 13 days, so about 4 more; the three dungeons alone by straight
+  **6 generations old**. A full tour of every mark and Midhaven is about 14 days, so about 4 more; the three dungeons alone by straight
   courses are about 11.
 - **Boons won at sea do not feed the hive.** On a hive map every round of boons gives you +2 budget a room. On a chart
   that is only true of rounds won inside the hive; rounds won at sea raise your budget in later fights *at sea* by 2

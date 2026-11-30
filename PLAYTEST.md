@@ -131,8 +131,9 @@ Chart a new map and tick **Boons and relics** before Begin (your current map was
 
 ## The chart of the Dune Sea (new 2026-11-29, first-pass numbers; nobody has played it)
 Lobby, "Chart the Dune Sea". It needs no hive map under way: finish or throw away the one you have first.
-- [ ] Does the chart read at a glance: the two ports, the river, the two lanes, the days on each place?
-- [ ] The players see six uncharted marks and learn each one lane ahead. Too little to plan with, or right?
+- [ ] Does the chart read at a glance: the two ports, the river, the scattered marks, the days on each place, the day rings?
+- [ ] **The scattered layout (new 2026-11-30):** does it look like destinations out on the sand now, or is there still a shape to it?
+- [ ] The players see six uncharted marks and learn what each holds from a day's sail off. Too little to plan with, or right?
 - [ ] One travel card a day (5 quiet, 2 wrecks, 2 sights, 2 pirates, 1 brood in twelve). Too many fights on the way, too few?
 - [ ] **Sailing anywhere (new 2026-11-30):** a straight course is 2 or 3 days and a card a day. Did anyone cut across, or is the ring still the better road? Is 3 days to the far marks the right price?
 - [ ] The river run is two days and only one card. Should the quiet road stay quiet?

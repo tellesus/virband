@@ -1,7 +1,7 @@
 import type { Campaign, Chart, ChartLane, Game, Item, Pos, Trap, Fx, Phase, Unit, HeroStats, HexKind, LoreCard, MapHex, MapPath, Overworld, Instr, SeaKind } from "./types";
 import { ABILITIES, ADAPTATIONS, TEMPLATES, headsOf } from "./data";
 import { alive, isHero, visibleSet, conduits, surgeIn, DEVICE, lichOf, wavesOf, waveIn, expeditionMap, SEA_RULES } from "./engine";
-import { CHART_PLAN, DUNGEONS, PLACE_INFO, TRAVEL_INFO, canLand, chartMoves, daysToGeneration, placeLook, tripBetween } from "./chart";
+import { CHART_PLAN, DUNGEONS, PLACE_INFO, TRAVEL_INFO, canLand, chartMoves, daysToGeneration, hasLanes, placeLook, tripBetween } from "./chart";
 import { GOODS, SHOP_RULES, buyBlocked, flasksLeft, goodText, waitBlocked, waitCost } from "./shop";
 import { JELLY, addicted, dosesToday } from "./jelly";
 import { encounterFor, growthBudget, lockedParty, mapHp, mapMoves, mapParty } from "./overworld";
@@ -172,6 +172,8 @@ export interface ViewChart {
   showing: null | { key: string; title: string; text: string; dm?: string };
   lastRoll?: { n: number; day: number };
   die: number; breaks: number; // the boiler roll: this die, and it breaks on this or lower
+  /** How much of the chart a day under steam covers, for the day rings. Missing on a chart with lanes (drawn before 2026-11-30). */
+  reach?: number;
   shifts: number;
   /** The DM's cards, to rewrite: the two ports and the strange sights. */
   cards?: { queen: LoreCard; midhaven: LoreCard; sights: LoreCard[] };
@@ -279,6 +281,7 @@ function makeChartView(g: Game, ch: Chart, isDm: boolean): ViewChart {
     showing: shown && ch.showing ? { key: ch.showing, title: shown.title, text: shown.text, ...(isDm ? { dm: shown.dm } : {}) } : null,
     ...(ch.lastRoll ? { lastRoll: { ...ch.lastRoll } } : {}),
     die: CHART_PLAN.boilerDie, breaks: CHART_PLAN.boilerBreaks,
+    ...(hasLanes(ch) ? {} : { reach: CHART_PLAN.dayReach }),
     shifts: ch.shifts,
     ...(isDm ? { cards: ch.cards } : {}),
     ...(ch.started ? {

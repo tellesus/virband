@@ -11,8 +11,8 @@ import {
 import { MAIN_HEROES, ROSTER, SITES, SPAWNABLE, TEMPLATES, siteRoster } from "../shared/data";
 import {
   CHART_PLAN, DUNGEONS, HOME, PORT, chartBegin, chartChurch, chartClose, chartDiscard, chartFight, chartLand, chartMoves, chartOpen, chartOutrun,
-  chartRename, chartRest, chartSail, chartSetCard, chartShow, chartSight, chartSwap, chartToHive, daysByLane, generateChart, hiveToChart, laneBetween, lanesFrom, newChart,
-  tripBetween,
+  chartRename, chartRest, chartSail, chartSetCard, chartShow, chartSight, chartSwap, chartToHive, daysByLane, generateChart, generateRingChart, hasLanes, hiveToChart, laneBetween, lanesFrom, newChart,
+  riverCurve, tripBetween, HIVE_AT, lakeAt,
 } from "../shared/chart";
 import {
   mapBegin, mapBoon, mapCamp, mapClearPath, mapClose, mapDiscard, mapEnter, mapHp, mapLoreOutcome, mapMove, mapOpen, mapRelic, mapSetGrowth, mapTonic, newMap,
@@ -32,11 +32,17 @@ function check(name: string, ok: boolean, note: any = "") {
   console.log((ok ? "PASS  " : "FAIL  ") + name + (note !== "" ? "  [" + note + "]" : ""));
 }
 const MAIN = [...MAIN_HEROES];
-function fresh(seed = 11, begin = true): { g: Game; ch: Chart; m: Overworld } {
+/**
+ * A chart to test on. `ring`: laid out as charts were before 2026-11-30 (marks 2 to 4 along a northern lane, 5 to 7
+ * along a southern), which saved charts still are, and which most of these checks name places by. The marks hold the
+ * same things either way.
+ */
+function fresh(seed = 11, begin = true, ring = true): { g: Game; ch: Chart; m: Overworld } {
   const g = newGame();
   g.rngState = seed;
   const r = newChart(g, seed, DEFAULT_LORE);
   if (!r.ok) throw new Error(r.error);
+  if (ring) { const old = generateRingChart(seed); g.campaign.chart!.places = old.places; g.campaign.chart!.lanes = old.lanes; }
   if (begin) chartBegin(g, MAIN);
   return { g, ch: g.campaign.chart!, m: g.campaign.map! };
 }
@@ -90,7 +96,7 @@ const markWith = (ch: Chart, holds: string) => ch.places.find((p) => p.kind === 
 {
   const bad: string[] = [];
   for (let seed = 1; seed <= 300; seed++) {
-    const ch = generateChart(seed);
+    const ch = generateRingChart(seed);
     const marks = ch.places.filter((p) => p.kind === "mark");
     if (ch.places.length !== 8 || marks.length !== 6) bad.push(seed + ": places");
     if (ch.places[HOME].kind !== "home" || ch.places[PORT].kind !== "port") bad.push(seed + ": ports");
@@ -106,8 +112,66 @@ const markWith = (ch: Chart, holds: string) => ch.places.find((p) => p.kind === 
     while (todo.length) { const h = todo.pop()!; for (const o of lanesFrom(ch, h)) if (!seen.has(o)) { seen.add(o); todo.push(o); } }
     if (seen.size !== 8) bad.push(seed + ": unreachable");
   }
-  check("300 charts: two ports, six marks holding three dungeons and three outcroppings, nine lanes, all in reach", bad.length === 0, bad.slice(0, 4).join("; "));
+  check("300 charts of the older shape: two ports, six marks holding three dungeons and three outcroppings, nine lanes, all in reach", bad.length === 0, bad.slice(0, 4).join("; "));
   check("same seed, same chart", JSON.stringify(generateChart(42)) === JSON.stringify(generateChart(42)) && JSON.stringify(generateChart(42)) !== JSON.stringify(generateChart(43)));
+}
+{
+  // ---- the chart as it is drawn now: six marks scattered over the sand, the two cities its west and east anchors
+  const bad: string[] = [];
+  const d = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
+  const shapes = new Set<string>();
+  let northOnly = 0, middle = 0;
+  for (let seed = 1; seed <= 300; seed++) {
+    const ch = generateChart(seed), old = generateRingChart(seed);
+    const home = ch.places[HOME], port = ch.places[PORT], marks = ch.places.filter((p) => p.kind === "mark");
+    if (ch.places.length !== 8 || marks.length !== 6) bad.push(seed + ": places");
+    if (home.x !== 108 || home.y !== 318 || port.x !== 884 || port.y !== 372 || home.kind !== "home" || port.kind !== "port") bad.push(seed + ": the ports moved");
+    if (ch.lanes.length !== 1 || !ch.lanes[0].river || ch.lanes[0].days !== 2 || hasLanes(ch)) bad.push(seed + ": lanes");
+    if (JSON.stringify(marks.map((p) => [p.id, p.holds, p.dungeon, p.name, p.seed])) !== JSON.stringify(old.places.filter((p) => p.kind === "mark").map((p) => [p.id, p.holds, p.dungeon, p.name, p.seed]))) bad.push(seed + ": holds differ from the older shape");
+    // room on the parchment: a name under each mark, the ship over it, nothing on the water or on top of anything else
+    const river: { x: number; y: number }[] = [];
+    for (const [a, b, c, e] of riverCurve(home, port)) for (let i = 0; i <= 40; i++) { const t = i / 40, u = 1 - t; river.push({ x: u * u * u * a.x + 3 * u * u * t * b.x + 3 * u * t * t * c.x + t * t * t * e.x, y: u * u * u * a.y + 3 * u * u * t * b.y + 3 * u * t * t * c.y + t * t * t * e.y }); }
+    for (const p of marks) {
+      if (p.x < 190 || p.x > 860 || p.y < 86 || p.y > 578) bad.push(seed + ": off the sand");
+      if (d(p, home) < 160 || d(p, port) < 160 || d(p, HIVE_AT) < 100 || d(p, lakeAt(port)) < 96) bad.push(seed + ": on top of a port, the hive or the lake");
+      if (river.some((r) => d(p, r) < 58)) bad.push(seed + ": on the river");
+      if (p.x > 820 && p.y > 430) bad.push(seed + ": on the compass rose");
+    }
+    for (const a of marks) for (const b of marks) if (a.id < b.id && (d(a, b) < 168 || (Math.abs(a.x - b.x) < 188 && Math.abs(a.y - b.y) < 52))) bad.push(seed + ": marks too close");
+    if (marks.some((p, i) => i && p.x < marks[i - 1].x)) bad.push(seed + ": not numbered west to east");
+    // spread over the sand, not a ring: both banks of the river, the whole width, and one out in the middle
+    const riverY = (x: number) => river.reduce((best, r) => (Math.abs(r.x - x) < Math.abs(best.x - x) ? r : best)).y;
+    const south = marks.filter((p) => p.y > riverY(p.x)).length;
+    if (south < 2 || south > 3) bad.push(seed + ": banks " + south);
+    if ([0, 1, 2].some((k) => !marks.some((p) => Math.min(2, Math.floor(((p.x - 190) / 670) * 3)) === k))) bad.push(seed + ": a third of the width is empty");
+    if (marks.some((p) => p.x > 340 && p.x < 700 && Math.abs(p.y - riverY(p.x)) < 150)) middle++;
+    if (!south) northOnly++;
+    // something to make for from each port, and to sight on the first day
+    if (!marks.some((p) => tripBetween(ch, HOME, p.id)!.days === 1) || !marks.some((p) => tripBetween(ch, PORT, p.id)!.days === 1)) bad.push(seed + ": nothing a day from a port");
+    // a voyage is as many days as it is far, the same both ways; only the river is a road
+    for (const a of ch.places) for (const b of ch.places) {
+      if (a.id === b.id) continue;
+      const t = tripBetween(ch, a.id, b.id)!, back = tripBetween(ch, b.id, a.id)!;
+      const river2 = (a.id === HOME && b.id === PORT) || (a.id === PORT && b.id === HOME);
+      const want = river2 ? 2 : Math.max(1, Math.round(d(a, b) / CHART_PLAN.dayReach));
+      if (t.days !== want || back.days !== t.days || t.cards !== (river2 ? CHART_PLAN.riverCards : t.days) || t.river !== river2) bad.push(seed + ": trip " + a.id + ">" + b.id);
+    }
+    shapes.add(marks.map((p) => p.x + "," + p.y).join(" "));
+  }
+  check("300 charts: the cities anchor west and east, six marks lie scattered clear of the river, the lake, the hive and each other", bad.length === 0, bad.slice(0, 5).join("; "));
+  check("...on both banks and across the whole width, with one out in the middle of the sea every time", middle === 300 && northOnly === 0, middle);
+  check("...no two charts alike, and the same seed always the same chart", shapes.size === 300 && JSON.stringify(generateChart(42)) === JSON.stringify(generateChart(42)));
+  const { g, ch } = fresh(77, true, false);
+  const seenAtStart = ch.places.filter((p) => p.kind === "mark" && p.seen).map((p) => p.id);
+  check("at Begin the party sights exactly the marks a day's sail from Sanspire, and there is always one", seenAtStart.length >= 1 && seenAtStart.join() === ch.places.filter((p) => p.kind === "mark" && tripBetween(ch, HOME, p.id)!.days === 1).map((p) => p.id).join(), seenAtStart.join());
+  const far = ch.places.filter((p) => p.kind === "mark").sort((a, b) => tripBetween(ch, HOME, b.id)!.days - tripBetween(ch, HOME, a.id)!.days)[0];
+  const days = tripBetween(ch, HOME, far.id)!.days;
+  ch.deck = ["calm", "calm", "calm", "calm"];
+  check("she sails straight to the farthest mark: as many days as it is far, a card a day, and no talk of lanes or open sand", days >= 2 && chartSail(g, far.id).ok && ch.day === days && ch.deck.length === 4 - days && !g.log.some((l) => /lane|open sand/.test(l)), days + " days: " + g.log.slice(-3).join(" | "));
+  const pv = makeView(g, "player", "knife").chart!;
+  check("the view sends how far a day carries her (for the rings), and no lanes but the river", pv.reach === CHART_PLAN.dayReach && pv.lanes.length === 1 && makeView(fresh(77).g, "player", "knife").chart!.reach === undefined);
+}
+{
   const { g, ch, m } = fresh(5, false);
   check("a new chart opens for the DM to arrange, with the ship at Sanspire", g.phase === "chart" && !ch.started && ch.at === HOME && ch.day === 0);
   check("it comes with a hive of its own, boons and relics on, three relic caches dealt", !!m && m.growth === true && !m.started && m.hexes.filter((h) => h.loot?.relic).length === GROWTH_RULES.cacheRelics && m.clock === CHART_PLAN.hiveHead);
@@ -209,7 +273,7 @@ const markWith = (ch: Chart, holds: string) => ch.places.find((p) => p.kind === 
   // what a voyage costs, over many charts
   const bad: string[] = [];
   for (let seed = 1; seed <= 300; seed++) {
-    const ch = generateChart(seed);
+    const ch = generateRingChart(seed);
     for (const a of ch.places) for (const b of ch.places) {
       const t = tripBetween(ch, a.id, b.id);
       if (a.id === b.id) { if (t) bad.push(seed + ": a trip to itself"); continue; }
@@ -224,8 +288,8 @@ const markWith = (ch: Chart, holds: string) => ch.places.find((p) => p.kind === 
       if (t.cards !== t.days) bad.push(seed + ": cards");
     }
   }
-  check("300 charts: every pair of places can be sailed; a lane keeps its days; open sand is two days at least and never slower than going round", bad.length === 0, bad.slice(0, 4).join("; "));
-  const ch0 = generateChart(7);
+  check("300 charts of the older shape: every pair of places can be sailed; a lane keeps its days; open sand is two days at least and never slower than going round", bad.length === 0, bad.slice(0, 4).join("; "));
+  const ch0 = generateRingChart(7);
   const across = tripBetween(ch0, 3, 6)!;
   check("straight across the middle is quicker than round by the lanes", across.days === 2 && daysByLane(ch0, 3, 6) === 4, across.days + " against " + daysByLane(ch0, 3, 6));
   check("the far side of the chart is three days from Sanspire", tripBetween(ch0, HOME, 4)!.days === 3 && tripBetween(ch0, HOME, 7)!.days === 3);
@@ -648,7 +712,7 @@ const markWith = (ch: Chart, holds: string) => ch.places.find((p) => p.kind === 
    * the nearest first, and home (the sail-anywhere rule). Otherwise walk east on the first day.
    */
   const campaign = (seed: number, tour: boolean | "straight", head = CHART_PLAN.hiveHead): Tally => {
-    const { g, ch, m } = fresh(seed);
+    const { g, ch, m } = fresh(seed, true, false); // (the chart as it is drawn now: scattered marks, no lanes)
     m.clock = head;
     const t: Tally = { won: false, seaFights: 0, seaLost: 0, hiveRooms: 0, hiveLost: 0, days: 0, clock: 0, boons: 0, rolls: 0, broke: 0 };
     const answer = () => {
@@ -671,7 +735,14 @@ const markWith = (ch: Chart, holds: string) => ch.places.find((p) => p.kind === 
         const left = ch.places.filter((p) => p.holds === "dungeon").map((p) => p.id);
         while (left.length) { left.sort((a, b) => tripBetween(ch, from, a)!.days - tripBetween(ch, from, b)!.days); from = left.shift()!; stops.push(from); }
         stops.push(HOME);
-      } else stops.push(2, 3, 4, PORT, 7, 6, 5, HOME);
+      } else {
+        // every mark and Midhaven, always the nearest next, and home
+        let from = HOME;
+        const left = ch.places.filter((p) => p.id !== HOME).map((p) => p.id);
+        const far = (a: number, b: number) => Math.hypot(ch.places[a].x - ch.places[b].x, ch.places[a].y - ch.places[b].y);
+        while (left.length) { left.sort((a, b) => tripBetween(ch, from, a)!.days - tripBetween(ch, from, b)!.days || far(from, a) - far(from, b)); from = left.shift()!; stops.push(from); }
+        stops.push(HOME);
+      }
       for (const stop of stops) {
         if (!chartSail(g, stop).ok) throw new Error("a bot could not sail to " + stop);
         answer();
@@ -733,7 +804,7 @@ const markWith = (ch: Chart, holds: string) => ch.places.find((p) => p.kind === 
     const walk: Tally[] = [], tour: Tally[] = [], straight: Tally[] = [];
     for (let n = 0; n < runs; n++) { walk.push(campaign(9000 + n * 17, false, head)); tour.push(campaign(9000 + n * 17, true, head)); straight.push(campaign(9000 + n * 17, "straight", head)); }
     show(`hive ${head} generations old, straight into the hive`, walk);
-    show(`hive ${head} generations old, both lanes sailed first`, tour);
+    show(`hive ${head} generations old, every mark and Midhaven first`, tour);
     show(`hive ${head} generations old, the three dungeons by straight courses`, straight);
     check(`bot campaigns come to an end (hive ${head} generations old)`, [...walk, ...tour, ...straight].every((t) => t.won || t.hiveLost > 12));
   }

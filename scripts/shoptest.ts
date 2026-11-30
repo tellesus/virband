@@ -6,7 +6,7 @@ import {
   applyAction, beginCombat, endPlayersPhase, enemies, heroes, leaveDelve, newGame, spawnUnit, startSurface,
 } from "../shared/engine";
 import { MAIN_HEROES } from "../shared/data";
-import { CHART_PLAN, HOME, PORT, chartBegin, chartDiscard, chartFight, chartLand, chartRest, chartSail, generateChart, newChart } from "../shared/chart";
+import { CHART_PLAN, HOME, PORT, chartBegin, chartDiscard, chartFight, chartLand, chartRest, chartSail, generateChart, generateRingChart, newChart } from "../shared/chart";
 import { GOODS, SHOP_RULES, buyBlocked, chartBuy, chartGamble, chartJelly, flasksLeft, goodById, shareJelly, waitWithdrawal } from "../shared/shop";
 import { JELLY, addicted, withdrawalLeft } from "../shared/jelly";
 import { chartChurch } from "../shared/chart";
@@ -29,11 +29,14 @@ function check(name: string, ok: boolean, note: any = "") {
   console.log((ok ? "PASS  " : "FAIL  ") + name + (note !== "" ? "  [" + note + "]" : ""));
 }
 const MAIN = [...MAIN_HEROES];
+/** (On a chart laid out as they were before 2026-11-30, which these checks name places by: marks 2 to 4 north, 5 to 7 south.) */
+const ringed = (g: Game, seed: number) => { const old = generateRingChart(seed); g.campaign.chart!.places = old.places; g.campaign.chart!.lanes = old.lanes; };
 function fresh(seed = 11, gold = 60000): { g: Game; ch: Chart; m: Overworld } {
   const g = newGame();
   g.rngState = seed;
   const r = newChart(g, seed, DEFAULT_LORE);
   if (!r.ok) throw new Error(r.error);
+  ringed(g, seed);
   chartBegin(g, MAIN);
   g.campaign.inventory.gold = gold;
   return { g, ch: g.campaign.chart!, m: g.campaign.map! };
@@ -140,7 +143,7 @@ function seaDeck(g: Game, site = "deck"): void {
   chartBuy(g, "glass");
   check("bought at Midhaven, the glass sights the marks two days off at once (the nearest two it had already)", unseen() === "", unseen());
   // (what it would have shown from Sanspire on the first day, had she carried one)
-  const g0 = newGame(); newChart(g0, 6, DEFAULT_LORE);
+  const g0 = newGame(); newChart(g0, 6, DEFAULT_LORE); ringed(g0, 6);
   g0.campaign.chart!.ship = { glass: true };
   chartBegin(g0, MAIN);
   const far = g0.campaign.chart!.places.filter((p) => p.kind === "mark" && !p.seen).map((p) => p.id).join();
