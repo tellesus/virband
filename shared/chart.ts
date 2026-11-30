@@ -354,7 +354,7 @@ export function chartSwap(g: Game, a: number, b: number): ChartResult {
   return done();
 }
 
-/** The DM may rename any place, and rewrite the port cards and the strange sights, at any time. */
+/** The DM may rename any mark, and rewrite the port cards and the strange sights, at any time. The two cities keep their names: they are his setting's, not placeholders. */
 export function chartRename(g: Game, place: number, name: string): ChartResult {
   EV = [];
   const ch = g.campaign.chart;
@@ -362,6 +362,7 @@ export function chartRename(g: Game, place: number, name: string): ChartResult {
   const p = ch.places[place];
   const n = String(name ?? "").trim().slice(0, 60);
   if (!p || !n) return fail("Give it a name.");
+  if (p.kind !== "mark") return fail("The cities keep their names.");
   p.name = n;
   return done();
 }

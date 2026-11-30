@@ -221,6 +221,7 @@ const markWith = (ch: Chart, holds: string) => ch.places.find((p) => p.kind === 
   check("before it begins the DM swaps what two marks hold", chartSwap(g, 2, 5).ok && JSON.stringify([b.holds, b.dungeon, b.name, b.seed, a.holds, a.dungeon, a.name, a.seed]) === was);
   check("...but the ports stay where they are", !chartSwap(g, HOME, 3).ok && !chartSwap(g, 2, PORT).ok && ch.places[HOME].kind === "home");
   check("a place can be renamed", chartRename(g, 3, "Gull Rock").ok && ch.places[3].name === "Gull Rock" && !chartRename(g, 3, "  ").ok);
+  check("...but the two cities keep their names", !chartRename(g, HOME, "Elsewhere").ok && !chartRename(g, PORT, "Elsewhere").ok && ch.places[HOME].name === "Sanspire" && ch.places[PORT].name === "Midhaven");
   check("the Queen's audience can be written", chartSetCard(g, "queen", { title: "Before Primordia", text: "She does not rise.", dm: "notes" }).ok && ch.cards.queen.text === "She does not rise." && ch.cards.queen.id === "queen");
   check("a strange sight can be rewritten, and a new one added", chartSetCard(g, "sight0", { title: "Mine", text: "x", dm: "" }).ok && ch.cards.sights[0].title === "Mine" && chartSetCard(g, "sight3", { title: "A fourth", text: "y" }).ok && ch.cards.sights.length === 4 && !chartSetCard(g, "sight9", { title: "no" }).ok);
   check("nobody can sail before it begins", !chartSail(g, 2).ok && chartMoves(g).length === 0);

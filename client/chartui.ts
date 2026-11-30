@@ -350,7 +350,7 @@ function drawPanel(v: View, ch: ViewChart, m: ViewMap) {
   if (dm && !ch.started && p.kind === "mark") {
     s += `<h3>Arrange</h3><button class="btn ${swapFrom === p.id ? "go" : ""}" id="cSwap">${swapFrom === p.id ? "Now click the mark to swap with…" : "Swap with another mark"}</button> <span class="sub">or just drag it there</span>`;
   }
-  if (dm) s += `<div style="display:flex;gap:6px;margin-top:8px"><input type="text" id="cName" maxlength="60" style="flex:1;min-width:0" value="${esc(p.name)}" placeholder="Name"/><button class="btn small" id="cRename" title="Names are yours: the ones on a new chart are placeholders.">Rename</button></div>`;
+  if (dm && p.kind === "mark") s += `<div style="display:flex;gap:6px;margin-top:8px"><input type="text" id="cName" maxlength="60" style="flex:1;min-width:0" value="${esc(p.name)}" placeholder="Name"/><button class="btn small" id="cRename" title="Names are yours: the ones on a new chart are placeholders.">Rename</button></div>`;
   s += `</div>`;
 
   // ---- the party (the same list the hive map shows)
