@@ -239,3 +239,15 @@ Send me:
 4. Top 3 things that felt annoying.
 5. Tunnel result: worked or not, and any lag.
 6. Server console errors: copy the text from the `start.bat` window if anything looks red.
+
+## Fixed in the bug hunt of 2026-11-30: things you will feel at the table
+These were bugs by the game's own text, but they change how fights go. Say so if any should go back to how it played.
+- [ ] **Knocked flat now costs a hero half their next turn's movement.** It never did before: Tremor, the worm's Erupt, the Warden's March, a fall into a pit and going overboard all said "prone" and cost nothing. Too punishing now, or right? (The Sailor's Lifeline's "not knocked flat" now buys something.)
+- [ ] **Restrained means no moving at all.** A held hero could still walk on Cunning Dash, Hasten or the Mainspring's movement; a held Vir could still take a tunnel, and a rooted worm could burrow away. No longer.
+- [ ] **A lost fight takes half of what is still carried from it.** Tonics drunk during the fight are counted first, so the pack can no longer end below nothing (it could, and the save kept it).
+- [ ] **A wave that arrives on the timer is owed one DM turn, not two**, so beating the last wave wins the fight at once.
+- [ ] **A hero healed back up, or a worm surfacing, with somebody on their tile comes up on the tile beside it.** Two units could share a tile, and clicks on it then went to the wrong one.
+- [ ] **An ambusher that has not shown itself cannot be shot by guessing its tile**, and taking one back in setup returns its full cost.
+- [ ] **The echo cannot be conjured over a pit.**
+- [ ] **A hive map keeps at least the two nodes the Heart needs** when you arrange it (one with fewer could never be won).
+- [ ] If `lore.json` or `campaign.json` will not read after a hand-edit, the game now keeps your file beside it (`...unreadable-<number>.json`) and tells you, instead of writing over it.
