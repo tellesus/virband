@@ -1980,3 +1980,173 @@ export async function runChart() {
   rec("no script errors on the chart", errs.length === 0, errs.slice(0, 3).join(" | "));
   return out;
 }
+
+/**
+ * What gold buys (shared/shop.ts): the two ports' goods, Midhaven's tables, royal jelly, and the three things that
+ * reach the board (the arcanomechanic grappling hook, a frost flask, the swivel gun). Lobby to lobby. It needs a
+ * lobby with no map and no chart, and a purse of at least 51,000 gold and 100 reagents (seed them in the test
+ * server's campaign.json before it starts).
+ */
+export async function runShop() {
+  const V = window.__virband;
+  const w = (ms) => new Promise((r) => setTimeout(r, ms));
+  const out = [];
+  const errs = [];
+  window.addEventListener("error", (e) => errs.push(e.message));
+  const rec = (name, ok, note = "") => out.push({ name, ok: !!ok, note: String(note ?? "") });
+  const view = () => V.view;
+  const ch = () => view().chart;
+  const inv = () => view().inventory;
+  const q = (sel) => document.querySelector(sel);
+  const dm = async (a) => { V.send({ type: "dm", action: a }); await w(220); };
+  const byText = (txt, root = document) => [...root.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(txt));
+  const click = async (el, ms = 450) => { if (el) el.click(); await w(ms); };
+  const answer = async (label) => { await w(250); const b = byText(label, document.getElementById("ask")); if (b) b.click(); await w(500); return !!b; };
+  const shown = (id) => { const e = document.getElementById(id); return !!e && e.classList.contains("show"); };
+  const enemies = () => view().units.filter((u) => u.side === "enemy");
+  const unit = (id) => view().units.find((u) => u.id === id);
+  const good = (id) => ch().shop.goods.find((x) => x.id === id);
+  const abtn = (id) => q(`#bottom .abtn[data-abil="${id}"]`);
+  const buy = async (id) => { await click(q(`#cPanel [data-buy="${id}"]`), 250); return answer("Buy it"); };
+  const quickWin = async () => {
+    await w(400);
+    await click(document.getElementById("splash"), 300);
+    if (view().phase === "setup") {
+      const first = q("#right .pal[data-spawn]"), r = view().room;
+      for (let x = r.w - 6; x > 6 && !enemies().length; x--) for (let y = 3; y < r.h - 3 && !enemies().length; y++) { V.send({ type: "dm", action: { type: "spawn", templ: first.dataset.spawn, pos: { x, y } } }); await w(160); }
+      await click(byText("Begin combat"), 800);
+    }
+    for (let i = 0; i < 30 && view().phase !== "delveEnd"; i++) {
+      for (const e of enemies()) await dm({ type: "setHp", id: e.id, hp: 0 });
+      await w(350);
+      if (view().phase === "players" && !enemies().length) await click(byText("Force end of hero phase"), 600);
+      if (view().phase === "dm") await click(byText("End hive phase"), 700);
+    }
+  };
+  /** Sail somewhere, answering whatever the voyage turns up without a fight where it can. */
+  const sailTo = async (id) => {
+    V.chartClick(id); await w(200); V.chartClick(id); await w(650);
+    for (let i = 0; i < 8 && ch() && ch().event; i++) {
+      if (ch().event.card === "sight") { await click(q("#cLore [data-out='done']"), 500); continue; }
+      await click(q("#cOutrun") || q("#cFight"), 700);
+      if (view().phase !== "chart") { await quickWin(); await click(q("#finish"), 900); }
+    }
+    return ch().at === id && !ch().event;
+  };
+
+  if (view().phase !== "lobby") return [{ name: "start", ok: false, note: "Needs a fresh lobby (phase is " + view().phase + ")." }];
+  if (view().map || view().chart) return [{ name: "start", ok: false, note: "Needs a lobby with no map and no chart." }];
+  if (inv().gold < 51000 || inv().reagents < 100) return [{ name: "start", ok: false, note: `Needs 51,000 gold and 100 reagents in the purse (it has ${inv().gold} and ${inv().reagents}).` }];
+  for (const el of document.querySelectorAll(".hcard")) { if (!el.classList.contains("mine") && document.querySelectorAll(".hcard.mine").length < 4) { el.click(); await w(200); } }
+  await click(document.getElementById("chartNew"), 1200);
+  rec("before the expedition begins there is nothing to buy", view().phase === "chart" && !ch().shop && !q("#cTrade"));
+  V.send({ type: "chartBegin" }); await w(700);
+  V.chartClick(0); await w(300);
+
+  // ---- Sanspire
+  const gold0 = inv().gold;
+  rec("in port the panel has a trade section naming the purse", !!q("#cTrade") && /Trade at Sanspire/.test(q("#cTrade").textContent) && q("#cTrade").textContent.includes(gold0.toLocaleString("en-US")), q("#cTrade") && q("#cTrade").textContent);
+  rec("Sanspire sells the respirator and the hook, each with its price, and says what Midhaven has", !!q('[data-good="respirator"]') && !!q('[data-good="grapple"]') && /40,000 gold/.test(q('[data-good="grapple"]').textContent) && !q('[data-good="glass"]') && /At Midhaven:.*Long Glass/.test(q("#cPanel").textContent));
+  rec("nothing sold raises defense, and nothing aboard burns coal", !/defense|\bAC\b|coal/i.test([...document.querySelectorAll("#cPanel .cgood")].map((e) => e.textContent).join(" ")));
+  await click(q('#cPanel [data-buy="respirator"]'), 300);
+  rec("Buy asks first, with the price and that gold is not given back", shown("ask") && /4,000 gold/.test(document.getElementById("ask").textContent) && /not given back/.test(document.getElementById("ask").textContent));
+  await answer("Buy it");
+  rec("the respirator is bought: the purse is 4,000 lighter and it lies in the pack as a relic", inv().gold === gold0 - 4000 && good("respirator").bought && [...document.querySelectorAll("#cPanel .mrelic .nm")].some((e) => /Resin Respirator/.test(e.textContent)), inv().gold);
+  rec("it is marked bought and cannot be bought twice", !q('#cPanel [data-buy="respirator"]') && /bought/.test(q('[data-good="respirator"]').textContent));
+  await buy("grapple");
+  rec("the arcanomechanic grappling hook is bought for 40,000", inv().gold === gold0 - 44000 && view().map.growth.relics.some((r) => r.name === "Arcanomechanic Grappling Hook" && r.rarity === "Very rare"), inv().gold);
+  const hookIdx = view().map.growth.relics.find((r) => r.name === "Arcanomechanic Grappling Hook").index;
+  await click(q(`#cPanel [data-give="${hookIdx}"][data-to="knife"]`), 500);
+  rec("it is handed to Knife Handle like any relic", view().map.growth.relics.find((r) => r.index === hookIdx).holder === "knife");
+  const reag0 = inv().reagents;
+  rec("royal jelly is offered by Primordia for 100 reagents, not gold", !!q("#cJelly") && !q("#cJelly").disabled && /100 reagents/.test(q("#cJelly").textContent));
+  await click(q("#cJelly"), 300);
+  await answer("Lay them before her");
+  rec("a hundred reagents for a single dose, which shows in the pack and the top bar", inv().reagents === reag0 - 100 && inv().jelly === 1 && /Royal jelly × 1/.test(q("#cPanel").textContent) && /🍯 1/.test(q("#cHead").textContent));
+  rec("with everyone whole there is nobody to share it with yet", !!q("#mJelly") && q("#mJelly").disabled);
+  rec("there are no tables at Sanspire", !q("[data-stake]"));
+
+  // ---- Midhaven
+  const made = await sailTo(1);
+  V.chartClick(1); await w(300);
+  rec("down the river to Midhaven", made && ch().at === 1, V.toast());
+  rec("Midhaven sells the glass, the gun, flasks, the lifeline and the coat, and has the tables", ["glass", "gun", "flask", "lifeline", "firecoat"].every((id) => !!q(`[data-good="${id}"]`)) && document.querySelectorAll("[data-stake]").length === 3 && !q("#cJelly"));
+  const unseen0 = ch().places.filter((p) => p.kind === "mark" && !p.seen).length;
+  await buy("glass");
+  rec("the long glass is fitted to the ship, and she sights two days of sail", ch().shop.ship.glass && ch().shop.sight === 2 && /long glass/.test(q("#cFitted").textContent) && ch().places.filter((p) => p.kind === "mark" && !p.seen).length <= unseen0, q("#cFitted") && q("#cFitted").textContent);
+  await buy("gun");
+  rec("the swivel gun is fitted too", ch().shop.ship.gun && /swivel gun/.test(q("#cFitted").textContent));
+  await buy("flask"); await buy("flask"); await buy("flask");
+  rec("three frost flasks go in the pack, and then the port is sold out", inv().flasks === 3 && good("flask").left === 0 && /❄ 3/.test(q("#cHead").textContent) && q('#cPanel [data-buy="flask"]').disabled && /Sold out/.test(q('[data-good="flask"]').textContent), inv().flasks);
+  const gold1 = inv().gold;
+  await click(q('[data-stake="100"]'), 700);
+  const die = document.getElementById("cRoll");
+  rec("a throw at the tables shows both dice to everyone and moves the purse by the stake", !!die && die.classList.contains("show") && die.querySelectorAll(".die").length === 2 && Math.abs(inv().gold - gold1) === 100 && /at the tables/.test(die.textContent), die && die.textContent);
+  rec("one throw a port call", ch().shop.gambled && !q("[data-stake]") && /had its throw/.test(q("#cPanel").textContent));
+
+  // ---- a fight on her deck: the hook, a flask and the gun on the board
+  const deckPlace = ch().places.find((p) => p.dungeon === "anchorage") || ch().places.find((p) => p.dungeon === "hydra");
+  const there = await sailTo(deckPlace.id);
+  V.chartClick(deckPlace.id); await w(300);
+  await click(q("#cLand"), 1200);
+  await click(document.getElementById("splash"), 300);
+  rec("ashore at a dungeon fought on her deck", there && view().phase === "setup" && !!view().delve.site, view().delve && view().delve.site);
+  const gun = view().room.gun;
+  rec("the gun stands on her deck for everyone to see", !!gun && view().room.tiles[gun.y * view().room.w + gun.x] === "s", JSON.stringify(gun));
+  const outb = gun.y < 9 ? -1 : 1;
+  if (!enemies().length) await dm({ type: "spawn", templ: "pirate", pos: { x: gun.x, y: gun.y + outb * 4 } });
+  const foe0 = enemies()[0];
+  await click(byText("Begin combat"), 900);
+  V.sel = "knife"; await w(250);
+  rec("the bar of Knife Handle has the hook, a flask and the gun", !!abtn("grapple") && !!abtn("frostFlask") && !!abtn("swivelGun"), [...document.querySelectorAll("#bottom .abtn[data-abil]")].map((b) => b.dataset.abil).join());
+  V.sel = "fahar"; await w(250);
+  rec("Fahar has the flask and the gun, and no hook", !abtn("grapple") && !!abtn("frostFlask") && !!abtn("swivelGun"));
+  // the hook: swing Knife Handle to the gun
+  V.sel = "knife"; await w(250);
+  const from = { ...unit("knife").pos };
+  await click(abtn("grapple"), 300);
+  const spots = V.targetTiles("grapple");
+  const far = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+  const atGun = spots.filter((p) => far(p, gun) <= 1).sort((a, b) => far(b, from) - far(a, from))[0] || spots.slice().sort((a, b) => far(a, gun) - far(b, gun))[0];
+  rec("armed, the board outlines where the hook can take him: well beyond a walk, never in the sand", spots.length > 10 && spots.some((p) => far(p, from) > 8) && spots.every((p) => "srm".includes(view().room.tiles[p.y * view().room.w + p.x])), spots.length + " tiles");
+  V.clickTile(atGun.x, atGun.y); await w(700);
+  rec("a click swings him there for a bonus action", unit("knife").pos.x === atGun.x && unit("knife").pos.y === atGun.y && unit("knife").bonus === 0 && unit("knife").uses.grapple === 2, JSON.stringify(unit("knife").pos) + " " + (V.toast() || ""));
+  // the gun: from beside it, outboard
+  if (far(unit("knife").pos, gun) > 1) await dm({ type: "moveUnit", id: "knife", pos: { x: gun.x + 1, y: gun.y } });
+  await dm({ type: "moveUnit", id: foe0.id, pos: { x: gun.x, y: gun.y + outb * 4 } });
+  await dm({ type: "setHp", id: foe0.id, hp: 400 });
+  V.sel = "knife"; await w(250);
+  await click(abtn("swivelGun"), 300);
+  const lanes = V.targetTiles("swivelGun");
+  rec("armed, the gun shows its four lines from the gun itself, not from the hero", lanes.some((p) => p.x === gun.x && p.y === gun.y + outb * 3) && !lanes.some((p) => p.x === gun.x && p.y === gun.y), lanes.length + " tiles");
+  const hp0 = unit(foe0.id).hp;
+  V.clickTile(gun.x, gun.y + outb * 3); await w(900);
+  rec("fired outboard, it hits what stands on the line and is spent for the whole party", unit(foe0.id) && hp0 - unit(foe0.id).hp >= 6 && hp0 - unit(foe0.id).hp <= 36 && view().units.filter((u) => u.side === "hero").every((u) => u.uses.swivelGun === 0), hp0 - (unit(foe0.id) ? unit(foe0.id).hp : 0) + " " + (V.toast() || ""));
+  // a flask: Fahar, at the same pirate
+  await dm({ type: "moveUnit", id: "fahar", pos: { x: gun.x - 1, y: gun.y } });
+  V.sel = "fahar"; await w(250);
+  const hp1 = unit(foe0.id).hp;
+  await click(abtn("frostFlask"), 300);
+  V.clickTile(gun.x, gun.y + outb * 4); await w(800);
+  rec("a frost flask thrown: cold on the pirate, one fewer in the pack for everyone", hp1 - unit(foe0.id).hp >= 3 && hp1 - unit(foe0.id).hp <= 18 && inv().flasks === 2 && view().units.filter((u) => u.side === "hero").every((u) => u.uses.frostFlask === 2), (hp1 - unit(foe0.id).hp) + " " + (V.toast() || ""));
+  await dm({ type: "setHp", id: "zidrani", hp: 20 });
+  await quickWin();
+  await click(q("#finish"), 900);
+  rec("back on the chart with the wounds of the fight", view().phase === "chart" && view().map.heroes.zidrani.hp < view().map.heroes.zidrani.maxHp);
+
+  // ---- royal jelly, shared out at sea
+  const day = ch().day, clock = view().map.clock;
+  rec("now someone is hurt, the dose can be shared out", !!q("#mJelly") && !q("#mJelly").disabled);
+  await click(q("#mJelly"), 300);
+  await answer("Share it out");
+  rec("it makes the whole party whole, costs no day, and is gone", view().map.party.every((id) => view().map.heroes[id].hp === view().map.heroes[id].maxHp) && ch().day === day && view().map.clock === clock && !inv().jelly);
+
+  // ---- throw it away: what was bought goes, the pack stays
+  await click(q("#cDiscard"), 300);
+  rec("throwing the chart away says spent gold is not given back", /not given back/.test(document.getElementById("ask").textContent));
+  await answer("Throw it away");
+  rec("the lobby again, with the flasks still in the pack", view().phase === "lobby" && !view().chart && inv().flasks === 2);
+  V.send({ type: "clearSeats" }); await w(400);
+  rec("no script errors in the shop", errs.length === 0, errs.slice(0, 3).join(" | "));
+  return out;
+}

@@ -93,6 +93,8 @@ export interface View {
     kind?: string;
     visible: number[]; // tile indices currently in sight
     mouths: Pos[];
+    open?: boolean; // a place under the open sky (a deck, an outcropping)
+    gun?: Pos; // the ship's swivel gun, when she carries one
   };
   units: ViewUnit[];
   log: string[];
@@ -415,6 +417,7 @@ export function makeView(g: Game, role: "dm" | "player" | "spectator", heroId?: 
       kind: isDm ? r.kind : undefined,
       visible: visArr,
       mouths: r.mouths.filter((m) => isDm || r.explored[m.y * r.w + m.x] || vis.has(m.y * r.w + m.x)),
+      ...(r.open ? { open: true } : {}), ...(r.gun ? { gun: { ...r.gun } } : {}),
     };
   }
 

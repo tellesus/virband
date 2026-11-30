@@ -11,6 +11,7 @@ import { d20, pick, rand, randInt, rollDice } from "./rng";
 import { generateRoom, generateSite } from "./mapgen";
 import { GROWTH_RULES, gearOf, growthOn, hoardRelic, owePicks, unfoundRelic } from "./growth";
 import { DIR_NAMES, GLITCH_ACT, GLITCH_HIDE, PROGRAM_SLOTS, dirToward, laneTiles, programOrigin, programShape, type Grid } from "./program";
+import { grappleAnchor } from "./grapple";
 
 // ================================================================ helpers
 export const VISION = 9;
@@ -248,7 +249,16 @@ function applyKit(u: Unit) {
  * every room, so this runs each time. Only ever in a map encounter on a map with growth switched on.
  */
 function applyGear(g: Game, u: Unit) {
-  const gear = expeditionMap(g) ? gearOf(g.campaign.map, u.templ) : null;
+  if (!expeditionMap(g)) return;
+  wearGear(g, u);
+  // what the pack and the ship lend every hero (shop.ts): the party's frost flasks, and the swivel gun's one shot
+  const lend = (id: string, n: number) => { u.granted = [...(u.granted ?? []), id]; u.uses[id] = n; };
+  const flasks = g.campaign.inventory.flasks ?? 0;
+  if (flasks > 0) lend("frostFlask", flasks);
+  if (g.room?.gun) lend("swivelGun", g.delve?.gunFired ? 0 : 1);
+}
+function wearGear(g: Game, u: Unit) {
+  const gear = gearOf(g.campaign.map, u.templ);
   if (!gear) return;
   u.mods = { ...gear.mods };
   u.gearTags = [...gear.tags];
@@ -1762,7 +1772,7 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
       u.hidden = false;
       if (u.burrowed) erupt(u);
       emit({ t: "cast", id: u.id, ability: def.id, from: { ...u.pos }, to: { ...center }, books: p.books ?? 0, aoe: true, radius, type: p.type });
-      emit({ t: "burst", pos: center, color: p.type === "fire" ? "#ff7a3a" : "#9b6ad8", radius, boom: !!p.boom });
+      emit({ t: "burst", pos: center, color: p.color ?? (p.type === "fire" ? "#ff7a3a" : "#9b6ad8"), radius, boom: !!p.boom });
       emit({ t: "shake", amount: 4 });
       if (p.clearRubble) {
         // dynamite blows loose rubble flat
@@ -1869,6 +1879,50 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
         if (v.hp > 0 && g.units.includes(v)) damage(g, u, v, saved ? Math.floor(r2 / 2) : r2, p.type2);
       }
       log(g, `${u.name}'s ${def.name} burns down the room: ${inIt.length - burned} Vir caught in it${burned ? `, and ${burned} egg sac${burned === 1 ? "" : "s"} burned to ash` : ""}.`);
+      break;
+    }
+    case "gunLine": {
+      // The Felis Margarita's swivel gun (bought at Midhaven): one shot a fight, by whoever stands at it.
+      const gun = g.room!.gun;
+      if (!gun) return "There is no gun aboard.";
+      if (dist(u.pos, gun) > 1) return "Stand at the swivel gun to fire it.";
+      if (!a.target || samePos(a.target, gun)) return "Click a tile in the direction to fire.";
+      const tiles = laneTiles(gun, dirToward(gun, a.target), gridOf(g), 0);
+      if (!tiles.length) return "Something solid is in the way.";
+      u.hidden = false;
+      emit({ t: "zap", id: u.id, tiles, from: { ...gun }, op: "gun", color: "#ffd27a" });
+      const roll = rollDice(g, def.param.dmg);
+      const inIt = g.units.filter((v) => v.side === "enemy" && v.hp > 0 && !v.burrowed && tiles.some((t) => samePos(t, v.pos)));
+      for (const v of inIt) if (g.units.includes(v) && v.hp > 0) damage(g, u, v, roll, def.param.type);
+      log(g, `${u.name} fires the swivel gun: ${inIt.length ? `${inIt.length} caught in the shot` : "it hits nothing"}.`);
+      break;
+    }
+    case "grapple": {
+      // The arcanomechanic grappling hook (the DM's item): a high place within 7, then any spot within 7 of that.
+      if (!a.target) return "Click where to land.";
+      if (u.status.restrained) return "You are restrained.";
+      const r = g.room!;
+      const known = (x: number, y: number) => !!r.explored[y * r.w + x];
+      const anchor = grappleAnchor(u.pos, a.target, {
+        w: r.w, h: r.h,
+        // in the hive a tall wall; under the open sky anything that stands up from the deck or the rock
+        high: (x, y) => { const t = r.tiles[y * r.w + x].t; return known(x, y) && (t === "climb" || (!!r.open && t === "wall")); },
+        stand: (x, y) => {
+          const t = r.tiles[y * r.w + x].t, q = { x, y };
+          if (!known(x, y) || t === "wall" || (t === "climb" && !isClimber(u)) || !overGapOk(u, t)) return false;
+          return !unitAt(g, q, true) && !bodyAt(g, q) && !echoAt(g, q);
+        },
+        clear: (p, q) => los(g, p, q),
+      });
+      if (!anchor) return "The hook finds nothing that gets you there. It needs a high place within 7 tiles that you can throw to, and a landing within 7 tiles of that.";
+      const from = { ...u.pos }, to = { ...a.target };
+      const line = (p: Pos, q: Pos) => { const n = Math.max(1, dist(p, q)), out: Pos[] = []; for (let i = 1; i <= n; i++) out.push({ x: Math.round(p.x + ((q.x - p.x) * i) / n), y: Math.round(p.y + ((q.y - p.y) * i) / n) }); return out; };
+      emit({ t: "arc", from, to: { ...anchor } });
+      emit({ t: "sfx", name: "dash", pos: from, id: u.id });
+      emit({ t: "move", id: u.id, path: [from, ...line(from, anchor), ...line(anchor, to)], slide: true });
+      u.pos = to;
+      delete u.status.sunk; // lifted clear
+      enterTile(g, u);
       break;
     }
     case "recycle": {
@@ -2355,6 +2409,16 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
   }
   if (err) return err;
   commit(u, def);
+  // what the whole party shares: a flask thrown is one fewer for everyone, and the gun has one shot a fight
+  if (def.param?.pack === "flasks") {
+    const inv = g.campaign.inventory;
+    inv.flasks = Math.max(0, (inv.flasks ?? 0) - 1);
+    for (const h of heroes(g)) if (h.uses.frostFlask !== undefined) h.uses.frostFlask = inv.flasks;
+  }
+  if (def.kind === "gunLine") {
+    g.delve!.gunFired = true;
+    for (const h of heroes(g)) if (h.uses.swivelGun !== undefined) h.uses.swivelGun = 0;
+  }
   // Staying unseen while working is Fahar's craft. A hero hidden some other way (a relic's cloak) is seen again the
   // moment they do anything but move: otherwise a cloaked healer could mend the party all room and never be a target.
   if (u.side === "hero" && u.hidden && !hasTag(u, "sneak") && !["hide", "dash", "dashAll"].includes(def.kind)) u.hidden = false;
@@ -2830,7 +2894,7 @@ function seedGems(g: Game, n: number) {
 function buildRoom(g: Game, fresh: boolean) {
   const d = g.delve!;
   const kind = d.kinds[d.index];
-  const room = d.site ? generateSite(d.site, d.seed, kind) : generateRoom(d.seed + d.index * 1013, kind, d.index);
+  const room = d.site ? generateSite(d.site, d.seed, kind, { gun: !!(d.sea && g.campaign.chart?.ship?.gun) }) : generateRoom(d.seed + d.index * 1013, kind, d.index);
   g.room = room;
   ensureHeroes(g);
   g.units = g.units.filter((u) => u.side !== "enemy");

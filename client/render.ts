@@ -273,14 +273,19 @@ export function playEvents(events: any[], units: ViewUnit[]) {
         break;
       case "zap": {
         // a spell that lights up a set of tiles: Borc's Sunbeam (op "sun")
-        const sun = e.op === "sun";
+        const sun = e.op === "sun", gun = e.op === "gun"; // (gun: the Felis Margarita's swivel gun)
         R.fx.push({ kind: "zap", tiles: e.tiles, from: e.from, op: e.op, start: at + 120, dur: sun ? 900 : 460, color: e.color ?? "#ffffff" });
+        if (gun) {
+          shakeAt(at + 120, 7, 300);
+          flashScreen(at + 120, "255,220,160", 0.16, 220);
+          later(at + 120, () => spray(e.from.x, e.from.y, 16, ["#fff6c0", "#ffd27a", "#b8b0a0"], { speed: 5, life: 420, size: 0.08, glow: true, up: 0.6 }));
+        }
         if (sun) {
           shakeAt(at, 10, 900);
           flashScreen(at + 120, "255,225,150", 0.22, 320);
           later(at + 160, () => { for (const p of e.tiles) if (Math.random() < 0.45) spray(p.x, p.y, 3, PARTICLE_COLORS.fire, { speed: 1.4, life: 700, size: 0.06, glow: true, up: 1.6, grav: -1.5 }); });
         }
-        sfxAt(sun ? "sunbeam" : "whoosh", at);
+        sfxAt(sun ? "sunbeam" : gun ? "boom" : "whoosh", at);
         cursor += sun ? 620 : 300;
         break;
       }
@@ -1803,6 +1808,18 @@ export function draw(cv: HTMLCanvasElement, view: View | null, ui: Ui, t: number
     ctx.fillStyle = "#e05a4a"; ctx.font = `${Math.floor(ts * 0.28)}px Cinzel, Georgia`; ctx.textAlign = "center";
     ctx.fillText(tr.kind === "barbs" ? "snare" : tr.kind === "spores" ? "spore" : "cave-in", px + ts / 2, py + ts * 0.95);
     ctx.globalAlpha = 1;
+  }
+  // the ship's swivel gun, at her rail: a brass swivel and an iron barrel that points outboard
+  if (room.gun) {
+    const out = room.gun.y < room.h / 2 ? -1 : 1;
+    ctx.save();
+    ctx.translate(room.gun.x * ts + ts / 2, room.gun.y * ts + ts / 2);
+    ctx.fillStyle = "#16120e"; ctx.strokeStyle = "#6a5a44"; ctx.lineWidth = Math.max(1, ts * 0.03);
+    ctx.beginPath(); ctx.rect(-ts * 0.1, out < 0 ? -ts * 0.5 : 0, ts * 0.2, ts * 0.5); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#3a2a18"; ctx.strokeStyle = "#c9923a"; ctx.lineWidth = Math.max(1, ts * 0.06);
+    ctx.beginPath(); ctx.arc(0, 0, ts * 0.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#c9923a"; ctx.beginPath(); ctx.arc(0, 0, ts * 0.06, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
   }
   // items
   const itemSheet = ART.get("items");

@@ -51,7 +51,7 @@ function flood(tiles: Tile[], w: number, h: number, sx: number, sy: number): Set
  * lie on and where the planks land.
  * "hydra": she lies alone. The hydra's lair is the sand off her bow; there are no mouths (what swims comes up anywhere).
  */
-export function generateSite(site: string, seed: number, kind: RoomKind): Room {
+export function generateSite(site: string, seed: number, kind: RoomKind, opts: { gun?: boolean } = {}): Room {
   if (SITES[site]?.look === "rock") {
     for (let attempt = 0; attempt < 40; attempt++) {
       const r = tryOutcrop(site, seed + attempt * 7919, kind);
@@ -97,6 +97,8 @@ export function generateSite(site: string, seed: number, kind: RoomKind): Room {
     items: [], traps: [], fx: [], start, mouths, kind,
     name: SITES[site]?.room ?? "The Dune Sea",
     seed, open: true, site, ...(lair ? { lair } : {}),
+    // her swivel gun, when she carries one: at the rail on the side the trouble comes from
+    ...(opts.gun ? { gun: { x: 12, y: fy(6) } } : {}),
   };
 }
 

@@ -5,6 +5,7 @@ import {
 } from "../shared/data";
 import { GEM_TYPES } from "../shared/types";
 import { DIRS, DIR_NAMES, GLITCH_ACT, PROGRAM_SLOTS, dirToward, laneTiles, programOrigin, programShape, type Grid } from "../shared/program";
+import { grappleSpots } from "../shared/grapple";
 import { R, draw, drawToken, lookOf, playEvents, computeLayout, displayPos, HERO_COLOR, loadArt, artUrl, frameUrl, sheetGrid, biomeOf, BIOME_INFO, CONDUIT_LOOK, PROGRAM_COL } from "./render";
 import type { Layout, Ui } from "./render";
 import { sfx, setMuted, muted, loadSounds, sfxLog, soundNames, soundInfo, outputPeak, ignoredFiles } from "./sfx";
@@ -458,7 +459,26 @@ const slotText = (sl: { name?: string; dir?: number; hidden?: boolean }, forDm: 
   sl.hidden && !forDm ? "???" : (sl.name ?? "?").toUpperCase() + (sl.dir !== undefined ? " " + DIR_NAMES[sl.dir] : "") + (sl.hidden ? " (players see ???)" : "");
 
 /** Borc's Sunbeam: the tiles one of its four beams would cover (the same lanes the server burns). */
-function sunbeamTiles(u: ViewUnit, def: AbilityDef, dir: number): Pos[] { return laneTiles(u.pos, dir, clientGrid, def.param?.half ?? 1); }
+function sunbeamTiles(u: ViewUnit, def: AbilityDef, dir: number): Pos[] { return laneTiles(lineFrom(u, def), dir, clientGrid, def.param?.half ?? 1); }
+/** Where a line ability starts: the hero, or (the ship's swivel gun) the gun itself. */
+const lineFrom = (u: ViewUnit, def: AbilityDef): Pos => (def.param?.origin === "gun" && view?.room?.gun) || u.pos;
+/** The arcanomechanic grappling hook: every tile the hero could swing to (shared/grapple.ts, the server's own rule). */
+function grappleTargets(u: ViewUnit): { range: Set<number>; targets: Set<number> } {
+  const r = view!.room!;
+  const climber = u.tags.includes("climber"), flyer = u.tags.includes("flying"), swims = u.tags.includes("sandswim");
+  const spots = grappleSpots(u.pos, {
+    w: r.w, h: r.h,
+    high: (x, y) => { const c = tileCode(x, y); return c === "c" || (!!r.open && c === "w"); },
+    stand: (x, y) => {
+      const c = tileCode(x, y);
+      if (c === "?" || c === "w" || (c === "c" && !climber) || (c === "p" && !flyer) || (c === "d" && !flyer && !swims)) return false;
+      return !view!.units.some((o) => !o.burrowed && o.pos.x === x && o.pos.y === y);
+    },
+    clear: losC,
+  });
+  const set = new Set(spots.keys());
+  return { range: set, targets: set };
+}
 /** Everything any of the four beams could reach: click inside one to pick that direction. */
 function sunbeamTargets(u: ViewUnit, def: AbilityDef): { range: Set<number>; targets: Set<number> } {
   const r = view!.room!, set = new Set<number>();
@@ -466,13 +486,15 @@ function sunbeamTargets(u: ViewUnit, def: AbilityDef): { range: Set<number>; tar
   return { range: set, targets: set };
 }
 function sunbeamAoe(u: ViewUnit, def: AbilityDef, toward: Pos): Ui["aoe"] {
-  const tiles = sunbeamTiles(u, def, dirToward(u.pos, toward));
-  return tiles.length ? { center: u.pos, radius: 0, tiles, color: "#ffd86a", side: "hero", mark: "foes" } : null;
+  const from = lineFrom(u, def);
+  const tiles = sunbeamTiles(u, def, dirToward(from, toward));
+  return tiles.length ? { center: from, radius: 0, tiles, color: "#ffd86a", side: "hero", mark: "foes" } : null;
 }
 
 function validTargetTiles(u: ViewUnit, def: AbilityDef): { range: Set<number>; targets: Set<number> } {
   if (def.kind === "program") return programTargets(u, def);
-  if (def.kind === "sunbeam") return sunbeamTargets(u, def);
+  if (def.kind === "sunbeam" || def.kind === "gunLine") return sunbeamTargets(u, def);
+  if (def.kind === "grapple") return grappleTargets(u);
   const r = view!.room!;
   const range = new Set<number>(), targets = new Set<number>();
   const origin = abilityOrigin(u, def);
@@ -1504,6 +1526,8 @@ function hintText(): { html: string; tone: "act" | "wait" | "" } {
     if (armed && armed.ability !== "feed") {
       const def = ABILITIES[armed.ability];
       if (def.kind === "sunbeam") return { html: `<b>${def.name}</b>: move the mouse over one of the four lanes to see what it burns, then click. It passes over the party, and carries on past the outline into any dark beyond, as far as the wall. Right-click or Esc cancels.`, tone: "act" };
+      if (def.kind === "gunLine") return { html: `<b>${def.name}</b>: stand at the gun, move the mouse over one of its four lines to see what the shot goes through, then click. One shot a fight, whoever fires it. Right-click or Esc cancels.`, tone: "act" };
+      if (def.kind === "grapple") return { html: `<b>${def.name}</b>: click any highlighted tile to swing there. The hook needs a high place within 7 tiles and lands you within 7 of that. Right-click or Esc cancels.`, tone: "act" };
       const what = def.target === "enemy" ? "click an <b>enemy</b>" : def.target === "tile" ? "click a <b>tile</b>" : def.target === "downedAlly" ? "click a <b>downed ally</b>" : "click an <b>ally</b>";
       return { html: `<b>${def.name}</b>: ${what} in the highlighted range${def.radius ? ` (blast radius ${def.radius})` : ""}. Right-click or Esc cancels.`, tone: "act" };
     }
@@ -1637,7 +1661,7 @@ function buildUi(): Ui {
   }
   // The mouse is over an ability button: show on the board how far it reaches, or the area it covers, before it is used.
   const peek = u && !armed && hoverAbility && kitOf(u).abilities.includes(hoverAbility) ? ABILITIES[hoverAbility] : null;
-  if (u && peek && peek.kind === "sunbeam") { ui.range = validTargetTiles(u, peek).range; return ui; } // the four lanes it could take
+  if (u && peek && (peek.kind === "sunbeam" || peek.kind === "gunLine")) { ui.range = validTargetTiles(u, peek).range; return ui; } // the four lanes it could take
   if (u && peek && peek.kind === "program") {
     // an instruction of the Warden: the lines or tiles it can be aimed at, or (Slam, Clamp) the shape itself
     if (peek.target === "tile") ui.range = validTargetTiles(u, peek).range;
@@ -1656,9 +1680,9 @@ function buildUi(): Ui {
       const { range, targets } = validTargetTiles(u, def);
       // An area spell can be aimed at any tile in range: boxing every one of them in red buried the blast itself.
       // The range is washed gold, and the area under the mouse gets its own bright outline.
-      ui.range = range; ui.targets = def.kind === "program" || def.kind === "sunbeam" || (def.target === "tile" && def.radius) ? null : targets;
+      ui.range = range; ui.targets = def.kind === "program" || def.kind === "sunbeam" || def.kind === "gunLine" || (def.target === "tile" && def.radius) ? null : targets;
       if (def.kind === "program") { if (hoverTile && range.has(hoverTile.y * view.room.w + hoverTile.x)) ui.aoe = programAoe(u, def, hoverTile); }
-      else if (def.kind === "sunbeam") { if (hoverTile && range.has(hoverTile.y * view.room.w + hoverTile.x)) ui.aoe = sunbeamAoe(u, def, hoverTile); }
+      else if (def.kind === "sunbeam" || def.kind === "gunLine") { if (hoverTile && range.has(hoverTile.y * view.room.w + hoverTile.x)) ui.aoe = sunbeamAoe(u, def, hoverTile); }
       else if (def.radius && hoverTile && range.has(hoverTile.y * view.room.w + hoverTile.x)) ui.aoe = aoeOf(u, def, hoverTile);
       if (def.kind === "aoeSelf") ui.aoe = aoeOf(u, def, u.pos);
     } else if (!armed && u.moveLeft > 0) {
@@ -1740,6 +1764,8 @@ requestAnimationFrame(frame);
     return true;
   },
   toast() { const el = $("toast"); return el.style.display === "none" ? "" : el.textContent; },
+  /** Test hook: the tiles the selected unit could aim this ability at right now (what the board outlines). */
+  targetTiles(ability: string) { const u = selUnit(); const def = ABILITIES[ability]; return u && def && view?.room ? [...validTargetTiles(u, def).targets].map((i) => ({ x: i % view!.room!.w, y: (i / view!.room!.w) | 0 })) : []; },
   ABILITIES, TEMPLATES, drawToken, R, playEvents, mapClick, get mapState() { return mapState(); }, chartClick, get chartState() { return chartState(); },
   sfx, sfxLog, get sounds() { return soundNames(); }, soundInfo, outputPeak, musicState, setMusicOn, setMuted, setMusic, ignoredFiles,
 };

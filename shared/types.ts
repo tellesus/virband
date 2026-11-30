@@ -65,6 +65,8 @@ export interface Room {
   seed: number;
   /** A surface place (see SITES in data.ts): open sky, so the party sees all of it, and none of the hive's rules apply. */
   open?: boolean;
+  /** The Felis Margarita's swivel gun, when one is fitted (shop.ts): the deck tile it stands on. */
+  gun?: Pos;
   /** Where a surface place's own boss stands when the room is built (see SITES in data.ts). */
   lair?: Pos;
   site?: string;
@@ -299,6 +301,7 @@ export interface Delve {
   /** Set when a surface fight is part of the campaign on the chart: it carries the party's wounds, boons and relics
    *  in and writes the result back. Missing for a fight started from the lobby, which stands alone. */
   sea?: { kind: SeaKind; place?: number };
+  gunFired?: boolean; // the ship's swivel gun has had its one shot this fight
   /** A surface fight that comes in waves (SITES[site].waves): which wave is on the board (0-based), the round it
    *  arrived for, and how many of the DM's turns it is still owed before an empty board counts as beating it (a wave
    *  that has only just arrived has not been brought over the rail yet). */

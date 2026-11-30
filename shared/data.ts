@@ -558,6 +558,21 @@ const A: AbilityDef[] = [
     id: "relicStride", name: "Warden's Mainspring", icon: "⚙", cost: "free", target: "none", range: 0, uses: 1, kind: "dash",
     desc: "A relic. Once a room, for free: move again, up to your speed. It costs no attack and no bonus action.",
   },
+  {
+    id: "grapple", name: "Arcanomechanic Grappling Hook", icon: "🪝", cost: "bonus", target: "tile", range: 14, uses: 3, kind: "grapple",
+    desc: "A relic. Three times a room, a bonus action: the hook bites on a high place within 7 tiles and you swing to any open spot within 7 tiles of that high place. In the hive a high place is a tall wall. Under the open sky it is anything that stands up from the deck or the rock: a stack, the wheelhouse, a mast, a boulder. It needs a clear throw to the high place and open air for the swing.",
+  },
+  // ---- what the pack and the ship add, in a fight that belongs to an expedition (shop.ts)
+  {
+    id: "frostFlask", name: "Frost Flask", icon: "❄", cost: "action", target: "tile", range: 6, radius: 1, uses: 1, kind: "aoe", needsLos: true,
+    desc: "From the pack (bought at Midhaven). An action: throw it up to 6 tiles. 3d6 cold to everything within 1 tile of where it breaks, friend or foe. The party shares its flasks: the number is how many are left.",
+    param: { dmg: "3d6", type: "cold", dc: 99, color: "#9bdcff", pack: "flasks" },
+  },
+  {
+    id: "swivelGun", name: "Swivel Gun", icon: "🎯", cost: "action", target: "tile", range: 40, uses: 1, kind: "gunLine",
+    desc: "The Felis Margarita's own gun (fitted at Midhaven). Once a fight, by whichever hero stands at it: an action, 6d6 piercing to every enemy in a straight line from the gun to the first solid thing. It passes over the party.",
+    param: { dmg: "6d6", type: "piercing", origin: "gun", half: 0 },
+  },
 ];
 
 export const ABILITIES: Record<string, AbilityDef> = Object.fromEntries(A.map((a) => [a.id, a]));

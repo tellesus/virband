@@ -119,6 +119,7 @@ export const RELICS: RelicDef[] = [
   { id: "s_lifeline", tier: "shop", name: "Sailor's Lifeline", text: "Hauled out of the open sand, the wearer takes half the battering and keeps their feet.", mods: { lifeline: 1 }, rarity: "Uncommon", tabletop: "Advantage on saving throws against being pushed, pulled or knocked prone." },
   { id: "s_firecoat", tier: "shop", name: "Salamander-Hide Coat", text: "Half damage from fire.", resist: { fire: 0.5 }, rarity: "Rare", tabletop: "Resistance to fire damage while worn." },
   { id: "s_respirator", tier: "shop", name: "Resin Respirator", text: "Half damage from poison: spore pods, vapour, venom.", resist: { poison: 0.5 }, rarity: "Rare", tabletop: "Resistance to poison damage while worn." },
+  { id: "s_grapple", tier: "shop", name: "Arcanomechanic Grappling Hook", text: "Three times a room, a bonus action: the hook bites on a high place within 7 tiles, and the wearer swings to any open spot within 7 tiles of that high place.", grant: ["grapple"], rarity: "Very rare", tabletop: "Attach to a high place within 7 squares and swing to any spot within 7 squares of that high place." },
   { id: "r_warden", tier: "boss", boss: "warden", name: "Warden's Mainspring", text: "Once a room, for free: move again, up to your speed.", grant: ["relicStride"], rarity: "Very rare", tabletop: "Once per short rest, move up to your speed without using an action, and this movement provokes no opportunity attacks." },
 ];
 

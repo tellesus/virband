@@ -39,10 +39,13 @@ export const SHOP_RULES = {
 export const GOODS: Good[] = [
   // ---- Midhaven: a sandship port
   { id: "glass", port: "port", price: 1000, kind: "ship", fit: "glass", name: "Lookout's Long Glass", text: "From wherever she lies, the party sights what every mark within two days' sail holds (one day without it)." },
+  { id: "gun", port: "port", price: 4000, kind: "ship", fit: "gun", name: "Swivel Gun", text: "Mounted at her rail. In every fight on her deck, once a fight, a hero standing at it fires: 6d6 to every enemy in a straight line." },
+  { id: "flask", port: "port", price: 200, kind: "flask", name: "Frost Flask", text: "Any hero throws one in a fight, 6 tiles: 3d6 cold to everything within 1 tile of where it breaks. Cold stops a hydra's heads growing back." },
   { id: "lifeline", port: "port", price: 400, kind: "worn", relic: "s_lifeline", name: "Sailor's Lifeline", text: "" },
   { id: "firecoat", port: "port", price: 4000, kind: "worn", relic: "s_firecoat", name: "Salamander-Hide Coat", text: "" },
   // ---- Sanspire: the trade ring
   { id: "respirator", port: "home", price: 4000, kind: "worn", relic: "s_respirator", name: "Resin Respirator", text: "" },
+  { id: "grapple", port: "home", price: 40000, kind: "worn", relic: "s_grapple", name: "Arcanomechanic Grappling Hook", text: "" }, // (the DM's item and price)
 ];
 export const goodById = (id: string) => GOODS.find((x) => x.id === id);
 /** What a good is called and does: a worn one reads from its relic, so the two can never disagree. */
