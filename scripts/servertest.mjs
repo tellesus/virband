@@ -1,0 +1,198 @@
+// Can the server be stopped, or its game spoiled, by what a browser (or anything else on the link) sends it?
+// Written for the audit of 2026-11-30. It starts its OWN server on a spare port with its own throwaway saves folder
+// (saves-test/_servertest), so it never touches a game somebody is playing.
+// Run:  node scripts/servertest.mjs            (or: node scripts/servertest.mjs server/some-older-index.ts)
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import net from "node:net";
+import path from "node:path";
+import http from "node:http";
+import WebSocket from "ws";
+
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..");
+const SERVER = process.argv[2] ?? "server/index.ts";
+const PORT = 3977;
+const SAVES = "saves-test/_servertest";
+const DIR = path.join(ROOT, SAVES);
+const TOKEN = "servertest";
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+let pass = 0, failN = 0;
+function check(name, ok, note = "") {
+  if (ok) pass++; else failN++;
+  console.log((ok ? "PASS  " : "FAIL  ") + name + (note !== "" ? "  [" + note + "]" : ""));
+}
+
+let child = null, out = "";
+const alive = () => !!child && child.exitCode === null && child.signalCode === null;
+async function start() {
+  out = "";
+  fs.mkdirSync(DIR, { recursive: true });
+  child = spawn(process.execPath, [path.join(ROOT, "node_modules/tsx/dist/cli.mjs"), SERVER, `--port=${PORT}`, `--saves=${SAVES}`, `--lore=${SAVES}/lore.json`], { cwd: ROOT, env: { ...process.env, DM_TOKEN: TOKEN }, stdio: ["ignore", "pipe", "pipe"] });
+  child.stdout.on("data", (d) => (out += d));
+  child.stderr.on("data", (d) => (out += d));
+  for (let i = 0; i < 100 && alive() && !out.includes("VIRBAND SERVER"); i++) await wait(100);
+  if (!alive() || !out.includes("VIRBAND SERVER")) throw new Error("the server did not start:\n" + out);
+  await wait(150);
+}
+async function stop() {
+  if (alive()) { child.kill(); for (let i = 0; i < 50 && alive(); i++) await wait(50); }
+  child = null;
+}
+const wipe = () => fs.rmSync(DIR, { recursive: true, force: true });
+const get = (p) => new Promise((res) => {
+  // (sent raw: the path must reach the server exactly as written)
+  const s = net.connect(PORT, "127.0.0.1", () => s.write(`GET ${p} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n`));
+  let buf = "";
+  s.on("data", (d) => (buf += d));
+  s.on("close", () => res(parseInt(buf.split(" ")[1] ?? "0", 10) || 0));
+  s.on("error", () => res(0));
+  setTimeout(() => { s.destroy(); }, 1500);
+});
+function client(name, dm) {
+  return new Promise((res, rej) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws?cid=${name}&name=${name}${dm ? "&dm=" + TOKEN : ""}`);
+    const c = { ws, view: null, errors: [], views: 0 };
+    ws.on("message", (raw) => { const m = JSON.parse(String(raw)); if (m.type === "view") { c.view = m.view; c.views++; } if (m.type === "error") c.errors.push(m.error); if (m.type === "hello") c.hello = m; });
+    ws.on("open", () => res(c));
+    ws.on("error", (e) => rej(e));
+    c.send = (m) => ws.send(typeof m === "string" ? m : JSON.stringify(m));
+    c.raw = (m) => ws.send(m);
+    c.close = () => ws.close();
+  });
+}
+/** A view comes back when asked: the server is up and its game can still be drawn. */
+async function answers(c) { const n = c.views; c.send({ type: "sync" }); for (let i = 0; i < 30 && c.views === n; i++) await wait(50); return c.views > n; }
+
+try {
+  wipe();
+  // ================================================================ 1. the web server
+  await start();
+  check("(the server starts and serves the page)", (await get("/")) === 200);
+  for (const p of ["/%ff", "/%c0%af", "/%", "/%00", "/art/%00.png", "/..%2f..%2fsaves%2fdm-token.txt", "/../saves/dm-token.txt"]) {
+    const code = await get(p);
+    await wait(120);
+    check(`a request for ${p} is turned away and the server is still up`, alive() && code >= 400 && code < 500, "answered " + code + (alive() ? "" : ", and the server STOPPED"));
+    if (!alive()) await start();
+  }
+
+  // ================================================================ 2. a frame that breaks the WebSocket protocol
+  for (const [what, bytes] of [["an unmasked frame", [0x81, 0x02, 0x68, 0x69]], ["a frame with a reserved bit set", [0xc1, 0x80, 1, 2, 3, 4]], ["text that is not UTF-8", [0x81, 0x82, 0, 0, 0, 0, 0xff, 0xfe]], ["a close frame with a code nobody may send", [0x88, 0x82, 0, 0, 0, 0, 0x03, 0xee]]]) {
+    await new Promise((res) => {
+      const s = net.connect(PORT, "127.0.0.1", () => s.write("GET /ws?cid=raw HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"));
+      let sent = false;
+      s.on("data", () => { if (!sent) { sent = true; s.write(Buffer.from(bytes)); setTimeout(() => { s.destroy(); res(); }, 400); } });
+      s.on("error", () => res());
+      setTimeout(() => { s.destroy(); res(); }, 2000);
+    });
+    await wait(200);
+    check(`${what} does not stop the server`, alive(), alive() ? "" : out.split("\n").filter((l) => /Error|error/.test(l)).slice(0, 2).join(" | "));
+    if (!alive()) await start();
+  }
+
+  // ================================================================ 3. rubbish from a player's page
+  const dm = await client("dmpage", true);
+  const p1 = await client("mallory", false);
+  await wait(200);
+  check("(a DM and a player are connected)", dm.hello?.role === "dm" && p1.hello?.role === "player" && !!p1.view);
+  for (const m of ["5", "null", '"x"', "[1,2]", "{}", "true", '{"type":5}', '{"type":"action"}', '{"type":"action","action":5}', '{"type":"dm","action":{"type":"healAll"}}', '{"type":"pickHero","hero":"__proto__"}',
+    '{"type":"pickHero","hero":{"a":1}}', '{"type":"rename","name":{"a":1}}', '{"type":"ping","pos":"x"}', '{"type":"ping","x":1e99,"y":-5}', '{"type":"chartSail"}', '{"type":"mapMove","to":{}}', '{"type":"mapBoon"}',
+    '{"type":"mapRelic","index":"x"}', '{"type":"chartBuy","id":{}}', '{"type":"chartGamble","stake":"all"}', '{"type":"endHeroTurn","unit":{}}', '{"type":"netnote","code":{},"reason":"a\\nforged line","downMs":"x"}',
+    '{"type":"undo"}', '{"type":"resetCampaign"}', '{"type":"kick","hero":"knife"}', '{"type":"__proto__"}', '{"type":"constructor"}']) {
+    p1.send(m);
+  }
+  await wait(400);
+  check("a player's page sending thirty kinds of rubbish does not stop the server", alive());
+  check("...and the game still answers", alive() && (await answers(p1)) && (await answers(dm)));
+  check("...and a player is still told the DM's buttons are not theirs", p1.errors.includes("DM only."), p1.errors.slice(-3).join(" | "));
+
+  // ================================================================ 4. a fight: actions that are not actions
+  dm.send({ type: "pickHero", hero: "knife" });
+  await wait(150);
+  dm.send({ type: "startDelve", rooms: 4 });
+  await wait(400);
+  p1.send({ type: "pickHero", hero: "fahar" });
+  await wait(150);
+  check("(a delve is running, the DM holding Knife Handle)", dm.view?.phase === "setup" && dm.view.units.some((u) => u.id === "knife"), dm.view?.phase + " " + dm.errors.slice(-2).join(" | "));
+  const posOf = (v, id) => JSON.stringify(v.units.find((u) => u.id === id)?.pos);
+  const was = posOf(dm.view, "knife");
+  const before = dm.errors.length;
+  dm.send({ type: "dm", action: { type: "moveUnit", id: "knife", pos: { x: 3, y: "9" } } });
+  dm.send({ type: "dm", action: { type: "moveUnit", id: "knife", pos: "nowhere" } });
+  dm.send({ type: "dm", action: { type: "spawn", templ: "maggotling", pos: { x: 0.5, y: 2 } } });
+  dm.send({ type: "dm", action: 7 });
+  dm.send({ type: "dm" });
+  await wait(300);
+  check("the DM's tools refuse a tile that is not two whole numbers", alive() && dm.errors.length >= before + 5, dm.errors.slice(before).join(" | "));
+  check("...the hero has not moved, and the board can still be drawn for everyone", alive() && (await answers(dm)) && (await answers(p1)) && posOf(dm.view, "knife") === was && /^\{"x":\d+,"y":\d+\}$/.test(posOf(dm.view, "knife") ?? ""), posOf(dm.view, "knife"));
+  const p2 = await client("latecomer", false).catch(() => null);
+  await wait(200);
+  check("...and somebody new can still join", alive() && !!p2?.view);
+  // spawn something and begin, so heroes may act
+  const r = dm.view.room;
+  let spot = null;
+  for (let y = 1; y < r.h - 1 && !spot; y++) for (let x = r.w - 3; x > r.w / 2 && !spot; x--) { dm.errors.length = 0; dm.send({ type: "dm", action: { type: "spawn", templ: "maggotling", pos: { x, y } } }); await wait(60); if (dm.view.units.some((u) => u.templ === "maggotling")) spot = { x, y }; }
+  dm.send({ type: "beginCombat" });
+  await wait(300);
+  check("(the fight is on)", dm.view.phase === "players", dm.view.phase + " " + dm.errors.slice(-1));
+  const t0 = Date.now();
+  for (const target of ["__proto__", { x: "1", y: 2 }, { x: 0.5, y: 0.5 }, { x: 1e12, y: 3 }, [], 5]) {
+    dm.send({ type: "action", action: { type: "ability", unit: "knife", ability: "echoPlace", target } });
+    p1.send({ type: "action", action: { type: "ability", unit: "fahar", ability: "revolvers", target } });
+    p1.send({ type: "action", action: { type: "move", unit: "fahar", to: target } });
+  }
+  p1.send({ type: "action", action: { type: "ability", unit: "knife", ability: "mimic", target: { x: 1, y: 1 } } });
+  await wait(300);
+  check("an action aimed at something that is not a tile is refused at once, and the server goes on answering", alive() && (await answers(p1)) && Date.now() - t0 < 4000, Date.now() - t0 + " ms");
+  check("...and a player still cannot act for somebody else's hero", p1.errors.some((e) => /Not your unit|Pick a hero/.test(e)), p1.errors.slice(-2).join(" | "));
+  dm.send({ type: "abandon", keep: false });
+  await wait(300);
+
+  // ================================================================ 5. undo back into the lobby is written down
+  dm.send({ type: "chartNew" });
+  await wait(250);
+  dm.send({ type: "chartDiscard" });
+  await wait(250);
+  const disk = () => JSON.parse(fs.readFileSync(path.join(DIR, "campaign.json"), "utf8"));
+  const gone = !disk().chart;
+  dm.send({ type: "undo" });
+  await wait(300);
+  check("a chart thrown away and brought back by Undo is back in the save file too", gone && !!dm.view.chart && !!disk().chart, `gone ${gone}, on screen ${!!dm.view.chart}, on disk ${!!disk().chart}`);
+  dm.send({ type: "chartDiscard" });
+  await wait(250);
+  dm.close(); p1.close(); p2?.close();
+  await wait(200);
+  check("(the server outlived all of that)", alive(), alive() ? "" : out.slice(-400));
+  await stop();
+
+  // ================================================================ 6. a save that will not read
+  for (const [what, text] of [["is not JSON", "{ this is not json"], ["is JSON of the wrong shape", "{}"], ["is a list", "[1,2,3]"], ["is half a file", '{"version":1,"inventory":{"gems":{"ruby":1']]) {
+    wipe();
+    fs.mkdirSync(DIR, { recursive: true });
+    fs.writeFileSync(path.join(DIR, "campaign.json"), text);
+    await start();
+    const c = await client("after", false).catch(() => null);
+    await wait(250);
+    const aside = fs.readdirSync(DIR).filter((f) => /^campaign\.unreadable-/.test(f));
+    check(`a campaign.json that ${what}: the server starts, says so, serves the game, and keeps the file aside`, alive() && !!c?.view && /Could not read campaign\.json/.test(out) && aside.length === 1 && fs.readFileSync(path.join(DIR, aside[0]), "utf8") === text,
+      `alive ${alive()}, view ${!!c?.view}, said ${/Could not read campaign\.json/.test(out)}, aside ${aside.length}`);
+    c?.close();
+    await stop();
+  }
+  // a good save with a byte-order mark (Notepad writes one) still loads
+  wipe();
+  fs.mkdirSync(DIR, { recursive: true });
+  fs.writeFileSync(path.join(DIR, "campaign.json"), "﻿" + JSON.stringify({ version: 1, delvesCompleted: 7, delvesAttempted: 9, adaptations: [], inventory: { gems: { ruby: 0, sapphire: 0, topaz: 0, emerald: 0, jet: 0 }, reagents: 5, gold: 1234 }, lifetime: {}, history: [] }));
+  await start();
+  const c2 = await client("dm2", true);
+  await wait(250);
+  check("a save that Notepad has put its mark on still loads", /Loaded campaign save/.test(out) && c2.view?.inventory?.gold === 1234, JSON.stringify(c2.view?.inventory ?? null).slice(0, 80));
+  c2.close();
+} catch (e) {
+  check("the test itself ran to the end", false, String(e?.stack ?? e).slice(0, 600));
+} finally {
+  await stop();
+  wipe();
+}
+console.log(`\n${pass} passed, ${failN} failed`);
+process.exit(failN ? 1 : 0);

@@ -19,6 +19,7 @@ import { DEFAULT_LORE } from "../shared/lore";
 import { autoActAll } from "../shared/ai";
 import { makeView } from "../shared/view";
 import { heroTurn } from "./botlib";
+import { readFileSync } from "node:fs";
 import type { Game } from "../shared/types";
 
 const CAMPAIGNS = parseInt(process.argv[2] ?? "60", 10), STEPS = parseInt(process.argv[3] ?? "120", 10), FIRST = parseInt(process.argv[4] ?? "1", 10);
@@ -128,9 +129,29 @@ function stuck(g0: Game, party: string[]): boolean {
   return true;
 }
 
+/** FUZZ_SAVE=<a saves folder>: every campaign starts from that save instead (an old save must still play). */
+const SAVE = process.env.FUZZ_SAVE;
+function fromSave(seed: number) {
+  let g: Game;
+  try {
+    const raw = JSON.parse(readFileSync(SAVE + "/delve-current.json", "utf8").replace(/^﻿/, ""));
+    g = (raw?.game ?? raw) as Game;
+    if (g.phase === "lobby") throw new Error("lobby");
+  } catch { g = newGame(JSON.parse(readFileSync(SAVE + "/campaign.json", "utf8").replace(/^﻿/, ""))); }
+  g.rngState = (g.rngState ?? 1) + seed;
+  const ch = g.campaign.chart, m = g.campaign.map;
+  if (!ch || !m) { if (seed === FIRST) console.log("(this save has no chart: nothing to play from)"); return; }
+  if (g.phase === "lobby") { g.phase = ch.inHive ? "map" : "chart"; }
+  const party = m.party ?? [...MAIN_HEROES];
+  invariants(g, seed, "loading");
+  if (!ch.started) { if (ch.inHive) hiveToChart(g); const b = chartBegin(g, party); if (!b.ok) { finding("chart", "a saved chart could not begin: " + b.error, seed); return; } }
+  play(g, seed, g.campaign.map!.party ?? party);
+}
+
 function campaign(seed: number) {
   fz = seed * 7919 + 13;
   trail = [];
+  if (SAVE) return fromSave(seed);
   const g = newGame();
   g.rngState = seed;
   newChart(g, seed, DEFAULT_LORE);
@@ -158,6 +179,11 @@ function campaign(seed: number) {
     g.campaign.inventory.jelly = ri(3);
     invariants(g, seed, "dosing");
   }
+  play(g, seed, party);
+}
+
+function play(g: Game, seed: number, party: string[]) {
+  const ch = g.campaign.chart!, m = g.campaign.map!;
   for (let n = 0; n < STEPS && !m.won; n++) {
     if (g.phase === "chart" || g.phase === "map") {
       if (stuck(g, party)) { finding("softlock", `nothing can be done: phase ${g.phase}, at ${g.phase === "chart" ? ch.at : m.at}, day ${ch.day}, event ${JSON.stringify(ch.event)}, lore ${m.lore}, jelly ${JSON.stringify(m.jelly)}, hp ${party.map((id) => mapHp(m, id)).join("/")}`, seed); return; }

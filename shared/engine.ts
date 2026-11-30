@@ -923,6 +923,7 @@ export function canHealUp(g: Game, u: Unit): boolean {
 /**
  * Anyone may stop on the tile a fallen hero lies on (a monster standing over them, a friend come to help). So one who
  * gets back up with somebody on their tile rises on the nearest open tile beside it: no two ever stand on one.
+ * The same goes for a burrower surfacing under somebody who walked onto its tile without knowing.
  * (Found by scripts/fuzz.ts, 2026-11-30: a healed hero and the friend standing over them shared a tile.)
  */
 function standClear(g: Game, u: Unit) {
@@ -934,7 +935,8 @@ function standClear(g: Game, u: Unit) {
       if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
       const q = { x: was.x + dx, y: was.y + dy };
       const t = tileAt(g, q);
-      if (!t || t.t === "wall" || t.t === "climb" || isGap(t.t)) continue;
+      if (!t || t.t === "wall" || t.t === "climb") continue;
+      if (isGap(t.t) && !(t.t === "dune" ? hasTag(u, "sandswim") || isFlyer(u) : isFlyer(u))) continue;
       if (g.units.some((o) => o !== u && samePos(o.pos, q))) continue;
       const d = Math.hypot(dx, dy);
       if (d < bd) { bd = d; best = q; }
@@ -1209,8 +1211,10 @@ export interface AttackParam {
 export const SCALD = "1d6";
 
 /** Whatever was under the ground comes up where it is. */
-function erupt(u: Unit) {
+/** Up out of the ground. Anyone may be standing on the tile above it (they cannot see it): then it comes up beside them. */
+function erupt(g: Game, u: Unit) {
   u.burrowed = false;
+  standClear(g, u);
   emit({ t: "text", pos: u.pos, msg: "ERUPTS!", color: "#e8c070" });
   emit({ t: "burst", pos: u.pos, color: "#c9a060", radius: 1 });
   emit({ t: "sfx", name: "erupt", pos: u.pos });
@@ -1252,7 +1256,7 @@ function attackAbility(g: Game, u: Unit, def: AbilityDef, target: Unit): string 
   if (target.templ === "echo" && target.side === u.side) return "Can't target your echo.";
 
   const wasBurrowed = u.burrowed;
-  if (wasBurrowed) erupt(u);
+  if (wasBurrowed) erupt(g, u);
   const hiddenAtk = !!u.hidden;
   u.hidden = false;
   emit({
@@ -1800,7 +1804,7 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
       const p = def.param;
       const radius = def.radius ?? 2;
       u.hidden = false;
-      if (u.burrowed) erupt(u);
+      if (u.burrowed) erupt(g, u);
       emit({ t: "cast", id: u.id, ability: def.id, from: { ...u.pos }, to: { ...center }, books: p.books ?? 0, aoe: true, radius, type: p.type });
       emit({ t: "burst", pos: center, color: p.color ?? (p.type === "fire" ? "#ff7a3a" : "#9b6ad8"), radius, boom: !!p.boom });
       emit({ t: "shake", amount: 4 });
@@ -3228,6 +3232,13 @@ export function dmAction(g: Game, a: DmAction): Result {
   const fail = (error: string): Result => ({ ok: false, error, events: [] });
   const r = g.room;
   if (!r) return fail("No active room.");
+  // (the same care as applyAction: a tile that is not two whole numbers left a unit standing nowhere the screen could draw)
+  const raw = a as any;
+  if (!raw || typeof raw !== "object" || !isWord(raw.type)) return fail("That is not an action.");
+  if ("pos" in raw && !isCell(raw.pos)) return fail("Pick a tile.");
+  if ("id" in raw && !isWord(raw.id)) return fail("Unknown unit.");
+  if ("templ" in raw && !isWord(raw.templ)) return fail("Unknown creature.");
+  if (raw.pos) a = { ...raw, pos: { x: raw.pos.x, y: raw.pos.y } };
   try {
     switch (a.type) {
       case "spawn": {

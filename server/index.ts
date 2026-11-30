@@ -22,7 +22,7 @@ import type { ChartResult } from "../shared/chart";
 import { DEFAULT_LORE } from "../shared/lore";
 import { autoActAll, autoActUnit } from "../shared/ai";
 import { chartBuy, chartGamble, chartJelly, shareJelly, waitWithdrawal } from "../shared/shop";
-import { PARTY_MAX, ROSTER, TEMPLATES } from "../shared/data";
+import { PARTY_MAX, ROSTER, SITES, TEMPLATES } from "../shared/data";
 import { makeView } from "../shared/view";
 import type { Campaign, Game, GameEvent, LoreCard } from "../shared/types";
 
@@ -49,11 +49,24 @@ function loadDmToken(): string {
 const DM_TOKEN = loadDmToken();
 
 let campaign: Campaign | undefined;
-try {
-  campaign = JSON.parse(fs.readFileSync(CAMPAIGN_FILE, "utf8"));
-  console.log("Loaded campaign save.");
-} catch {
-  /* fresh campaign */
+{
+  let text: string | null = null;
+  try { text = fs.readFileSync(CAMPAIGN_FILE, "utf8"); } catch { /* no save yet: a fresh campaign */ }
+  if (text !== null) {
+    try {
+      const raw = JSON.parse(text.replace(/^\uFEFF/, ""));
+      const inv = raw?.inventory;
+      if (!raw || typeof raw !== "object" || Array.isArray(raw) || !inv || typeof inv !== "object" || !inv.gems || typeof inv.gems !== "object" || !Array.isArray(raw.history) || !Array.isArray(raw.adaptations)) throw new Error("it is not a campaign save");
+      campaign = raw;
+      console.log("Loaded campaign save.");
+    } catch (e) {
+      // (found in the audit of 2026-11-30: a save that would not read became a fresh campaign without a word, and the
+      // next save wrote over it; one of the wrong shape stopped the server at the first page load)
+      const aside = CAMPAIGN_FILE.replace(/\.json$/, `.unreadable-${Date.now()}.json`);
+      try { fs.renameSync(CAMPAIGN_FILE, aside); } catch {}
+      console.error("Could not read campaign.json (kept as " + path.basename(aside) + "). Starting a fresh campaign.", (e as Error)?.message ?? e);
+    }
+  }
 }
 
 const game: Game = newGame(campaign);
@@ -124,7 +137,9 @@ if (resumed) {
 
 function saveCampaign() {
   try {
-    fs.writeFileSync(CAMPAIGN_FILE, JSON.stringify(game.campaign, null, 2));
+    // written beside the real file and then swapped in, so a crash mid-write can't leave half a save
+    fs.writeFileSync(CAMPAIGN_FILE + ".tmp", JSON.stringify(game.campaign, null, 2));
+    fs.renameSync(CAMPAIGN_FILE + ".tmp", CAMPAIGN_FILE);
   } catch (e) {
     console.error("save failed", e);
   }
@@ -232,6 +247,11 @@ function broadcast(events: GameEvent[] = [], note?: string) {
   saveDelve(); // every change to the game or the seats ends in a broadcast
 }
 
+/** A join or a leave tells everyone, outside any message being handled: it must never stop the server. */
+function safeBroadcast() {
+  try { broadcast(); } catch (e) { console.error("could not send the game to the table", e); }
+}
+
 /** Don't let events leak things the player can't see. */
 function filterEvents(events: GameEvent[], c: Client): GameEvent[] {
   if (c.role === "dm" || !events.length) return events;
@@ -274,10 +294,28 @@ function filterEvents(events: GameEvent[], c: Client): GameEvent[] {
   return out;
 }
 
+/** The snapshot taken while the message in hand is being dealt with, if any (so a move that breaks can be put back). */
+let lastSnap: string | null = null;
 function snapshot() {
-  history.push(JSON.stringify(game));
+  lastSnap = JSON.stringify(game);
+  history.push(lastSnap);
   if (history.length > 40) history.shift();
 }
+function restoreGame(s: string) {
+  const restored = JSON.parse(s) as Game;
+  for (const k of Object.keys(game)) delete (game as any)[k];
+  Object.assign(game, restored);
+}
+/**
+ * A move was refused: its snapshot is not a step to undo. If the rules broke part-way through ("Engine error"), what
+ * they had already changed is put back as well: before 2026-11-30 a half-made move stayed on the board.
+ */
+function takeBack(error?: string) {
+  const s = history.pop();
+  if (s && typeof error === "string" && error.startsWith("Engine error")) { restoreGame(s); console.error("a move broke in the rules and was put back:", error); }
+}
+/** A whole number from a message, or -1 (which is no hex, place or relic). `x | 0` turned a missing field into 0: the Heart, Sanspire. */
+const int = (x: unknown): number => (Number.isInteger(x) ? (x as number) : typeof x === "string" && /^-?\d{1,6}$/.test(x) ? parseInt(x, 10) : -1);
 
 // ---------------------------------------------------------------- message handling
 function handle(c: Client, msg: any) {
@@ -396,7 +434,7 @@ function handle(c: Client, msg: any) {
       const actor = c.role === "dm" ? (hero ?? "dm") : hero && mine.includes(hero) ? hero : mine[0];
       if (!actor) { history.pop(); return reply("Pick a hero first."); }
       const res = applyAction(game, actor, msg.action);
-      if (!res.ok) { history.pop(); return reply(res.error); }
+      if (!res.ok) { takeBack(res.error); return reply(res.error); }
       events.push(...res.events);
       autoAdvance(events);
       afterChange();
@@ -408,9 +446,10 @@ function handle(c: Client, msg: any) {
       const mine = mineOf(c);
       const id = typeof msg.unit === "string" && mine.includes(msg.unit) ? msg.unit : mine[0];
       if (!id) return;
-      snapshot();
       const u = unitById(game, id);
-      if (u && game.phase === "players") u.done = true;
+      if (!u || game.phase !== "players" || u.done) return; // (nothing to end: no step for Undo to take back)
+      snapshot();
+      u.done = true;
       autoAdvance(events);
       broadcast(events);
       return;
@@ -428,11 +467,11 @@ function handle(c: Client, msg: any) {
       if (msg.type === "mapEnter") return startMapEncounter(c, events);
       snapshot();
       const r: MapResult =
-        msg.type === "mapMove" ? mapMove(game, msg.to | 0)
-        : msg.type === "mapClear" ? mapClearPath(game, msg.to | 0, msg.how === "force" ? "force" : "hero", party)
+        msg.type === "mapMove" ? mapMove(game, int(msg.to))
+        : msg.type === "mapClear" ? mapClearPath(game, int(msg.to), msg.how === "force" ? "force" : "hero", party)
         : msg.type === "mapCamp" ? mapCamp(game)
         : mapTonic(game, String(msg.hero));
-      if (!r.ok) { history.pop(); return reply(r.error); }
+      if (!r.ok) { takeBack(r.error); return reply(r.error); }
       events.push(...r.events);
       if (r.fight) return startMapEncounter(c, events);
       saveCampaign();
@@ -454,8 +493,8 @@ function handle(c: Client, msg: any) {
       }
       snapshot();
       const r: MapResult = msg.type === "mapBoon" ? mapBoon(game, String(msg.hero), String(msg.boon))
-        : mapRelic(game, msg.index | 0, typeof msg.hero === "string" && msg.hero ? msg.hero : null);
-      if (!r.ok) { history.pop(); return reply(r.error); }
+        : mapRelic(game, int(msg.index), typeof msg.hero === "string" && msg.hero ? msg.hero : null);
+      if (!r.ok) { takeBack(r.error); return reply(r.error); }
       events.push(...r.events);
       saveCampaign();
       broadcast(events);
@@ -475,7 +514,7 @@ function handle(c: Client, msg: any) {
         : msg.type === "chartJelly" ? chartJelly(game)
         : msg.type === "waitWithdrawal" ? waitWithdrawal(game)
         : shareJelly(game);
-      if (!r.ok) { history.pop(); return reply(r.error); }
+      if (!r.ok) { takeBack(r.error); return reply(r.error); }
       events.push(...r.events);
       saveCampaign();
       broadcast(events);
@@ -503,7 +542,7 @@ function handle(c: Client, msg: any) {
       const before = JSON.stringify(game.campaign);
       snapshot();
       const r: ChartResult =
-        msg.type === "chartSail" ? chartSail(game, msg.to | 0)
+        msg.type === "chartSail" ? chartSail(game, int(msg.to))
         : msg.type === "chartRest" ? chartRest(game)
         : msg.type === "chartChurch" ? chartChurch(game)
         : msg.type === "chartFight" ? chartFight(game, party)
@@ -511,7 +550,7 @@ function handle(c: Client, msg: any) {
         : msg.type === "chartLand" ? chartLand(game, party)
         : msg.type === "chartToHive" ? chartToHive(game)
         : hiveToChart(game);
-      if (!r.ok) { history.pop(); return reply(r.error); }
+      if (!r.ok) { takeBack(r.error); return reply(r.error); }
       events.push(...r.events);
       if (r.fight) {
         // a fight at sea has begun: it can be erased back to the chart as it stood before this move
@@ -552,15 +591,15 @@ function handle(c: Client, msg: any) {
       const r: MapResult =
         msg.type === "mapNew" ? newMap(game, crypto.randomBytes(4).readUInt32LE(0), loreCards(), typeof msg.growth === "boolean" ? msg.growth : !!(game.phase === "map" && game.campaign.map && !game.campaign.map.started && game.campaign.map.growth))
         : msg.type === "mapGrowth" ? mapSetGrowth(game, !!msg.on)
-        : msg.type === "mapSwap" ? mapSwap(game, msg.a | 0, msg.b | 0)
-        : msg.type === "mapSetKind" ? mapSetKind(game, msg.hex | 0, msg.kind, loreCards())
-        : msg.type === "mapSetLore" ? mapSetLore(game, msg.hex | 0, msg.card ?? {})
+        : msg.type === "mapSwap" ? mapSwap(game, int(msg.a), int(msg.b))
+        : msg.type === "mapSetKind" ? mapSetKind(game, int(msg.hex), msg.kind, loreCards())
+        : msg.type === "mapSetLore" ? mapSetLore(game, int(msg.hex), msg.card ?? {})
         : msg.type === "mapBegin" ? mapBegin(game, Object.keys(seats))
         : msg.type === "mapLore" ? mapLoreOutcome(game, String(msg.what))
         : msg.type === "mapClose" ? mapClose(game)
         : msg.type === "mapOpen" ? mapOpen(game)
         : mapDiscard(game);
-      if (!r.ok) { history.pop(); return reply(r.error); }
+      if (!r.ok) { takeBack(r.error); return reply(r.error); }
       events.push(...r.events);
       if (r.fight) return startMapEncounter(c, events);
       saveCampaign();
@@ -580,8 +619,8 @@ function handle(c: Client, msg: any) {
       snapshot();
       const r: ChartResult =
         msg.type === "chartNew" ? newChart(game, crypto.randomBytes(4).readUInt32LE(0), loreCards())
-        : msg.type === "chartSwap" ? chartSwap(game, msg.a | 0, msg.b | 0)
-        : msg.type === "chartRename" ? chartRename(game, msg.place | 0, String(msg.name ?? ""))
+        : msg.type === "chartSwap" ? chartSwap(game, int(msg.a), int(msg.b))
+        : msg.type === "chartRename" ? chartRename(game, int(msg.place), String(msg.name ?? ""))
         : msg.type === "chartSetCard" ? chartSetCard(game, String(msg.key ?? ""), msg.card ?? {})
         : msg.type === "chartBegin" ? chartBegin(game, Object.keys(seats))
         : msg.type === "chartSight" ? chartSight(game, String(msg.what))
@@ -589,7 +628,7 @@ function handle(c: Client, msg: any) {
         : msg.type === "chartClose" ? chartClose(game)
         : msg.type === "chartOpen" ? chartOpen(game)
         : chartDiscard(game);
-      if (!r.ok) { history.pop(); return reply(r.error); }
+      if (!r.ok) { takeBack(r.error); return reply(r.error); }
       events.push(...r.events);
       saveCampaign();
       broadcast(events);
@@ -635,10 +674,13 @@ function handle(c: Client, msg: any) {
       if (game.phase !== "lobby") return reply("Something is already running.");
       const picked = Object.keys(seats).filter((h) => ROSTER.includes(h));
       if (!picked.length) return reply("At least one player must pick a hero.");
-      history.length = 0;
-      campaignAtStart = JSON.stringify(game.campaign);
-      const res = startSurface(game, String(msg.site ?? "deck"), picked);
+      const site = String(msg.site ?? "deck");
+      if (!Object.prototype.hasOwnProperty.call(SITES, site)) return reply("There is no such place.");
+      const startedFrom = JSON.stringify(game.campaign);
+      const res = startSurface(game, site, picked);
       if (!res.ok) return reply(res.error);
+      history.length = 0;
+      campaignAtStart = startedFrom;
       events.push(...res.events);
       saveCampaign();
       afterChange();
@@ -648,7 +690,7 @@ function handle(c: Client, msg: any) {
     case "dm": {
       snapshot();
       const res = dmAction(game, msg.action as DmAction);
-      if (!res.ok) { history.pop(); return reply(res.error); }
+      if (!res.ok) { takeBack(res.error); return reply(res.error); }
       events.push(...res.events);
       afterChange();
       broadcast(events);
@@ -657,7 +699,7 @@ function handle(c: Client, msg: any) {
     case "beginCombat": {
       snapshot();
       const r = beginCombat(game);
-      if (!r.ok) { history.pop(); return reply(r.error); }
+      if (!r.ok) { takeBack(r.error); return reply(r.error); }
       events.push(...r.events);
       broadcast(events);
       return;
@@ -665,7 +707,7 @@ function handle(c: Client, msg: any) {
     case "endPlayersPhase": {
       snapshot();
       const r = endPlayersPhase(game);
-      if (!r.ok) { history.pop(); return reply(r.error); }
+      if (!r.ok) { takeBack(r.error); return reply(r.error); }
       events.push(...r.events);
       broadcast(events);
       return;
@@ -673,7 +715,7 @@ function handle(c: Client, msg: any) {
     case "endDmPhase": {
       snapshot();
       const r = endDmPhase(game);
-      if (!r.ok) { history.pop(); return reply(r.error); }
+      if (!r.ok) { takeBack(r.error); return reply(r.error); }
       events.push(...r.events);
       afterChange();
       broadcast(events);
@@ -700,7 +742,7 @@ function handle(c: Client, msg: any) {
     case "concede": {
       snapshot();
       const r = concedeRoom(game);
-      if (!r.ok) { history.pop(); return reply(r.error); }
+      if (!r.ok) { takeBack(r.error); return reply(r.error); }
       events.push(...r.events);
       afterChange();
       broadcast(events);
@@ -722,7 +764,8 @@ function handle(c: Client, msg: any) {
       const restored = JSON.parse(s) as Game;
       for (const k of Object.keys(game)) delete (game as any)[k];
       Object.assign(game, restored);
-      if (onExpedition()) saveCampaign();
+      // (in the lobby too: a chart or map brought back by Undo after "throw away" was lost again at the next restart)
+      if (onExpedition() || game.phase === "lobby") saveCampaign();
       broadcast([], "undo");
       return;
     }
@@ -856,7 +899,9 @@ const MIME: Record<string, string> = {
 };
 
 const server = http.createServer((req, res) => {
-  let url = decodeURIComponent((req.url ?? "/").split("?")[0]);
+  let url: string;
+  try { url = decodeURIComponent((req.url ?? "/").split("?")[0]); } catch { res.writeHead(400); res.end("Bad request"); return; }
+  if (url.includes("\0")) { res.writeHead(400); res.end("Bad request"); return; }
   if (url === "/") url = "/index.html";
   if (url === "/info") {
     res.writeHead(200, { "content-type": "application/json" });
@@ -909,7 +954,9 @@ const server = http.createServer((req, res) => {
   });
 });
 
-const wss = new WebSocketServer({ server, path: "/ws" });
+// (messages are small: the largest is a lore card of a few thousand letters)
+const wss = new WebSocketServer({ server, path: "/ws", maxPayload: 256 * 1024 });
+wss.on("error", (e) => console.error("websocket server error", e));
 wss.on("connection", (ws, req) => {
   const u = new URL(req.url ?? "", "http://x");
   const clientId = (u.searchParams.get("cid") ?? crypto.randomBytes(6).toString("hex")).slice(0, 32);
@@ -928,25 +975,35 @@ wss.on("connection", (ws, req) => {
     for (const s of Object.values(seats)) if (isDmSeat(s)) s.clientId = clientId;
   }
   clients.set(ws, client);
+  // a frame that breaks the protocol raises "error" on the socket; with nobody listening that stopped the whole server
+  ws.on("error", (e) => console.error(`socket error (${client.role} "${client.name}")`, (e as Error)?.message ?? e));
   // local (the DM's own machine) or through the tunnel: a tunnel drop closes every tunnelled page at once and no local one
   const via = req.headers["cf-connecting-ip"] || req.headers["cf-ray"] ? "tunnel" : "direct";
   netLog(`joined: ${client.role} "${client.name}" (${via}), ${clients.size} connected`);
   send(client, { type: "hello", role: client.role, id: client.id, heroId: client.heroId });
   if (role === "dm") send(client, { type: "lore", cards: loreCards() });
-  broadcast();
+  safeBroadcast();
   ws.on("message", (raw) => {
     let msg: any;
     try { msg = JSON.parse(String(raw)); } catch { return; }
+    if (!msg || typeof msg !== "object") return;
+    lastSnap = null;
     try { handle(client, msg); } catch (e: any) {
       console.error("handler error", e);
+      // whatever the move had half done is put back, and its snapshot is not a step to undo
+      if (lastSnap) {
+        if (history[history.length - 1] === lastSnap) history.pop();
+        try { restoreGame(lastSnap); } catch {}
+        safeBroadcast();
+      }
       send(client, { type: "error", error: "Server error: " + (e?.message ?? e) });
     }
   });
   ws.on("close", (code, reason) => {
     clients.delete(ws);
     // 1001 = the page was closed or reloaded; 1006 = the connection was cut (network, tunnel); others are rare
-    netLog(`left: ${client.role} "${client.name}" (${via}), code ${code}${String(reason) ? " " + String(reason) : ""}, ${clients.size} connected`);
-    broadcast();
+    netLog(`left: ${client.role} "${client.name}" (${via}), code ${code}${String(reason) ? " " + String(reason).replace(/[\r\n]+/g, " ").slice(0, 80) : ""}, ${clients.size} connected`);
+    safeBroadcast();
   });
 });
 
@@ -955,7 +1012,7 @@ wss.on("connection", (ws, req) => {
  * where "everyone got disconnected", this shows what happened in what order, to the second.
  */
 function netLog(text: string) {
-  const line = `${new Date().toISOString()} ${text}`;
+  const line = `${new Date().toISOString()} ${text.replace(/[\r\n]+/g, " ")}`; // (one line each: a name or a reason cannot forge another)
   console.log(line);
   fs.appendFile(path.join(SAVE_DIR, "connections.log"), line + "\n", () => {});
 }
@@ -965,6 +1022,11 @@ function lanAddresses() {
   for (const list of Object.values(os.networkInterfaces())) for (const i of list ?? []) if (i.family === "IPv4" && !i.internal) out.push(i.address);
   return out;
 }
+
+// Last resort: whatever slips past everything above is written down and the table's game goes on. The game is saved
+// after every change, so there is nothing a stop would protect, and start.bat does not start it again by itself.
+process.on("uncaughtException", (e) => console.error("uncaught error (the server carries on)", e));
+process.on("unhandledRejection", (e) => console.error("unhandled rejection (the server carries on)", e));
 
 server.listen(PORT, () => {
   console.log("\n=========== VIRBAND SERVER ===========");
