@@ -540,7 +540,7 @@ export function chartChurch(g: Game): ChartResult {
   if (ch.places[ch.at].kind !== "port") return fail("The church of Celenthia is at Midhaven.");
   if (!mapParty(m).some((id) => mapHp(m, id) < mapMaxHp(m, id))) return fail("Nobody is hurt.");
   m.heroes = {};
-  log(g, "The sisters of Celenthia see to every wound and ask nothing for it.");
+  log(g, "The church of Celenthia sees to every wound and asks nothing for it.");
   ev("church");
   return done();
 }
