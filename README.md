@@ -595,6 +595,17 @@ see `packBite`, `elementalSeize` and `elementalTurn` in `shared/engine.ts`.
 - `npx tsx scripts/shoptest.ts` checks what gold buys: buying and every refusal, the worn goods in a fight, the long glass, the tables'
   odds, royal jelly and its addiction (the second-dose roll, the short rest, no rest without a dose, the week, waiting it out in port
   and in the hive), frost flasks, the grappling hook tried on every tile of a deck and in fogged hive rooms, and the swivel gun.
+- `npx tsx scripts/audittest.ts` holds a check for every rules bug found in the audit of 2026-11-30: actions that are not the
+  shape the rules expect, getting up or surfacing on a tile somebody stands on, knocked flat, held fast, reagents after a lost
+  fight, waves on the timer, the echo over a pit, an unseen ambusher, a hive's nodes, a lore hex's gifts.
+- `node scripts/servertest.mjs` starts its own server on a spare port with a throwaway saves folder (it never touches a game
+  somebody is playing) and checks that nothing a browser or anything else on the link sends can stop it or spoil its game: paths
+  that will not decode, frames that break the WebSocket protocol, rubbish messages, tiles that are not tiles, saves that will not read.
+- `npx tsx scripts/fuzz.ts [campaigns] [steps] [first seed]` plays random campaigns through the rule functions the server calls
+  (legal moves, illegal ones, rubbish arguments, the shop's goods used in fights, fights won, lost and run from) and reports anything
+  that throws, a number gone bad, two units on one tile, a refused move that changed something, or a chart or map where nothing can
+  be done. `FUZZ_SAVE=<a saves folder>` starts every campaign from that save, to check an old save still plays. It prints what it
+  found; "nothing found" is the pass.
 - `npx tsx scripts/strandedtest.ts` checks the stranded ship: how each wave arrives (deck cleared, the count running out, a DM who
   holds back), coming over the rail, what players are told, and whole fights played by bots with three parties.
 - `npx tsx scripts/bosstest.ts` checks the lich and the Warden rule by rule and has bots fight each boss alone; with `COMPARE=1` it also

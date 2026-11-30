@@ -163,6 +163,46 @@ try {
   dm.close(); p1.close(); p2?.close();
   await wait(200);
   check("(the server outlived all of that)", alive(), alive() ? "" : out.slice(-400));
+
+  // ================================================================ 5b. stopped and started in the middle of a voyage
+  {
+    const d1 = await client("dmpage", true);
+    await wait(200);
+    d1.send({ type: "clearSeats" });
+    d1.send({ type: "chartNew" });
+    await wait(300);
+    for (const h of ["knife", "fahar", "zaxon", "zidrani"]) { d1.send({ type: "pickHero", hero: h, also: true }); await wait(80); }
+    d1.send({ type: "chartBegin" });
+    await wait(300);
+    let sails = 0;
+    while (d1.view?.chart && !d1.view.chart.event && sails++ < 8) {
+      const ch = d1.view.chart;
+      const far = ch.places.filter((p) => p.id !== ch.at && ch.trips?.[p.id]).sort((a, b) => ch.trips[b.id].days - ch.trips[a.id].days)[0];
+      d1.send({ type: "chartSail", to: far.id });
+      await wait(300);
+    }
+    const shot = (v) => JSON.stringify({ phase: v.phase, chart: v.chart, map: v.map, inventory: v.inventory, seats: v.lobby?.taken });
+    const was = shot(d1.view);
+    const met = d1.view?.chart?.event?.card ?? null, queued = !!d1.view?.chart?.voyage;
+    check("(an expedition is at sea, begun, with all four seated" + (met ? ", stopped by " + met + (queued ? " part-way through a voyage)" : ")") : ")"), d1.view?.phase === "chart" && d1.view.chart.started && d1.view.chart.day > 0, `day ${d1.view?.chart?.day}, sails ${sails}, ${d1.errors.slice(-2).join(" | ")}`);
+    d1.close();
+    await wait(200);
+    await stop();
+    await start();
+    const d2 = await client("dmpage", true);
+    await wait(300);
+    check("stopped and started again there, the server brings back the same chart, day, card on the table, purse and seats", shot(d2.view) === was, shot(d2.view) === was ? "" : "differs: " + [...Array(Math.min(was.length, 4000)).keys()].find((i) => was[i] !== shot(d2.view)[i]) + " / " + shot(d2.view).slice(0, 160));
+    if (met && met !== "sight") {
+      d2.send({ type: "chartFight" });
+      await wait(400);
+      check("...and the fight it was stopped by can still be fought", ["setup", "players", "dm"].includes(d2.view?.phase) && d2.view.units.filter((u) => u.side === "hero").length === 4, d2.view?.phase + " " + d2.errors.slice(-1));
+      d2.send({ type: "abandon", keep: false });
+      await wait(300);
+      check("...or erased, back to the chart as it stood", shot(d2.view) === was, d2.view?.phase);
+    }
+    d2.close();
+    await wait(150);
+  }
   await stop();
 
   // ================================================================ 6. a save that will not read
