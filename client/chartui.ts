@@ -198,7 +198,7 @@ function drawSvg(v: View, ch: ViewChart) {
   // ---- the ship
   const at = P[ch.at];
   $("cShip").innerHTML = ch.started
-    ? `<g transform="translate(${at.x} ${at.y - (at.kind === "mark" ? 40 : 46)})" class="cship"><path d="M-17 0 L13 0 L20 -5 L13 -5 L11 -11 L4 -11 L4 -16 L0 -16 L0 -11 L-9 -11 L-11 -5 L-17 -5 Z" fill="#c9923a" stroke="#1a0f08" stroke-width="1.6"/><circle cx="-3" cy="1" r="5.5" fill="#3a2414" stroke="#c9923a" stroke-width="1.4"/><text y="-22" class="cname small">Felis Margarita</text></g>`
+    ? `<g transform="translate(${at.x} ${at.y - (at.kind === "mark" ? 40 : 46)})"><g class="cship"><path d="M-17 0 L13 0 L20 -5 L13 -5 L11 -11 L4 -11 L4 -16 L0 -16 L0 -11 L-9 -11 L-11 -5 L-17 -5 Z" fill="#c9923a" stroke="#1a0f08" stroke-width="1.6"/><circle cx="-3" cy="1" r="5.5" fill="#3a2414" stroke="#c9923a" stroke-width="1.4"/><text y="-22" class="cname small">Felis Margarita</text></g></g>`
     : "";
   $("cFloat").innerHTML = floats.map((f, i) => { const p = P[f.place]; return p ? `<text x="${p.x}" y="${p.y - 62 - i * 18}" class="cfloat" fill="${f.color}">${esc(f.text)}</text>` : ""; }).join("");
 }

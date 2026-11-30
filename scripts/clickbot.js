@@ -1396,7 +1396,8 @@ export async function runSurface() {
   await click(shove, 200);
   V.clickTile(victim.pos.x, victim.pos.y); await w(900);
   rec("Titan Shove puts the pirate over the rail: it is gone", !view().units.some((u) => u.id === victim.id), V.toast());
-  rec("the journal says it went into the sand, once", view().log.filter((l) => /goes into the open sand and is gone/.test(l)).length === 1 && !view().log.some((l) => /Sand Pirate dies/.test(l)), view().log.slice(-3).join(" | "));
+  const since = view().log.slice(view().log.lastIndexOf("Combat begins!")); // (this fight only: the journal still holds earlier ones)
+  rec("the journal says it went into the sand, once", since.filter((l) => /goes into the open sand and is gone/.test(l)).length === 1 && !since.some((l) => /Sand Pirate dies/.test(l)), since.slice(-3).join(" | "));
   esc();
   // reinforcements only at a hatch
   V.send({ type: "dm", action: { type: "addBudget", amount: 10 } }); await w(250);

@@ -117,7 +117,7 @@ const resumed = loadDelve();
 if (resumed) {
   for (const k of Object.keys(game)) delete (game as any)[k];
   Object.assign(game, resumed.game);
-  game.log.push(game.phase === "map" ? "The server restarted. The map is as you left it." : game.phase === "chart" ? "The server restarted. The chart is as you left it." : "The server restarted. The delve resumes where it stopped.");
+  game.log.push(game.phase === "map" ? "The server restarted. The map is as you left it." : game.phase === "chart" ? "The server restarted. The chart is as you left it." : game.delve?.site ? "The server restarted. The fight resumes where it stopped." : "The server restarted. The delve resumes where it stopped.");
   console.log(`Resumed the ${game.phase === "map" ? "map" : game.phase === "chart" ? "chart" : "delve"} in progress (${game.room?.name ?? "between rooms"}, phase ${game.phase}).`);
 }
 
