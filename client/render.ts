@@ -90,6 +90,18 @@ function sfxAt(name: string, at: number, special?: string | string[]) {
   const d = at - now();
   if (d <= 8) sfx(name, special); else setTimeout(() => sfx(name, special), d);
 }
+/**
+ * Shake the board at the moment an event is played. (It used to be set the moment the event was queued, with its end
+ * time in the future: a light hit four seconds down a long monster turn shook the board at once, fourteen times too
+ * hard, until its moment came.) A weaker shake never cuts a stronger one short.
+ */
+function shakeAt(at: number, amount: number, dur: number) {
+  later(at, () => {
+    const t = now();
+    const left = R.shake.until > t ? R.shake.amount * (R.shake.until - t) : 0;
+    if (amount * dur >= left) R.shake = { amount, until: t + dur };
+  });
+}
 function flashScreen(at: number, color: string, alpha: number, dur = 220) {
   later(at, () => { R.screenFlash = { color, start: now(), dur, alpha }; });
 }
@@ -181,7 +193,7 @@ export function playEvents(events: any[], units: ViewUnit[]) {
             spray(e.from.x + Math.cos(dir) * 0.45, e.from.y + Math.sin(dir) * 0.45, big ? 14 : 8, ["#fff6c0", "#ffd27a", "#ff9a3a"], { dir, spread: 0.7, speed: big ? 7 : 5, life: 180, size: 0.06, glow: true });
             spray(e.from.x + Math.cos(dir) * 0.3, e.from.y + Math.sin(dir) * 0.3, 5, ["#b8b0a0", "#8a8478"], { speed: 0.8, life: 700, size: 0.14, up: 0.6, drag: 1 });
           });
-          R.shake = { amount: big ? 4 : 2, until: at + 140 };
+          shakeAt(at, big ? 4 : 2, 140);
         }
         sfxAt(e.heal ? "heal" : e.ability === "revolvers" || e.ability === "captainPistol" ? "revolver" : gun && e.ability !== "archer" ? "rifle" : e.ability === "archer" || e.ability === "harpoon" ? "arrow" : e.ability === "thrownKnife" ? "whiff" : e.aoe ? "whoosh" : e.books ? "pages" : e.ranged ? "cast"
           : sideOf(e.id) === "enemy" && kin(e.id) === "beast" ? "bite"
@@ -210,7 +222,7 @@ export function playEvents(events: any[], units: ViewUnit[]) {
         });
         if (aimed) R.nudge.set(e.id, { dx: Math.cos(d0) * (heavy ? 0.24 : 0.14), dy: Math.sin(d0) * (heavy ? 0.24 : 0.14), start: at, dur: 220 });
         R.fx.push({ kind: "impact", x: e.pos.x, y: e.pos.y, start: at, dur: heavy ? 260 : 180, color: col, r: heavy ? 0.75 : 0.5 });
-        R.shake = { amount: e.crit ? 9 : heavy ? 5 : 2.2, until: at + (e.crit ? 300 : 150) };
+        shakeAt(at, e.crit ? 9 : heavy ? 5 : 2.2, e.crit ? 300 : 150);
         if (e.crit) flashScreen(at, "255,240,200", 0.16, 200);
         sfxAt(e.crit ? "crit" : enemy && kin(e.id) === "hive" ? "squelch" : "thud", at); // (a blade in a grub is wet; a blow on a person or a beast is not)
         if (e.type) sfxAt("hit-" + e.type, at + 30); // fire, frost, acid... crackle over the blow (recordings only)
@@ -249,7 +261,7 @@ export function playEvents(events: any[], units: ViewUnit[]) {
             spray(e.pos.x, e.pos.y, 14, ["#3a3028", "#5a4a3a"], { speed: r + 1, life: 1100, size: 0.2, up: 0.8, drag: 1.2 });
             stain(e.pos.x, e.pos.y, r * 0.42, fire ? "#140f0a" : "#1c1626");
           });
-          R.shake = { amount: 10, until: at + 420 };
+          shakeAt(at, 10, 420);
           flashScreen(at, fire ? "255,170,90" : "200,160,255", 0.22, 260);
           sfxAt("boom", at);
         }
@@ -264,7 +276,7 @@ export function playEvents(events: any[], units: ViewUnit[]) {
         const sun = e.op === "sun";
         R.fx.push({ kind: "zap", tiles: e.tiles, from: e.from, op: e.op, start: at + 120, dur: sun ? 900 : 460, color: e.color ?? "#ffffff" });
         if (sun) {
-          R.shake = { amount: 10, until: at + 900 };
+          shakeAt(at, 10, 900);
           flashScreen(at + 120, "255,225,150", 0.22, 320);
           later(at + 160, () => { for (const p of e.tiles) if (Math.random() < 0.45) spray(p.x, p.y, 3, PARTICLE_COLORS.fire, { speed: 1.4, life: 700, size: 0.06, glow: true, up: 1.6, grav: -1.5 }); });
         }
@@ -277,14 +289,14 @@ export function playEvents(events: any[], units: ViewUnit[]) {
         const col = PROGRAM_COL[e.slot % PROGRAM_COL.length];
         R.floaters.push({ x: e.from.x, y: e.from.y - 0.7, text: `${e.slot + 1}: ${String(e.name).toUpperCase()}`, color: col, start: at, big: true });
         R.fx.push({ kind: "zap", tiles: e.tiles, from: e.from, op: e.op, start: at + 200, dur: e.op === "beam" ? 620 : 460, color: col });
-        if (e.op === "beam" || e.op === "slam" || e.op === "march") R.shake = { amount: e.op === "slam" ? 9 : 6, until: at + 640 };
+        if (e.op === "beam" || e.op === "slam" || e.op === "march") shakeAt(at, e.op === "slam" ? 9 : 6, 640);
         if (e.op === "beam") flashScreen(at + 200, "255,220,160", 0.14, 240);
         sfxAt("prog" + e.op, at + 180);
         cursor += 560;
         break;
       }
       case "shake":
-        R.shake = { amount: e.amount, until: at + 360 };
+        shakeAt(at, e.amount, 360);
         break;
       case "spawn":
         R.hiddenUntil.set(e.id, at + 200);
@@ -343,9 +355,9 @@ export function playEvents(events: any[], units: ViewUnit[]) {
               later(at + i * 160, () => spray(bx, by, 26, dk === "beast" ? EMBER_BLOOD : ICHOR, { speed: 6, life: 700, size: 0.1, grav: 6, up: 2 }));
               sfxAt("boom", at + i * 160);
             }
-            R.shake = { amount: 16, until: at + 900 };
+            shakeAt(at, 16, 900);
             flashScreen(at, dk === "beast" ? "255,170,90" : "190,255,120", 0.3, 500);
-          } else R.shake = { amount: 4, until: at + 200 };
+          } else shakeAt(at, 4, 200);
         }
         if (machine) sfxAt("boom", at, ["death-" + e.templ, "death-conduit", "collapse"]); // metal and stone giving way, not a creature's cry
         else if (e.collapse) sfxAt("death", at, ["lichcollapse", "death-undead"]); // the lich coming apart is not his death
@@ -361,7 +373,7 @@ export function playEvents(events: any[], units: ViewUnit[]) {
       case "down":
         R.floaters.push({ x: e.pos.x, y: e.pos.y - 0.4, text: "DOWN!", color: "#ff6a5a", start: at, big: true });
         later(at, () => { spray(e.pos.x, e.pos.y, 24, BLOOD, { speed: 4, life: 700, size: 0.08, grav: 6, up: 2 }); stain(e.pos.x, e.pos.y, 0.5, "#7a1612"); });
-        R.shake = { amount: 8, until: at + 350 };
+        shakeAt(at, 8, 350);
         flashScreen(at, "255,60,40", 0.2, 350);
         sfxAt("down", at);
         break;
@@ -405,7 +417,7 @@ export function playEvents(events: any[], units: ViewUnit[]) {
         break;
       case "surge": { // the Heart's device pulses: stolen time washes over the room from every conduit still standing
         flashScreen(at, "255,205,110", 0.3, 520);
-        R.shake = { amount: 7, until: at + 520 };
+        shakeAt(at, 7, 520);
         for (const p of (e.from ?? []) as Pos[]) {
           R.fx.push({ kind: "ring", x: p.x, y: p.y, start: at, dur: 1000, color: "#ffcf7a", r: 5 });
           R.fx.push({ kind: "ring", x: p.x, y: p.y, start: at + 180, dur: 1000, color: "#fff3c8", r: 3 });

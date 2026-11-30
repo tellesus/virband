@@ -1710,7 +1710,10 @@ export async function runStranded() {
   const r2 = deck(true);
   await dm({ type: "spawn", templ: "grenadier", pos: r2 });
   rec("more of the wave come over the rail in the DM's turn", enemies().length === 2, V.toast());
-  await click(byText("Auto-act minions"), 3000);
+  await click(byText("Auto-act minions"), 120);
+  // (a whole monster turn arrives as one list: no blow further down it may shake the board before its own moment)
+  rec("a long pirate turn does not shake the board ahead of its blows", V.R.shake.until - performance.now() <= 900, Math.round(V.R.shake.until - performance.now()));
+  await w(2900);
   await click(byText("End hive phase"), 900);
   rec("the round ends with the count in the journal", view().phase === "players" && view().log.some((l) => /The next sail is \d rounds? off/.test(l)), view().log.slice(-2).join(" | "));
   rec("nobody is standing in the sand", view().units.every((u) => code(u.pos.x, u.pos.y) !== "d"));
