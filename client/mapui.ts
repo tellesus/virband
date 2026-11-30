@@ -582,10 +582,10 @@ function packBlock(v: View, m: ViewMap): string {
   const inv = v.inventory;
   if (!m.started || (!inv.flasks && !inv.jelly)) return "";
   let s = `<h3>In the pack</h3>`;
-  if (inv.flasks) s += `<div class="card mrelic" id="mFlasks"><div class="nm">❄ Frost flask × ${inv.flasks}</div><div class="sub">Any hero can throw one in a fight: an action, 6 tiles, 3d6 cold to everything within 1 tile of where it breaks.</div></div>`;
+  if (inv.flasks) s += `<div class="card mpack" id="mFlasks"><div class="nm">❄ Frost flask × ${inv.flasks}</div><div class="sub">Any hero can throw one in a fight: an action, 6 tiles, 3d6 cold to everything within 1 tile of where it breaks.</div></div>`;
   if (inv.jelly) {
     const need = (m.party ?? []).some((id) => m.heroes[id] && m.heroes[id].hp < m.heroes[id].maxHp) || m.resurrectUsed || !!m.growth?.spent.length;
-    s += `<div class="card mrelic"><div class="nm">🍯 Royal jelly × ${inv.jelly}</div><div class="sub">A dose from Primordia. Shared out, it makes the whole party whole and brings back whatever is once between camps. No time passes.</div>` +
+    s += `<div class="card mpack"><div class="nm">🍯 Royal jelly × ${inv.jelly}</div><div class="sub">A dose from Primordia. Shared out, it makes the whole party whole and brings back whatever is once between camps. No time passes.</div>` +
       `<div class="give"><button class="btn small ${need ? "go" : ""}" id="mJelly" ${canAct() && need && !m.won ? "" : "disabled"} title="${need ? "" : "Nobody needs it yet."}">Share it out</button></div></div>`;
   }
   return s;

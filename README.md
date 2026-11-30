@@ -208,12 +208,59 @@ the party that walked straight in loses 0.3 fights and the one that sailed first
 sailing first helps, modestly, and the head start is the number to raise if your table walks east on the first day.
 
 Not built yet: dungeons of three fights with a boss each (the pirates and the burning rock need one), anything for
-the ship's crew of four, primitive Vir and Vir-infested undead on the surface, and a shop (gold still buys nothing).
+the ship's crew of four, and primitive Vir and Vir-infested undead on the surface.
 
 Where it lives: `shared/chart.ts` (`CHART_PLAN`: the deck, the boiler die, the hive's head start; `DUNGEONS`,
 `PLACE_INFO`, `TRAVEL_INFO`, `DEFAULT_SIGHTS`: every word the chart says), `SEA_RULES` in `shared/engine.ts` (what
 costs a day, days to a generation, the dungeon's extra budget), `client/chartui.ts` (the screen), `art/chart.jpg`
 (the parchment; the river, the lake and every label are drawn over it).
+
+### What gold buys (the two ports)
+
+Built 2026-11-30 from a draft the DM marked up. Once the expedition has begun, the panel of the port the ship lies in
+has a **Trade** section. Anyone seated buys, out of the party's one purse; the game asks first, and **gold spent is
+not given back**. You make no moves: the stock is the same on every chart. Prices follow D&D rarity (uncommon 400,
+rare 4,000, very rare 40,000; a consumable half): that is the game author's memory of the 2024 DMG, so check it
+against your book.
+
+| Item | Port | Price | In the game | At your table |
+|---|---|---|---|---|
+| Lookout's Long Glass | Midhaven | 1,000 | The party sights what every mark within **two days' sail** holds (one day without it) | A spyglass |
+| Swivel Gun | Midhaven | 4,000 | In every fight on her deck, **once a fight**, a hero standing at it fires: 6d6 to every enemy on one straight line | Ship only |
+| Sailor's Lifeline | Midhaven | 400 | Hauled out of the open sand for half the 6d6, and not knocked flat | Uncommon |
+| Salamander-Hide Coat | Midhaven | 4,000 | Half damage from fire | Rare |
+| Frost Flask | Midhaven | 200 | Three for sale each port call. Any hero throws one: an action, 6 tiles, 3d6 cold to everything within 1 tile, friend or foe | Uncommon, used up |
+| Resin Respirator | Sanspire | 4,000 | Half damage from poison | Rare |
+| **Arcanomechanic Grappling Hook** | Sanspire | 40,000 | The DM's item: **attach to a high place within 7 squares and swing to any spot within 7 squares of that high place** | Very rare |
+
+- **Worn goods** (the lifeline, the coat, the respirator, the hook) are relics in all but where they come from: they
+  go in the pack, take one of a hero's three slots, are handed round on the chart or the hive map, and are in **Copy
+  relics for the table**. They are never dealt to a cache or a hoard, so the dungeons keep their own. There is one of
+  each on a chart.
+- **Ship's fittings** (the glass, the gun) stay with the ship and the chart. The gun stands at her rail on the side
+  the trouble comes from, in every fight on her deck that belongs to the expedition (not on an outcropping, and not
+  in a fight started from the lobby).
+- **The hook.** His words are the rule; these are the game author's and his to change: it is a **bonus action, three
+  times a room**; in the hive a "high place" is a tall wall, and under the open sky it is anything that stands up
+  from the deck or the rock (the boiler tanks and stacks, the wheelhouse, a mast, a boulder); the throw to the high
+  place and the swing from it both need a clear line; only a climber can land on a tall wall itself; nobody lands in
+  the open sand. Arm it and the board outlines every tile it reaches.
+- **Royal jelly** is not for sale. At Sanspire, **Primordia** has a single dose brought out for **100 reagents** (his
+  rule), as often as the party brings them. What a dose does in the game is the game author's call until he says:
+  shared out on the chart or in the hive (the party list has the button), it makes the whole party whole and brings
+  back whatever is once between camps, and no time passes. A dose and any flasks stay in the pack if the chart is
+  thrown away, like reagents.
+- **The tables** (Midhaven, from his notes on the town): one throw each port call, for 100, 500 or 2,000 gold. The
+  game rolls a d20 for the party and one for the house where everyone can see; the higher wins the stake and a tie is
+  the house's, so the party wins 47.5% of the time.
+- **What is not sold, by his word:** anything that raises defense ("their AC is already too high"), and coal: the
+  Felis Margarita runs on a magical stone whose heat is turned up and down. She still has stacks and vents steam.
+- **Where the gold comes from:** a boss's hoard in the hive averages 36,000; a fight at sea pays 100 to 400 and a
+  wreck about 500. So the 40,000 hook is about one hoard.
+
+Where it lives: `shared/shop.ts` (`GOODS`, `SHOP_RULES`), the worn goods in `RELICS` (`shared/growth.ts`, tier
+"shop"), the hook's rule in `shared/grapple.ts` (used by the server and by the board's outline), the three abilities
+at the end of `ABILITIES` in `shared/data.ts`.
 
 ## The Dune Sea (fights on the surface)
 Four fights so far (a fifth, a brood of hydra young, is only met on the chart), each started from the lobby under "Or a fight on the Dune Sea" (with an expedition under way, put
@@ -524,6 +571,8 @@ see `packBite`, `elementalSeize` and `elementalTurn` in `shared/engine.ts`.
 - `npx tsx scripts/charttest.ts` checks the chart of the Dune Sea: 300 generated charts, one expedition at a time, arranging, sailing and
   days, every travel card, the boiler roll (and that taking a move back does not roll again), going ashore, the ports, the shifting sand,
   the hive inside the chart, and whole campaigns played by bots. `charttest.ts 8 6,10,14` plays 8 campaigns against hives of those ages.
+- `npx tsx scripts/shoptest.ts` checks what gold buys: buying and every refusal, the worn goods in a fight, the long glass, the tables'
+  odds, royal jelly, frost flasks, the grappling hook tried on every tile of a deck, and the swivel gun.
 - `npx tsx scripts/strandedtest.ts` checks the stranded ship: how each wave arrives (deck cleared, the count running out, a DM who
   holds back), coming over the rail, what players are told, and whole fights played by bots with three parties.
 - `npx tsx scripts/bosstest.ts` checks the lich and the Warden rule by rule and has bots fight each boss alone; with `COMPARE=1` it also
@@ -531,7 +580,7 @@ see `packBite`, `elementalSeize` and `elementalTurn` in `shared/engine.ts`.
 - The lich's rules are under "the lich and his phylactery" in `shared/engine.ts`; the Warden's under "the Clockwork Warden" there, with the
   shapes of its instructions in `shared/program.ts` (shared with the DM's screen, so the preview is what the server locks). A new boss
   goes in `BOSSES` in `shared/data.ts`; give it an `ai` branch in `shared/ai.ts` so the bots and Auto-act selected can play it.
-- Click-bots (`scripts/clickbot.js`, run from the DM tab at a fresh lobby): `runBosses`, `runDelve`, `runAbandon`, `runMap`, `runGrowth`, `runChart`, `runSurface`, `runHydra`, `runOutcrop`, `runStranded`, `runMerc`, `runBorc`, `run`.
+- Click-bots (`scripts/clickbot.js`, run from the DM tab at a fresh lobby): `runBosses`, `runDelve`, `runAbandon`, `runMap`, `runGrowth`, `runChart`, `runSurface`, `runHydra`, `runOutcrop`, `runStranded`, `runMerc`, `runBorc`, `run`. `runShop` stands apart: it needs a purse of 51,000 gold and 100 reagents, so seed the test server's `campaign.json` before starting it.
 - Rules engine is `shared/engine.ts`; abilities and enemies are data in `shared/data.ts`.
 - The project is a local git repository (2026-11-29, nothing is uploaded anywhere). `saves/`, `backups/`, `dist/` and `node_modules/` are
   left out of it. `git log --oneline` lists the snapshots; most source files have LF line endings and a few (this file, `client/render.ts`,

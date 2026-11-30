@@ -147,6 +147,17 @@ Lobby, "Chart the Dune Sea". It needs no hive map under way: finish or throw awa
 - [ ] Your cards (the Queen's audience, Midhaven, sights at sea): is the editor on the chart enough to write them?
 - [ ] Walking into the hive and back out by the entrance hex: clear where the button is?
 
+## What gold buys (new 2026-11-30; nobody has played it)
+In either port, on the chart: the panel's Trade section.
+- [ ] Prices by D&D rarity (400 / 4,000 / 40,000). Does your purse feel right against them? Is one of each per chart the right limit?
+- [ ] **The grappling hook:** a bonus action, three times a room. Too often, too seldom? Should it cost movement instead?
+- [ ] The hook's "high place": a tall wall in the hive; on a deck or a rock anything that stands up (tanks, wheelhouse, mast, boulder). Right?
+- [ ] The long glass sights two days' sail instead of one. Enough to be worth 1,000?
+- [ ] The swivel gun: one 6d6 line a fight, from a fixed spot at the rail. Did anyone walk over to it?
+- [ ] Frost flasks hit friends too, like dynamite. Three a port call at 200: too cheap for stopping a hydra's heads?
+- [ ] **Royal jelly:** what should a dose do? As built it is a full rest for the whole party with no time lost.
+- [ ] The tables: a d20 against the house, tie to the house. Fun, or noise?
+
 ## A fight on the Dune Sea (new 2026-11-29, first-pass numbers; nobody has played it)
 Lobby, "Pirates alongside!". One fight on the deck of the Felis Margarita. (Put the map away first; it is kept.)
 - [ ] Does the deck read at a glance: which ship is yours, where the planks are, what is sand?
