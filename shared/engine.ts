@@ -12,6 +12,7 @@ import { generateRoom, generateSite } from "./mapgen";
 import { GROWTH_RULES, gearOf, growthOn, hoardRelic, owePicks, unfoundRelic } from "./growth";
 import { DIR_NAMES, GLITCH_ACT, GLITCH_HIDE, PROGRAM_SLOTS, dirToward, laneTiles, programOrigin, programShape, type Grid } from "./program";
 import { between, grappleAnchor } from "./grapple";
+import { JELLY, addicted, jellyNights } from "./jelly";
 
 // ================================================================ helpers
 export const VISION = 9;
@@ -703,7 +704,9 @@ function kill(g: Game, src: Unit | null, u: Unit) {
       log(g, `${u.name}'s spirits fade.`);
     }
     u.hidden = false;
+    const craving = u.status.withdrawal; // (falling down does not cure it)
     u.status = {};
+    if (craving) u.status.withdrawal = craving;
     u.hots = undefined; // a heal over time ends when its hero drops: it cannot stand anyone back up
     u.actions = u.bonus = u.free = u.moveLeft = 0;
     const hs = g.ledger.heroStats[u.templ] ?? (g.ledger.heroStats[u.templ] = emptyStats());
@@ -990,6 +993,7 @@ export function hitBonus(g: Game, u: Unit, target: Unit): number {
   if (u.status.rallied) b += 2;
   if (u.status.frightened) b -= 4;
   if (u.status.blinded) b -= 4; // (grit in the eyes: a dust mephit's last breath)
+  if (u.status.withdrawal) b -= JELLY.toHit; // (royal jelly withdrawal: "considered poisoned")
   if (u.taunt && u.status.challenged && target.id !== u.taunt) b -= 4;
   return b;
 }
@@ -2595,6 +2599,8 @@ export function seaDays(g: Game, n: number) {
     m.clock += gens;
     log(g, `Day ${ch.day} on the Dune Sea. Inside the hive, where time runs fast, ${gens > 1 ? gens + " more generations have" : "another generation has"} been bred.`);
   }
+  // nights with no royal jelly: a new day for it, and an addicted party is that much nearer the end of its withdrawal
+  if (jellyNights(m, n)) log(g, "A week without royal jelly. The craving breaks, and the party is itself again.");
 }
 
 /** A fight is over: what the party walks away with in its bodies goes back to the expedition. */
@@ -2905,6 +2911,7 @@ function buildRoom(g: Game, fresh: boolean) {
   for (const id of g.heroOrder) {
     const hu = createUnit(g, id, room.start[g.heroOrder.indexOf(id) % room.start.length]);
     applyGear(g, hu); // (before health and spent uses are carried over below, so a higher maximum is not clipped)
+    if (addicted(expeditionMap(g))) hu.status.withdrawal = 999; // royal jelly withdrawal lasts the whole fight
     g.units.push(hu);
   }
   // restore carried hp between rooms

@@ -155,7 +155,9 @@ In either port, on the chart: the panel's Trade section.
 - [ ] The long glass sights two days' sail instead of one. Enough to be worth 1,000?
 - [ ] The swivel gun: one 6d6 line a fight, from a fixed spot at the rail. Did anyone walk over to it?
 - [ ] Frost flasks hit friends too, like dynamite. Three a port call at 200: too cheap for stopping a hydra's heads?
-- [ ] **Royal jelly:** what should a dose do? As built it is a full rest for the whole party with no time lost.
+- [ ] **Royal jelly addiction:** a second dose in a day rolls a d20, 10 or lower addicts. Is even odds what "can" meant?
+- [ ] Addicted: no rest without a dose, a dose is half health only, 4 worse to hit, a week to clear. Did it bite, or did Celenthia's free mending let the party shrug it off?
+- [ ] Wait out the withdrawal: only in port (days) or in the hive (a generation a night). Should the ship be able to lie up at sea?
 - [ ] The tables: a d20 against the house, tie to the house. Fun, or noise?
 
 ## A fight on the Dune Sea (new 2026-11-29, first-pass numbers; nobody has played it)

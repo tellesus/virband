@@ -417,7 +417,9 @@ function drawPanel(v: View, m: ViewMap) {
   if (m.started && !m.won) {
     const gift = list.find((id) => TEMPLATES[id].tags.includes("godgift"));
     const anyHurt = list.some((id) => m.heroes[id] && m.heroes[id].hp < m.heroes[id].maxHp) || (!!gift && m.resurrectUsed) || !!m.growth?.spent.length;
-    s += `<button class="btn" id="mCamp" style="width:100%" ${canAct() && anyHurt && m.lore === null ? "" : "disabled"} title="Everyone back to full${gift ? `, and ${TEMPLATES[gift].name}'s gift returns` : ""}. But time runs fast in here: the hive breeds another generation while you sleep, and every later room is harder for it.">Make camp: full rest (+1 hive generation)</button>`;
+    const hooked = !!m.jelly?.addicted, dry = hooked && !v.inventory.jelly;
+    s += `<button class="btn" id="mCamp" style="width:100%" ${canAct() && anyHurt && m.lore === null && !dry ? "" : "disabled"} title="Everyone back to full${gift ? `, and ${TEMPLATES[gift].name}'s gift returns` : ""}. But time runs fast in here: the hive breeds another generation while you sleep, and every later room is harder for it.${hooked ? " Addicted to royal jelly, the party cannot sleep without a dose: the camp uses one up, and the week of withdrawal starts again." : ""}">Make camp: full rest (+1 hive generation${hooked ? ", and a dose of royal jelly" : ""})</button>`;
+    if (dry) s += `<div class="sub" style="margin-top:4px">Addicted, the party cannot rest without royal jelly, and has none.</div>`;
   }
   // ---- DM controls
   if (dm) {
@@ -539,9 +541,21 @@ export function wireParty(el: HTMLElement, v: View, m: ViewMap) {
     deps.toast("Copied: each relic, its rarity, who carries it, and what it would do at the table.");
   });
   b("mTakeAll", () => deps.send({ type: "pickHero", all: true }));
-  b("mJelly", () => deps.ask("Share out the royal jelly?", "One dose goes round the whole party: every wound closes, and whatever is once between camps comes back, as after a full rest. No time passes. The dose is gone.", [
-    { label: "Share it out", fn: () => deps.send({ type: "shareJelly" }) }, { label: "Keep it" },
-  ]));
+  b("mJelly", () => {
+    const j = m.jelly;
+    const body = j?.addicted
+      ? `The party is addicted, so a dose is only a short rest: every hero gets back ${Math.round(j.shortRest * 100)}% of their health and nothing else. It also starts the week of withdrawal again. The dose is gone.`
+      : "One dose goes round the whole party: every wound closes, and whatever is once between camps comes back, as after a full rest. No time passes. The dose is gone."
+        + (j && j.today >= 1 ? ` THIS WOULD BE THE SECOND DOSE TODAY. More than one in a day can create addiction: the game rolls a d${j.die} for everyone to see, and on ${j.addictOn} or lower the party is addicted. Then it cannot rest without a dose, a dose is only a short rest, and everyone is poisoned (${j.toHit} worse to hit) until a week has gone by with none.` : "");
+    deps.ask("Share out the royal jelly?", body, [{ label: j && !j.addicted && j.today >= 1 ? "Share it out anyway" : "Share it out", cls: j && !j.addicted && j.today >= 1 ? "danger" : undefined, fn: () => deps.send({ type: "shareJelly" }) }, { label: "Keep it" }]);
+  });
+  b("mWait", () => {
+    const wt = m.jelly?.wait;
+    if (!wt) return;
+    deps.ask("Wait out the withdrawal?", `The party lies up for ${wt.days} day${wt.days === 1 ? "" : "s"} and the addiction is broken. It mends nobody. ${wt.breeds ? `The hive breeds ${wt.breeds === 1 ? "another generation" : wt.breeds + " more generations"} meanwhile, and every one makes its rooms harder.` : "The hive breeds nothing in that time."}`, [
+      { label: "Wait it out", fn: () => deps.send({ type: "waitWithdrawal" }) }, { label: "Not yet" },
+    ]);
+  });
   el.querySelectorAll<HTMLElement>("[data-tonic]").forEach((x) => (x.onclick = (e) => { e.stopPropagation(); deps.send({ type: "mapTonic", hero: x.dataset.tonic }); }));
   el.querySelectorAll<HTMLElement>("[data-seat]").forEach((x) => (x.onclick = () => {
     const id = x.dataset.seat!;
@@ -579,13 +593,24 @@ function offerBlock(m: ViewMap, id: string): string {
 
 /** What else is in the pack besides reagents: frost flasks bought at Midhaven, and royal jelly from Primordia (shop.ts). */
 function packBlock(v: View, m: ViewMap): string {
-  const inv = v.inventory;
-  if (!m.started || (!inv.flasks && !inv.jelly)) return "";
-  let s = `<h3>In the pack</h3>`;
+  const inv = v.inventory, j = m.jelly;
+  if (!m.started || (!inv.flasks && !inv.jelly && !j?.addicted)) return "";
+  let s = "";
+  if (j?.addicted && j.wait) {
+    // the DM's rule: no rest without a dose, a dose is only a short rest, poisoned for a week of withdrawal
+    const wt = j.wait;
+    s += `<h3 style="color:#ff9a7a">Addicted to royal jelly</h3><div class="card mpack" id="mAddict" style="box-shadow:0 0 0 1px #a04a3a, 0 3px 10px #0008"><div class="sub">Until a week has gone by with no dose (<b>${wt.days} day${wt.days === 1 ? "" : "s"} to go</b>): every hero is poisoned in a fight (${j.toHit} worse to hit), the party cannot rest without a dose, and a dose is only a short rest. Any dose starts the week again.</div>` +
+      `<div class="give"><button class="btn small" id="mWait" ${canAct() && !wt.why && !m.won ? "" : "disabled"}>Wait out the withdrawal (${wt.days} day${wt.days === 1 ? "" : "s"}${wt.breeds ? `, +${wt.breeds} hive generation${wt.breeds === 1 ? "" : "s"}` : ""})</button></div>${wt.why ? `<div class="sub" style="margin-top:4px">${esc(wt.why)}</div>` : ""}</div>`;
+  }
+  if (!inv.flasks && !inv.jelly) return s;
+  s += `<h3>In the pack</h3>`;
   if (inv.flasks) s += `<div class="card mpack" id="mFlasks"><div class="nm">❄ Frost flask × ${inv.flasks}</div><div class="sub">Any hero can throw one in a fight: an action, 6 tiles, 3d6 cold to everything within 1 tile of where it breaks.</div></div>`;
   if (inv.jelly) {
-    const need = (m.party ?? []).some((id) => m.heroes[id] && m.heroes[id].hp < m.heroes[id].maxHp) || m.resurrectUsed || !!m.growth?.spent.length;
-    s += `<div class="card mpack"><div class="nm">🍯 Royal jelly × ${inv.jelly}</div><div class="sub">A dose from Primordia. Shared out, it makes the whole party whole and brings back whatever is once between camps. No time passes.</div>` +
+    const hurt = (m.party ?? []).some((id) => m.heroes[id] && m.heroes[id].hp < m.heroes[id].maxHp);
+    const need = j?.addicted ? hurt : hurt || m.resurrectUsed || !!m.growth?.spent.length;
+    const words = j?.addicted ? `A dose from Primordia. While the party is addicted it is only a short rest: ${Math.round(j.shortRest * 100)}% of everyone's health back, and the week of withdrawal starts again.`
+      : `A dose from Primordia. Shared out, it makes the whole party whole and brings back whatever is once between camps. No time passes. More than one in a day can create addiction${j && j.today >= 1 ? ": <b>the party has had one today</b>" : ""}.`;
+    s += `<div class="card mpack"><div class="nm">🍯 Royal jelly × ${inv.jelly}</div><div class="sub">${words}</div>` +
       `<div class="give"><button class="btn small ${need ? "go" : ""}" id="mJelly" ${canAct() && need && !m.won ? "" : "disabled"} title="${need ? "" : "Nobody needs it yet."}">Share it out</button></div></div>`;
   }
   return s;

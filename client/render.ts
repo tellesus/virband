@@ -1635,7 +1635,7 @@ function knownBox(room: NonNullable<View["room"]>) {
 /** The Warden's instructions on the floor: the first amber, the second cold blue. */
 export const PROGRAM_COL = ["#ffb347", "#6fd8ff"];
 const STATUS_COL: Record<string, string> = {
-  burning: "#ff7a3a", slowed: "#7fd0ff", restrained: "#d9a8ff", frightened: "#ff8ad8", corroded: "#9be04a", guided: "#fff3a8",
+  withdrawal: "#c8a040", burning: "#ff7a3a", slowed: "#7fd0ff", restrained: "#d9a8ff", frightened: "#ff8ad8", corroded: "#9be04a", guided: "#fff3a8",
   blessed: "#ffe066", haste: "#fff07a", frostbitten: "#9bdcff", blinded: "#c9b38a", prone: "#aaa", challenged: "#ffd25a", sunk: "#c9a060", revealed: "#8ee", rooted: "#8fe060",
 };
 

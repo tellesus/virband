@@ -2,7 +2,8 @@ import type { Campaign, Chart, ChartLane, Game, Item, Pos, Trap, Fx, Phase, Unit
 import { ABILITIES, ADAPTATIONS, TEMPLATES, headsOf } from "./data";
 import { alive, isHero, visibleSet, conduits, surgeIn, DEVICE, lichOf, wavesOf, waveIn, expeditionMap, SEA_RULES } from "./engine";
 import { CHART_PLAN, DUNGEONS, PLACE_INFO, TRAVEL_INFO, canLand, chartMoves, daysToGeneration, placeLook, tripBetween } from "./chart";
-import { GOODS, SHOP_RULES, buyBlocked, flasksLeft, goodText } from "./shop";
+import { GOODS, SHOP_RULES, buyBlocked, flasksLeft, goodText, waitBlocked, waitCost } from "./shop";
+import { JELLY, addicted, dosesToday } from "./jelly";
 import { encounterFor, growthBudget, lockedParty, mapHp, mapMoves, mapParty } from "./overworld";
 import { GROWTH_RULES, boonOffer, boonsOf, growthOn, mapMaxHp, relicById, relicsOf } from "./growth";
 import type { BoonDef, RelicDef } from "./growth";
@@ -200,6 +201,14 @@ export interface ViewHex {
   rooms?: number;
 }
 export interface ViewMap {
+  /**
+   * Royal jelly (jelly.ts), once the expedition has begun: doses since the party last slept, whether it is addicted,
+   * the numbers of the rule, and what waiting out the withdrawal would cost from here (`why`: why it cannot be done).
+   */
+  jelly?: {
+    today: number; addicted: boolean; die: number; addictOn: number; week: number; shortRest: number; toHit: number;
+    wait?: { days: number; breeds: number; why?: string };
+  };
   hexes: ViewHex[];
   paths: MapPath[]; // players only get paths with at least one end they have seen
   at: number;
@@ -440,7 +449,16 @@ export function makeView(g: Game, role: "dm" | "player" | "spectator", heroId?: 
     pendingAdaptations: isDm && d ? d.pending.map(adapt) : [],
     history: g.campaign.history.slice(-8),
     delvesCompleted: g.campaign.delvesCompleted,
-    map: g.campaign.map ? makeMapView(g.campaign.map, isDm) : null,
+    map: g.campaign.map ? {
+      ...makeMapView(g.campaign.map, isDm),
+      ...(g.campaign.map.started ? {
+        jelly: {
+          today: dosesToday(g.campaign.map), addicted: addicted(g.campaign.map), die: JELLY.die, addictOn: JELLY.addictOn,
+          week: JELLY.withdrawalDays, shortRest: JELLY.shortRest, toHit: JELLY.toHit,
+          ...(addicted(g.campaign.map) ? { wait: { ...waitCost(g), ...(waitBlocked(g) ? { why: waitBlocked(g)! } : {}) } } : {}),
+        },
+      } : {}),
+    } : null,
     chart: g.campaign.chart && g.campaign.map ? makeChartView(g, g.campaign.chart, isDm) : null,
   };
   if (d?.hex !== undefined && g.campaign.map) v.mapHex = g.campaign.map.hexes[d.hex]?.kind;

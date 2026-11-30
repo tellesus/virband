@@ -15,7 +15,8 @@ import { MERCENARIES, PARTY_MAX, ROSTER, SITES, TEMPLATES, treasureGold } from "
 import { SEA_RULES, log, returnToLobby, seaDays, seaHooks, startSurface } from "./engine";
 import type { Result } from "./engine";
 import { dealCacheRelics, mapMaxHp } from "./growth";
-import { generateMap, seaGrowthBudget, mapHp, mapParty } from "./overworld";
+import { CANNOT_REST, generateMap, seaGrowthBudget, mapHp, mapParty } from "./overworld";
+import { addicted, jellyDosed } from "./jelly";
 
 // ---------------------------------------------------------------- the plan (tune here)
 export const CHART_PLAN = {
@@ -521,11 +522,16 @@ export function chartRest(g: Game): ChartResult {
   if (!inPort(ch)) return fail("There is no resting out on the sand. Make port first.");
   const hurt = mapParty(m).some((id) => mapHp(m, id) < mapMaxHp(m, id));
   if (!hurt && !m.resurrectUsed && !m.spent?.length) return fail("Nobody needs the rest.");
+  // an addicted party cannot rest without royal jelly (the DM's rule: "you need some just to rest normally")
+  const hooked = addicted(m), inv = g.campaign.inventory;
+  if (hooked && !inv.jelly) return fail(CANNOT_REST);
   m.heroes = {};
   m.resurrectUsed = false;
   if (m.spent) m.spent = [];
+  if (hooked) { inv.jelly!--; jellyDosed(m); log(g, "The party cannot sleep without it: a dose of royal jelly goes round, and the week of withdrawal starts again."); }
   log(g, `The party takes a day ashore at ${ch.places[ch.at].name} and wakes whole.`);
   seaDays(g, SEA_RULES.restDays);
+  if (hooked && m.jelly?.addicted) { m.jelly.clean = 0; m.jelly.today = 0; } // (the dose was part of that night: the week starts from it)
   ev("rest");
   return done();
 }

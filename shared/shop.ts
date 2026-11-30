@@ -10,11 +10,13 @@
 // (the campaign's inventory, beside the reagents), so they outlive a chart that is thrown away.
 
 import type { Chart, Game, GameEvent, Overworld } from "./types";
-import { log } from "./engine";
+import { SEA_RULES, log, seaDays } from "./engine";
 import type { Result } from "./engine";
 import { chartDice, lookOut } from "./chart";
 import { mapMaxHp, relicById } from "./growth";
 import { mapHp, mapParty } from "./overworld";
+import { JELLY, addicted, dosesToday, jellyDosed, jellyNights, withdrawalLeft } from "./jelly";
+import { rand } from "./rng";
 
 export interface Good {
   id: string;
@@ -153,9 +155,10 @@ export function chartJelly(g: Game): Result {
 }
 
 /**
- * A dose of royal jelly is shared out, on the chart or in the hive (not in a fight). What it does in the game is the
- * game author's call until the DM says otherwise: the whole party is made whole and whatever is once between camps
- * comes back, as after a full rest, and no time passes.
+ * A dose of royal jelly is shared out, on the chart or in the hive (not in a fight). The DM's rule (2026-11-30): the
+ * whole party gets a full rest and no time passes. A second dose in one day can create addiction (a d20 everyone
+ * sees). An addicted party gets only a short rest from a dose, cannot rest without one, and is poisoned until it has
+ * gone a week with none (jelly.ts has the count and the numbers).
  */
 export function shareJelly(g: Game): Result {
   EV = [];
@@ -166,12 +169,71 @@ export function shareJelly(g: Game): Result {
   const inv = g.campaign.inventory;
   if (!inv.jelly) return fail("The party has no royal jelly.");
   const hurt = mapParty(m).some((id) => mapHp(m, id) < mapMaxHp(m, id));
-  if (!hurt && !m.resurrectUsed && !m.spent?.length) return fail("Nobody needs it. Keep it for when they do.");
+  const hooked = addicted(m);
+  if (hooked && !hurt) return fail("Nobody is wounded, and wounds are all a dose mends while the party is addicted.");
+  if (!hooked && !hurt && !m.resurrectUsed && !m.spent?.length) return fail("Nobody needs it. Keep it for when they do.");
+  const second = !hooked && dosesToday(m) >= 1; // more than once in a day
   inv.jelly--;
-  m.heroes = {};
-  m.resurrectUsed = false;
-  if (m.spent) m.spent = [];
-  log(g, "The dose of royal jelly goes round the party. Every wound closes, and everyone feels as they did the morning they set out.");
+  jellyDosed(m);
+  if (hooked) {
+    // "it only gives a short rest for the party"
+    for (const id of mapParty(m)) m.heroes[id] = { hp: Math.min(mapMaxHp(m, id), mapHp(m, id) + Math.ceil(mapMaxHp(m, id) * JELLY.shortRest)) };
+    log(g, "A dose of royal jelly goes round the party. It takes the edge off and little more: a short rest, and the week of withdrawal starts again.");
+  } else {
+    m.heroes = {};
+    m.resurrectUsed = false;
+    if (m.spent) m.spent = [];
+    log(g, "The dose of royal jelly goes round the party. Every wound closes, and everyone feels as they did the morning they set out.");
+  }
   EV.push(g.phase === "chart" ? ({ t: "chart", what: "mend" } as any) : ({ t: "map", what: "tonic", hero: mapParty(m)[0] } as any));
+  if (second) {
+    const n = 1 + Math.floor(rand(g) * JELLY.die), took = n <= JELLY.addictOn;
+    ev("crave", { n, die: JELLY.die, on: JELLY.addictOn, addicted: took });
+    if (took) {
+      m.jelly!.addicted = true; m.jelly!.clean = 0;
+      log(g, `A second dose in one day (the roll: ${n} on a d${JELLY.die}, and ${JELLY.addictOn} or lower takes hold). The party is addicted to royal jelly: it cannot rest without a dose, a dose is only a short rest, and everyone is poisoned until a week has gone by with none.`);
+    } else log(g, `A second dose in one day (the roll: ${n} on a d${JELLY.die}, and ${JELLY.addictOn} or lower would have taken hold). No harm done, this time.`);
+  }
+  return done();
+}
+
+/** Why the party cannot wait out its withdrawal here and now, or null if it can. */
+export function waitBlocked(g: Game): string | null {
+  const m = g.campaign.map, ch = g.campaign.chart;
+  if (!m || !m.started || m.won) return "The party is not on an expedition.";
+  if (!addicted(m)) return "The party is not addicted to anything.";
+  if (g.phase === "chart" && ch) {
+    if (ch.event || ch.showing) return "Not now.";
+    if (ch.places[ch.at].kind === "mark") return "There is nowhere to lie up out on the sand. Make port first.";
+    return null;
+  }
+  if (g.phase === "map") return m.lore !== null ? "Not now." : null;
+  return "Not now.";
+}
+/** What waiting it out costs the hive's clock from here: days on the chart, a generation a night inside the hive. */
+export function waitCost(g: Game): { days: number; breeds: number } {
+  const m = g.campaign.map, ch = g.campaign.chart, days = withdrawalLeft(m);
+  if (g.phase === "chart" && ch) { const per = SEA_RULES.daysPerGeneration; return { days, breeds: Math.floor((ch.day + days) / per) - Math.floor(ch.day / per) }; }
+  return { days, breeds: days };
+}
+/**
+ * "Wait out withdrawal" (the DM's words): the party lies up until the week is over, and the addiction is broken. It
+ * mends nothing. In port the days pass as days; inside the hive every night is a generation, as a camp is.
+ */
+export function waitWithdrawal(g: Game): Result {
+  EV = [];
+  const why = waitBlocked(g);
+  if (why) return fail(why);
+  const m = g.campaign.map!, { days } = waitCost(g);
+  if (g.phase === "chart") {
+    log(g, `The party lies up at ${g.campaign.chart!.places[g.campaign.chart!.at].name} and sweats it out: ${days} day${days === 1 ? "" : "s"}.`);
+    seaDays(g, days); // (which ends the withdrawal, and says so)
+    ev("rest");
+  } else {
+    m.clock += days;
+    jellyNights(m, days);
+    log(g, `The party lies up in the hive and sweats it out: ${days} night${days === 1 ? "" : "s"}, and a generation of Vir for each. The craving breaks, and the party is itself again.`);
+    EV.push({ t: "map", what: "camp" } as any);
+  }
   return done();
 }

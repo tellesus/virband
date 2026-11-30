@@ -2058,11 +2058,12 @@ export async function runShop() {
   const hookIdx = view().map.growth.relics.find((r) => r.name === "Arcanomechanic Grappling Hook").index;
   await click(q(`#cPanel [data-give="${hookIdx}"][data-to="knife"]`), 500);
   rec("it is handed to Knife Handle like any relic", view().map.growth.relics.find((r) => r.index === hookIdx).holder === "knife");
-  const reag0 = inv().reagents;
+  const reag0 = inv().reagents, jelly0 = inv().jelly || 0; // (the pack may already hold a dose or two)
   rec("royal jelly is offered by Primordia for 100 reagents, not gold", !!q("#cJelly") && !q("#cJelly").disabled && /100 reagents/.test(q("#cJelly").textContent));
   await click(q("#cJelly"), 300);
   await answer("Lay them before her");
-  rec("a hundred reagents for a single dose, which shows in the pack and the top bar", inv().reagents === reag0 - 100 && inv().jelly === 1 && /Royal jelly × 1/.test(q("#cPanel").textContent) && /🍯 1/.test(q("#cHead").textContent));
+  rec("a hundred reagents for a single dose, which shows in the pack and the top bar", inv().reagents === reag0 - 100 && inv().jelly === jelly0 + 1 && q("#cPanel").textContent.includes("Royal jelly × " + (jelly0 + 1)) && q("#cHead").textContent.includes("🍯 " + (jelly0 + 1)), inv().jelly);
+  rec("the pack says more than one dose in a day can create addiction", /More than one in a day can create addiction/.test(q("#cPanel").textContent));
   rec("with everyone whole there is nobody to share it with yet", !!q("#mJelly") && q("#mJelly").disabled);
   rec("there are no tables at Sanspire", !q("[data-stake]"));
 
@@ -2139,7 +2140,8 @@ export async function runShop() {
   rec("now someone is hurt, the dose can be shared out", !!q("#mJelly") && !q("#mJelly").disabled);
   await click(q("#mJelly"), 300);
   await answer("Share it out");
-  rec("it makes the whole party whole, costs no day, and is gone", view().map.party.every((id) => view().map.heroes[id].hp === view().map.heroes[id].maxHp) && ch().day === day && view().map.clock === clock && !inv().jelly);
+  rec("it makes the whole party whole, costs no day, and is gone", view().map.party.every((id) => view().map.heroes[id].hp === view().map.heroes[id].maxHp) && ch().day === day && view().map.clock === clock && (inv().jelly || 0) === jelly0);
+  rec("the first dose of a day rolls nothing and leaves nobody addicted", view().map.jelly.today === 1 && !view().map.jelly.addicted && !q("#mAddict"));
 
   // ---- throw it away: what was bought goes, the pack stays
   await click(q("#cDiscard"), 300);

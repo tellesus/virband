@@ -7,6 +7,7 @@ import { GEM_TYPES } from "./types";
 import { MAIN_HEROES, MERCENARIES, PARTY_MAX, ROSTER, TEMPLATES, TREASURE, treasureGold } from "./data";
 import { MAP_RULES, log, returnToLobby, startDelve } from "./engine";
 import type { Result } from "./engine";
+import { addicted, jellyDosed, jellyNights } from "./jelly";
 import { GROWTH_RULES, boonOffer, dealCacheRelics, growthOn, mapMaxHp, relicById, stripCacheRelics } from "./growth";
 
 // ---------------------------------------------------------------- the plan (tune here)
@@ -253,6 +254,8 @@ export type MapResult = Result & { fight?: boolean };
 function theMap(g: Game): Overworld | null {
   return g.phase === "map" ? g.campaign.map ?? null : null;
 }
+/** What an addicted party is told when it tries to rest with no royal jelly in the pack. */
+export const CANNOT_REST = "The party is addicted to royal jelly and cannot rest without a dose. Wait out the withdrawal, or bring Primordia the reagents for one.";
 /** The party's own business (a tonic, a boon, a relic) can be done on the hive map or out on the chart of the Dune Sea. */
 function partyMap(g: Game): Overworld | null {
   return g.phase === "map" || (g.phase === "chart" && g.campaign.chart) ? g.campaign.map ?? null : null;
@@ -472,10 +475,15 @@ export function mapCamp(g: Game): MapResult {
   if (!m.started || m.won || m.lore !== null) return fail("Not now.");
   const hurt = mapParty(m).some((id) => mapHp(m, id) < mapMaxHp(m, id));
   if (!hurt && !m.resurrectUsed && !m.spent?.length) return fail("Nobody needs the rest.");
+  // an addicted party cannot rest without royal jelly (the DM's rule: "you need some just to rest normally")
+  const hooked = addicted(m), inv = g.campaign.inventory;
+  if (hooked && !inv.jelly) return fail(CANNOT_REST);
   m.heroes = {};
   m.resurrectUsed = false;
   if (m.spent) m.spent = [];
   m.clock++;
+  if (hooked) { inv.jelly!--; jellyDosed(m); m.jelly!.today = 0; log(g, "The party cannot sleep without it: a dose of royal jelly goes round, and the week of withdrawal starts again."); }
+  else jellyNights(m, 1); // (a night has passed for the party: a new day for royal jelly)
   log(g, "The party makes camp and wakes whole. Outside, a generation of Vir has been born, grown and armed.");
   EV.push({ t: "map", what: "camp" });
   return done();

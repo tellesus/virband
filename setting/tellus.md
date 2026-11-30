@@ -79,16 +79,34 @@ His introduction: "Here's another handout text excerpt:"
 >
 > The survivors of this Cataclysm were varied, united only in their exclusion or non-participation in Imperial culture. Primativists hiding in the woods. Prison laborers who were assigned to mining and logging operations in the region but denied access to any magic. Young elves on ritual retreats into the woods, surviving solely on their wits and their knowledge of nature. A handful of religious fanatics in monasteries, some martial schools that forswore magic as a distraction from the true way, and the scattering of people who, for some reason, were away from anything connected to the magic distribution network when the surge came.
 
+## His answers of 2026-11-30 (after reading the notes below)
+
+> Modrons do exist
+
+> Vir is the actual name, I feel like more common folk would use Maggotaur, where more educated or experienced ones would use Vir
+
+> The old Empire is just background and in this era it's closer to 300, some of the handouts are from different Eras, but this is the Firelands era so about 300 years after the cataclysm
+
+> A dose shared among the party giving them a full rest with no time lost is a great effect for royal jelly. But if it is used more than once in a day it can create addiction, and then you need some just to rest normally, it only gives a short rest for the party, and you have to survive a week of withdrawal where you are considered poisoned.
+
+> We might need a "wait" feature for that reason, or maybe just a "Wait out withdrawal" that advances time a week and breaks the addiction.
+
+So: the game is set in the Firelands era, about 300 years after the Cataclysm. The party, the Queen and anyone
+learned say "Vir"; sailors, townsfolk and other common people say "Maggotaur". The lore card "The Lost Modron" stands.
+The royal jelly rule is built as he wrote it (README, "What gold buys"; `shared/jelly.ts`).
+
 ## Notes by the game's author (not the DM's text)
 
 - The two history handouts give different dates for the height of the Old Empire: "350 years ago" in the first and
-  "About 250 years ago" in the third. The game states neither.
+  "About 250 years ago" in the third. (Answered above: they are from different eras; this one is about 300.) The game
+  states no date.
 - Where the game already agrees: Celenthia's free care at Midhaven; the hive's portal to Mechanus and its stolen time
   (Primus, and Chronus the Determinant of Time); "arcanomechanic" for the grappling hook (Forza Braun was an
   Arcanomechanist).
 - Where the game says something these handouts do not: it calls the creatures "Vir" everywhere and never
-  "Maggotaurs"; one lore card ("The Lost Modron") has a monodrone from Mechanus, and the handout describes Mechanus
-  only as the seat of Primus's three Determinants; the Clockwork Warden is "a machine of Mechanus" with no sender
-  named (Dystrum is "the Clockwork God"). None of these was changed: they are his to keep or rewrite.
+  "Maggotaurs" (answered above: both are right, by who is speaking; every voice in the game so far is the party's or
+  the DM's, so nothing was renamed); one lore card ("The Lost Modron") has a monodrone from Mechanus (answered above:
+  modrons exist); the Clockwork Warden is "a machine of Mechanus" with no sender named (Dystrum is "the Clockwork
+  God"; not answered, not changed).
 - Corrected on 2026-11-30: the journal said "The sisters of Celenthia", which nothing of his supports. It now says
   "The church of Celenthia".

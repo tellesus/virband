@@ -7,7 +7,11 @@ import {
 } from "../shared/engine";
 import { MAIN_HEROES } from "../shared/data";
 import { CHART_PLAN, HOME, PORT, chartBegin, chartDiscard, chartFight, chartLand, chartRest, chartSail, generateChart, newChart } from "../shared/chart";
-import { GOODS, SHOP_RULES, buyBlocked, chartBuy, chartGamble, chartJelly, flasksLeft, goodById, shareJelly } from "../shared/shop";
+import { GOODS, SHOP_RULES, buyBlocked, chartBuy, chartGamble, chartJelly, flasksLeft, goodById, shareJelly, waitWithdrawal } from "../shared/shop";
+import { JELLY, addicted, withdrawalLeft } from "../shared/jelly";
+import { chartChurch } from "../shared/chart";
+import { damage, endDmPhase, hitBonus } from "../shared/engine";
+import { mapBegin, mapCamp, newMap } from "../shared/overworld";
 import { GROWTH_RULES, RELICS, freshRelics, hoardRelic, mapMaxHp, relicSummary, unfoundRelic } from "../shared/growth";
 import { chartToHive } from "../shared/chart";
 import { mapHp, mapRelic } from "../shared/overworld";
@@ -209,6 +213,149 @@ function seaDeck(g: Game, site = "deck"): void {
   g.phase = "chart"; ch.inHive = false;
   chartDiscard(g);
   check("a dose still in the pack outlives a chart that is thrown away, like the reagents", g.campaign.inventory.jelly === kept && kept === 1);
+}
+
+// ================================================================ 5b. too much royal jelly (the DM's rule)
+{
+  const { g, ch, m } = fresh(40);
+  const inv = g.campaign.inventory;
+  inv.jelly = 6;
+  const hurtAll = () => { m.heroes = { knife: { hp: 10 }, fahar: { hp: 10 } }; };
+  quiet(g, 2);
+  hurtAll();
+  const r1 = shareJelly(g);
+  check("the first dose of a day is his full rest, and nothing is rolled", r1.ok && mapHp(m, "knife") === mapMaxHp(m, "knife") && !r1.events.some((e: any) => e.what === "crave") && m.jelly?.today === 1 && !addicted(m));
+  quiet(g, 3);
+  hurtAll();
+  const r2 = shareJelly(g);
+  check("a day later another dose is the first of that day: nothing is rolled", r2.ok && !r2.events.some((e: any) => e.what === "crave") && m.jelly?.today === 1 && !addicted(m));
+  // the second dose in one day, from many states of the dice
+  hurtAll();
+  const saved = JSON.stringify(g);
+  let took = 0, n = 0, faces = new Set<number>(), fullRest = 0, same = true;
+  for (let s = 1; s <= 600; s++) {
+    const c: Game = JSON.parse(saved);
+    c.rngState = s * 7919;
+    const r = shareJelly(c);
+    const e: any = r.events.find((x: any) => x.what === "crave");
+    const cm = c.campaign.map!;
+    n++; faces.add(e.n);
+    if (addicted(cm)) took++;
+    if (mapHp(cm, "knife") === mapMaxHp(cm, "knife")) fullRest++;
+    if (e.addicted !== (e.n <= JELLY.addictOn) || e.addicted !== addicted(cm) || e.die !== 20) same = false;
+    if (s === 1) { const c2: Game = JSON.parse(saved); c2.rngState = 7919; const e2: any = shareJelly(c2).events.find((x: any) => x.what === "crave"); if (e2.n !== e.n) same = false; }
+  }
+  check("more than once in a day it can create addiction: a d20 everyone is shown, and 10 or lower takes hold", same && faces.size === 20 && took / n > 0.42 && took / n < 0.58, `${(took / n * 100).toFixed(0)}% of ${n}`);
+  check("that second dose is still a full rest, whatever the die says", fullRest === n);
+  m.heroes = {};
+  const before = JSON.stringify(g);
+  check("with nobody hurt it is not shared out, and no die is rolled", !shareJelly(g).ok && JSON.stringify(g) === before);
+  void ch;
+}
+{
+  // addicted: what changes
+  const { g, ch, m } = fresh(41);
+  const inv = g.campaign.inventory;
+  m.jelly = { today: 0, addicted: true, clean: 0 };
+  m.heroes = { knife: { hp: 20 }, zaxon: { hp: 100 } }; m.resurrectUsed = true;
+  inv.jelly = 0;
+  let before = JSON.stringify(g.campaign);
+  const r0 = chartRest(g);
+  check("you need some just to rest normally: with none in the pack an addicted party cannot rest, and is told why", !r0.ok && /addicted to royal jelly and cannot rest without a dose/.test(r0.error ?? "") && JSON.stringify(g.campaign) === before);
+  const pv = makeView(g, "player", "knife").map!;
+  check("the table is shown that it is addicted and how long the withdrawal has to run", pv.jelly!.addicted && pv.jelly!.wait!.days === 7 && pv.jelly!.week === 7 && pv.jelly!.toHit === 4 && !pv.jelly!.wait!.why);
+  inv.jelly = 3;
+  const kmax = mapMaxHp(m, "knife");
+  check("a dose only gives a short rest: half of everyone's health, and nothing once-between-camps", shareJelly(g).ok && mapHp(m, "knife") === 20 + Math.ceil(kmax * JELLY.shortRest) && mapHp(m, "zaxon") === mapMaxHp(m, "zaxon") && m.resurrectUsed === true && inv.jelly === 2);
+  m.heroes = {};
+  check("...and it is not shared out when nobody is wounded, even with the gift spent", !shareJelly(g).ok && inv.jelly === 2);
+  m.heroes = { knife: { hp: 20 } };
+  const day = ch.day;
+  check("with a dose to spare the party rests as it used to: the rest uses one up", chartRest(g).ok && mapHp(m, "knife") === kmax && !m.resurrectUsed && inv.jelly === 1 && ch.day === day + 1 && addicted(m) && withdrawalLeft(m) === 7);
+  // days with no dose
+  quiet(g, 2); quiet(g, 3); quiet(g, 4);
+  check("three days at sea with none: four of the week to go", addicted(m) && withdrawalLeft(m) === 4, withdrawalLeft(m));
+  m.heroes = { knife: { hp: 20 } };
+  shareJelly(g);
+  check("any dose starts the week again", addicted(m) && withdrawalLeft(m) === 7 && inv.jelly === 0);
+  // in a fight
+  seaDeck(g);
+  const knife = hero(g, "knife");
+  const foe = spawnUnit(g, "pirate", { x: 20, y: 9 })!;
+  check("considered poisoned: in a fight every hero is 4 worse to hit", heroes(g).every((h) => !!h.status.withdrawal) && hitBonus(g, knife, foe) === -4);
+  beginCombat(g);
+  endPlayersPhase(g); endDmPhase(g); endPlayersPhase(g); endDmPhase(g);
+  check("it does not wear off as the rounds go by", heroes(g).every((h) => h.status.withdrawal > 900));
+  const fah = hero(g, "fahar");
+  damage(g, null, fah, 99999, "force");
+  check("nor when a hero goes down", fah.down && !!fah.status.withdrawal);
+  check("a player's screen calls it by name", JSON.stringify(makeView(g, "player", "fahar").units.find((u) => u.id === "fahar")!.status).includes("withdrawal"));
+  leaveDelve(g);
+  g.phase = "chart";
+  // waiting it out
+  check("there is nowhere to lie up out on the sand", !waitWithdrawal(g).ok && /Make port first/.test(waitWithdrawal(g).error ?? "") && !!makeView(g, "dm").map!.jelly!.wait!.why);
+  quiet(g, PORT);
+  m.heroes = { knife: { hp: 20 } };
+  check("the church of Celenthia still mends an addicted party's wounds for nothing", chartChurch(g).ok && mapHp(m, "knife") === kmax);
+  m.heroes = { fahar: { hp: 9 } };
+  const d0 = ch.day, c0 = m.clock, left = withdrawalLeft(m);
+  const cost = makeView(g, "dm").map!.jelly!.wait!;
+  const rw = waitWithdrawal(g);
+  check("Wait out withdrawal, in port: the days that are left go by and the addiction is broken", rw.ok && left === 6 && ch.day === d0 + 6 && !addicted(m) && g.log.some((l) => /The craving breaks/.test(l)), `${left} left, day ${d0} to ${ch.day}`);
+  check("...the hive breeds on those days as on any others, as the button said it would", m.clock === c0 + cost.breeds && cost.days === 6 && cost.breeds === Math.floor((d0 + 6) / 3) - Math.floor(d0 / 3));
+  check("...and it mends nobody", mapHp(m, "fahar") === 9);
+  check("with the addiction broken there is nothing to wait out, and the party rests as anyone does", !waitWithdrawal(g).ok && chartRest(g).ok && mapHp(m, "fahar") === mapMaxHp(m, "fahar") && !makeView(g, "dm").map!.jelly!.addicted);
+  seaDeck(g);
+  check("...and nobody is poisoned in the next fight", heroes(g).every((h) => !h.status.withdrawal));
+}
+{
+  // a week of ordinary sailing does it too
+  const { g, m } = fresh(42);
+  m.jelly = { today: 0, addicted: true, clean: 0 };
+  quiet(g, 4); quiet(g, HOME); // three days each
+  check("six days of sailing with no dose: one to go", g.campaign.chart!.day === 6 && addicted(m) && withdrawalLeft(m) === 1, withdrawalLeft(m));
+  quiet(g, 2);
+  check("the seventh day breaks it, and the journal says so", !addicted(m) && g.log.some((l) => /A week without royal jelly/.test(l)));
+}
+{
+  // inside the hive: a camp is a night, and a night is a generation
+  const { g, ch, m } = fresh(43);
+  const inv = g.campaign.inventory;
+  inv.jelly = 4;
+  chartToHive(g);
+  m.heroes = { knife: { hp: 10 } };
+  shareJelly(g);
+  m.heroes = { knife: { hp: 10 } };
+  check("in the hive a camp is the party's night: a dose, a camp, a dose is one a day, and nothing is rolled", mapCamp(g).ok && (m.heroes = { knife: { hp: 10 } }, shareJelly(g)).events.every((e: any) => e.what !== "crave") && !addicted(m) && m.jelly?.today === 1);
+  m.jelly = { today: 0, addicted: true, clean: 2 };
+  inv.jelly = 0;
+  m.heroes = { knife: { hp: 10 } };
+  const before = JSON.stringify(g.campaign);
+  check("addicted and without a dose, the party cannot camp in the hive either", !mapCamp(g).ok && JSON.stringify(g.campaign) === before);
+  inv.jelly = 1;
+  const c0 = m.clock;
+  check("with one, the camp uses it up and the week starts again", mapCamp(g).ok && inv.jelly === 0 && mapHp(m, "knife") === mapMaxHp(m, "knife") && m.clock === c0 + 1 && withdrawalLeft(m) === 7);
+  m.jelly = { today: 0, addicted: true, clean: 2 };
+  const day = ch.day, c1 = m.clock;
+  const cost = makeView(g, "dm").map!.jelly!.wait!;
+  check("waiting it out inside the hive costs a generation a night, and no days pass outside", cost.days === 5 && cost.breeds === 5 && waitWithdrawal(g).ok && !addicted(m) && m.clock === c1 + 5 && ch.day === day);
+}
+{
+  // a hive map with no chart has no days at all: the cure is still there
+  const g = newGame();
+  g.rngState = 44;
+  newMap(g, 44, DEFAULT_LORE, true);
+  mapBegin(g, MAIN);
+  const m = g.campaign.map!;
+  g.campaign.inventory.jelly = 2;
+  m.heroes = { knife: { hp: 10 } };
+  shareJelly(g);
+  m.heroes = { knife: { hp: 10 } };
+  g.rngState = 1;
+  let guard = 0;
+  while (!addicted(m) && guard++ < 40) { g.campaign.inventory.jelly = 2; m.heroes = { knife: { hp: 10 } }; shareJelly(g); }
+  const c0 = m.clock;
+  check("on a hive map with no chart a party can become addicted, and can still wait it out: a generation a night", addicted(m) && waitWithdrawal(g).ok && !addicted(m) && m.clock === c0 + 7);
 }
 
 // ================================================================ 6. what the table is shown

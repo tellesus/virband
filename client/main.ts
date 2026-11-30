@@ -801,7 +801,7 @@ function abilityTip(def: AbilityDef): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 /** A status as people read it: "restrained 2", or for a Vir in the earth spirit's grip (no count of rounds) "held". */
-const statusText = (k: string, n: number, sep = " ") => (k === "restrained" && n > 50 ? "held by the earth spirit" : k === "frostbitten" ? "stumps frozen" : k === "blinded" ? `blinded${sep}${sep === "(" ? n + ")" : n}: 4 worse to hit` : `${k}${sep}${sep === "(" ? n + ")" : n}`);
+const statusText = (k: string, n: number, sep = " ") => (k === "withdrawal" ? "royal jelly withdrawal: poisoned, 4 worse to hit" : k === "restrained" && n > 50 ? "held by the earth spirit" : k === "frostbitten" ? "stumps frozen" : k === "blinded" ? `blinded${sep}${sep === "(" ? n + ")" : n}: 4 worse to hit` : `${k}${sep}${sep === "(" ? n + ")" : n}`);
 /** The hover card of an ability button: what it costs, how far it reaches, what it does, and why it is greyed out. */
 function abilityCard(def: AbilityDef, u: ViewUnit | null, err: string | null, hotkey = ""): string {
   const ul = u ? usesLeft(u, def) : null;

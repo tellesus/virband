@@ -21,7 +21,7 @@ let swapFrom: number | null = null; // DM, before the expedition: the first mark
 let downAt: number | null = null; // for drag-to-swap
 let cardKey = "queen"; // DM: which of his cards the editor shows
 let floats: { place: number; text: string; color: string; until: number; ping?: number }[] = [];
-let roll: { n: number; die: number; broke: boolean; until: number; house?: number; stake?: number; won?: boolean } | null = null;
+let roll: { n: number; die: number; broke: boolean; until: number; house?: number; stake?: number; won?: boolean; crave?: number } | null = null;
 let lastSvg = "", lastPanel = "", lastHead = "", lastLore = "", lastRoll = "";
 let built = false;
 
@@ -70,6 +70,11 @@ export function playChartEvents(events: any[]) {
         roll = { n: e.n, die: e.die, broke: !!e.broke, until: now + (e.broke ? 5200 : 4200) };
         sfx("click");
         setTimeout(() => (e.broke ? sfx("boom", "map-rubble") : sfx("dash", "map-climb")), 700);
+        break;
+      case "crave": // a second dose of royal jelly in one day: does it take hold?
+        roll = { n: e.n, die: e.die, broke: !!e.addicted, until: now + 6000, crave: e.on };
+        sfx("click");
+        setTimeout(() => (e.addicted ? sfx("down") : sfx("heal", "map-camp")), 700);
         break;
       case "buy": sfx("loot", "map-loot"); break;
       case "jelly": sfx("heal", "map-camp"); break;
@@ -238,6 +243,7 @@ function drawHead(v: View, ch: ViewChart, m: ViewMap) {
   h += `<div class="pill" id="cGen" title="Time runs fast inside the hive. For every ${ch.perGeneration} days the party is away it breeds another generation, and each one makes every room of the hive harder.">Hive generations <b>${m.clock}</b> · next in <b>${ch.toGeneration}</b> day${ch.toGeneration === 1 ? "" : "s"}${dm && m.clock ? ` <span class="sub">(+${m.clock} budget a hive room)</span>` : ""}</div>`;
   h += `<div class="pill" title="The party's one purse and pack: gold, reagents (a tonic each)${inv.flasks ? ", frost flasks" : ""}${inv.jelly ? ", royal jelly" : ""}.">🪙 ${inv.gold.toLocaleString("en-US")} &nbsp; 🧪 ${inv.reagents}${inv.flasks ? ` &nbsp; ❄ ${inv.flasks}` : ""}${inv.jelly ? ` &nbsp; 🍯 ${inv.jelly}` : ""}</div>`;
   if (m.growth) h += `<div class="pill" title="Each dungeon won on the Dune Sea, and each primordium node claimed in the hive, teaches every hero a boon of their choice. Relics lie in dungeons, in the hive's caches and in its hoards; a hero carries three at most.">Boons <b>${m.growth.rounds}</b> · Relics <b>${m.growth.relics.length}</b></div>`;
+  if (m.jelly?.addicted && m.jelly.wait) h += `<div class="pill" id="cCrave" style="border-color:#a04a3a;color:#ffb0a0" title="The party is addicted to royal jelly. Until a week has gone by with no dose, every hero is poisoned in a fight, the party cannot rest without a dose, and a dose is only a short rest.">Withdrawal <b>${m.jelly.wait.days}</b>d</div>`;
   if (ch.lastRoll) h += `<div class="pill" id="cLast" title="The last boiler roll. Outrunning something rolls a d${ch.die}: on ${ch.breaks === 1 ? "a 1" : ch.breaks + " or lower"} the boiler breaks.">Boiler roll <b>${ch.lastRoll.n}</b></div>`;
   h += `<span style="flex:1"></span>`;
   if (dm) h += `<button class="btn small" id="cUndo" title="Take back the last thing done on the chart. A card or a roll taken back comes out the same again.">Undo</button><button class="btn small" id="cAway" title="Back to the lobby. The chart is kept exactly as it is.">Put the chart away</button>`;
@@ -309,7 +315,9 @@ function drawPanel(v: View, ch: ViewChart, m: ViewMap) {
         const hurt = (m.party ?? []).some((id) => m.heroes[id] && m.heroes[id].hp < m.heroes[id].maxHp);
         const tired = hurt || m.resurrectUsed || !!m.growth?.spent.length;
         if (p.kind === "port") s += `<button class="btn go big" id="cChurch" ${canAct() && hurt ? "" : "disabled"} title="The church of Celenthia gives free care to anyone on the island. Every wound is mended and it takes no time. It restores nothing else.">The church of Celenthia: mend every wound <span style="opacity:.8">(free)</span></button>`;
-        s += `<button class="btn big" id="cRest" ${canAct() && tired ? "" : "disabled"} title="Everyone back to full, and whatever is once between camps comes back. It costs a day, and days are what the hive breeds on.">A day ashore: full rest <span style="opacity:.8">(+1 day)</span></button>`;
+        const hooked = !!m.jelly?.addicted, dry = hooked && !v.inventory.jelly;
+        s += `<button class="btn big" id="cRest" ${canAct() && tired && !dry ? "" : "disabled"} title="Everyone back to full, and whatever is once between camps comes back. It costs a day, and days are what the hive breeds on.${hooked ? " Addicted to royal jelly, the party cannot sleep without a dose: the rest uses one up, and the week of withdrawal starts again." : ""}">A day ashore: full rest <span style="opacity:.8">(+1 day${hooked ? ", and a dose of royal jelly" : ""})</span></button>`;
+        if (dry) s += `<div class="sub">Addicted, the party cannot rest without royal jelly, and has none. Wait out the withdrawal (in the party list), or bring Primordia the reagents.</div>`;
         if (p.kind === "home") s += `<button class="btn go big" id="cHive" ${canAct() ? "" : "disabled"} title="The hive lies a few miles east of Sanspire, on stable ground. It is open from the first day, and it is where the campaign ends.">Walk to the hive</button>`;
         if (dm) s += `<button class="btn" id="cShow" style="width:100%;margin-top:8px" title="Holds your card up for everyone to read. Write it below, under Your cards.">Hold up ${p.kind === "home" ? "the Queen's audience" : "Midhaven's card"}</button>`;
         s += tradeHtml(v, ch, p);
@@ -434,6 +442,7 @@ function tradeHtml(v: View, ch: ViewChart, p: ViewPlace): string {
   if (p.kind === "home") {
     const have = v.inventory.reagents, need = shop.jellyCost;
     s += `<div class="card cgood"><div class="nm">Royal jelly <span class="cprice">${need} reagents</span></div><div class="sub">Not for sale. Primordia has a single dose brought out for whoever lays ${need} reagents before her. Shared out on the chart or in the hive, it makes the whole party whole and brings back whatever is once between camps, and no time passes.</div>` +
+      `<div class="sub" style="margin-top:4px">More than one dose in a day can create addiction.</div>` +
       `<button class="btn small ${have >= need ? "go" : ""}" id="cJelly" ${canAct() && have >= need ? "" : "disabled"}>Bring her ${need} reagents</button>${have < need ? ` <span class="sub">The party has ${have}.</span>` : ""}</div>`;
   }
   if (p.kind === "port") {
@@ -480,7 +489,7 @@ function drawLore(ch: ViewChart) {
 function drawRoll() {
   const now = performance.now();
   if (roll && roll.until <= now) roll = null;
-  const key = roll ? `${roll.n}/${roll.house}/${roll.until}` : "";
+  const key = roll ? `${roll.n}/${roll.house}/${roll.crave}/${roll.until}` : "";
   if (key === lastRoll) return;
   lastRoll = key;
   let el = document.getElementById("cRoll");
@@ -488,6 +497,10 @@ function drawRoll() {
   const breaks = view?.chart?.breaks ?? 1;
   if (!roll) { el.className = ""; el.innerHTML = ""; return; }
   el.className = "show" + (roll.broke ? " broke" : "");
+  if (roll.crave !== undefined) { // a second dose of royal jelly in one day
+    el.innerHTML = `<div class="die">${roll.n}</div><div class="what">${roll.broke ? "ADDICTED" : "NO HARM DONE"}</div><div class="sub">a second dose of royal jelly in one day, on a d${roll.die}: ${roll.crave} or lower takes hold</div>`;
+    return;
+  }
   if (roll.house !== undefined) { // a throw at Midhaven's tables
     el.innerHTML = `<div style="display:flex;gap:26px;justify-content:center"><div><div class="die">${roll.n}</div><div class="sub">the party</div></div><div><div class="die" style="opacity:.8">${roll.house}</div><div class="sub">the house</div></div></div>` +
       `<div class="what">${roll.won ? "THE PARTY WINS" : roll.n === roll.house ? "A TIE: THE HOUSE'S" : "THE HOUSE WINS"}</div><div class="sub">${roll.won ? "+" : "−"}${Number(roll.stake ?? 0).toLocaleString("en-US")} gold, at the tables</div>`;

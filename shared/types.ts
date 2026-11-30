@@ -197,6 +197,8 @@ export interface Overworld {
   party?: string[];
   heroes: Record<string, { hp: number }>; // wounds carry between hexes
   resurrectUsed: boolean; // Knife Handle's gift, once per rest
+  /** Royal jelly (jelly.ts): doses since the party last slept; whether it is addicted; nights of withdrawal behind it. */
+  jelly?: { today: number; addicted?: boolean; clean?: number };
   lore: number | null; // the lore hex being played out
   won: boolean;
   // ---- boons and relics (growth.ts). All missing on a map charted without them, which plays as it always did.

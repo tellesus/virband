@@ -21,7 +21,7 @@ import {
 import type { ChartResult } from "../shared/chart";
 import { DEFAULT_LORE } from "../shared/lore";
 import { autoActAll, autoActUnit } from "../shared/ai";
-import { chartBuy, chartGamble, chartJelly, shareJelly } from "../shared/shop";
+import { chartBuy, chartGamble, chartJelly, shareJelly, waitWithdrawal } from "../shared/shop";
 import { PARTY_MAX, ROSTER, TEMPLATES } from "../shared/data";
 import { makeView } from "../shared/view";
 import type { Campaign, Game, GameEvent, LoreCard } from "../shared/types";
@@ -465,13 +465,15 @@ function handle(c: Client, msg: any) {
     case "chartBuy":
     case "chartGamble":
     case "chartJelly":
-    case "shareJelly": {
+    case "shareJelly":
+    case "waitWithdrawal": {
       if (c.role !== "dm" && !(c.role === "player" && mineOf(c).length)) return reply("Pick a hero first.");
-      if (!onExpedition()) return reply("The chart isn't open.");
+      if (!onExpedition()) return reply("No expedition is under way.");
       snapshot();
       const r = msg.type === "chartBuy" ? chartBuy(game, String(msg.id))
         : msg.type === "chartGamble" ? chartGamble(game, msg.stake | 0)
         : msg.type === "chartJelly" ? chartJelly(game)
+        : msg.type === "waitWithdrawal" ? waitWithdrawal(game)
         : shareJelly(game);
       if (!r.ok) { history.pop(); return reply(r.error); }
       events.push(...r.events);

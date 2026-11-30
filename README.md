@@ -246,10 +246,25 @@ against your book.
   place and the swing from it both need a clear line; only a climber can land on a tall wall itself; nobody lands in
   the open sand. Arm it and the board outlines every tile it reaches.
 - **Royal jelly** is not for sale. At Sanspire, **Primordia** has a single dose brought out for **100 reagents** (his
-  rule), as often as the party brings them. What a dose does in the game is the game author's call until he says:
-  shared out on the chart or in the hive (the party list has the button), it makes the whole party whole and brings
-  back whatever is once between camps, and no time passes. A dose and any flasks stay in the pack if the chart is
-  thrown away, like reagents.
+  rule), as often as the party brings them. Shared out on the chart or in the hive (the party list has the button),
+  a dose is **a full rest for the whole party with no time lost** (his ruling). A dose and any flasks stay in the
+  pack if the chart is thrown away, like reagents.
+- **Too much of it** (his rule, 2026-11-30: "if it is used more than once in a day it can create addiction, and then
+  you need some just to rest normally, it only gives a short rest for the party, and you have to survive a week of
+  withdrawal where you are considered poisoned"):
+  - A **second dose in one day** rolls a d20 for everyone to see, and on **10 or lower** the party is addicted. The
+    game warns before the click. That dose is still a full rest.
+  - **Addicted**, the party cannot take a day ashore or make camp without a dose (the rest uses one up); a dose by
+    itself is only a **short rest** (every hero gets half their health back, nothing else); and in a fight every
+    hero is **poisoned: 4 worse to hit**.
+  - It ends after **a week with no dose**. Days sailed count. Any dose, a rest's included, starts the week again.
+  - **Wait out the withdrawal** (the party list): the party lies up for the days that are left and the addiction is
+    broken. It mends nobody. In port the days pass as days, and the hive breeds on them as on any others; inside the
+    hive every night is a generation, as a camp is. There is no lying up out on the sand.
+  - A "day" for royal jelly ends when the party sleeps: any day that passes on the chart, or a camp in the hive.
+  - The game author's numbers, his to change: the d20 and its 10; half health as the short rest; 4 worse to hit as
+    "poisoned"; waiting only in port or in the hive; the wait being the days left of the week rather than a fresh
+    seven. The church of Celenthia still mends an addicted party's wounds for nothing, which softens the rule.
 - **The tables** (Midhaven, from his notes on the town): one throw each port call, for 100, 500 or 2,000 gold. The
   game rolls a d20 for the party and one for the house where everyone can see; the higher wins the stake and a tie is
   the house's, so the party wins 47.5% of the time.
@@ -572,7 +587,8 @@ see `packBite`, `elementalSeize` and `elementalTurn` in `shared/engine.ts`.
   days, every travel card, the boiler roll (and that taking a move back does not roll again), going ashore, the ports, the shifting sand,
   the hive inside the chart, and whole campaigns played by bots. `charttest.ts 8 6,10,14` plays 8 campaigns against hives of those ages.
 - `npx tsx scripts/shoptest.ts` checks what gold buys: buying and every refusal, the worn goods in a fight, the long glass, the tables'
-  odds, royal jelly, frost flasks, the grappling hook tried on every tile of a deck, and the swivel gun.
+  odds, royal jelly and its addiction (the second-dose roll, the short rest, no rest without a dose, the week, waiting it out in port
+  and in the hive), frost flasks, the grappling hook tried on every tile of a deck and in fogged hive rooms, and the swivel gun.
 - `npx tsx scripts/strandedtest.ts` checks the stranded ship: how each wave arrives (deck cleared, the count running out, a DM who
   holds back), coming over the rail, what players are told, and whole fights played by bots with three parties.
 - `npx tsx scripts/bosstest.ts` checks the lich and the Warden rule by rule and has bots fight each boss alone; with `COMPARE=1` it also
