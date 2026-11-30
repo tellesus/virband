@@ -5,7 +5,7 @@ import {
 } from "../shared/data";
 import { GEM_TYPES } from "../shared/types";
 import { DIRS, DIR_NAMES, GLITCH_ACT, PROGRAM_SLOTS, dirToward, laneTiles, programOrigin, programShape, type Grid } from "../shared/program";
-import { grappleSpots } from "../shared/grapple";
+import { grappleSpots, viewGrappleGrid } from "../shared/grapple";
 import { R, draw, drawToken, lookOf, playEvents, computeLayout, displayPos, HERO_COLOR, loadArt, artUrl, frameUrl, sheetGrid, biomeOf, BIOME_INFO, CONDUIT_LOOK, PROGRAM_COL } from "./render";
 import type { Layout, Ui } from "./render";
 import { sfx, setMuted, muted, loadSounds, sfxLog, soundNames, soundInfo, outputPeak, ignoredFiles } from "./sfx";
@@ -464,18 +464,7 @@ function sunbeamTiles(u: ViewUnit, def: AbilityDef, dir: number): Pos[] { return
 const lineFrom = (u: ViewUnit, def: AbilityDef): Pos => (def.param?.origin === "gun" && view?.room?.gun) || u.pos;
 /** The arcanomechanic grappling hook: every tile the hero could swing to (shared/grapple.ts, the server's own rule). */
 function grappleTargets(u: ViewUnit): { range: Set<number>; targets: Set<number> } {
-  const r = view!.room!;
-  const climber = u.tags.includes("climber"), flyer = u.tags.includes("flying"), swims = u.tags.includes("sandswim");
-  const spots = grappleSpots(u.pos, {
-    w: r.w, h: r.h,
-    high: (x, y) => { const c = tileCode(x, y); return c === "c" || (!!r.open && c === "w"); },
-    stand: (x, y) => {
-      const c = tileCode(x, y);
-      if (c === "?" || c === "w" || (c === "c" && !climber) || (c === "p" && !flyer) || (c === "d" && !flyer && !swims)) return false;
-      return !view!.units.some((o) => !o.burrowed && o.pos.x === x && o.pos.y === y);
-    },
-    clear: losC,
-  });
+  const spots = grappleSpots(u.pos, viewGrappleGrid(view!.room!, view!.units, u.tags));
   const set = new Set(spots.keys());
   return { range: set, targets: set };
 }

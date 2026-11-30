@@ -94,6 +94,8 @@ export interface View {
     visible: number[]; // tile indices currently in sight
     mouths: Pos[];
     open?: boolean; // a place under the open sky (a deck, an outcropping)
+    /** DM only: the tiles the party has not seen yet (the DM's own `tiles` show them all). */
+    unknown?: number[];
     gun?: Pos; // the ship's swivel gun, when she carries one
   };
   units: ViewUnit[];
@@ -418,6 +420,7 @@ export function makeView(g: Game, role: "dm" | "player" | "spectator", heroId?: 
       visible: visArr,
       mouths: r.mouths.filter((m) => isDm || r.explored[m.y * r.w + m.x] || vis.has(m.y * r.w + m.x)),
       ...(r.open ? { open: true } : {}), ...(r.gun ? { gun: { ...r.gun } } : {}),
+      ...(isDm && !r.open ? { unknown: r.tiles.map((_t, i) => i).filter((i) => !r.explored[i] && !vis.has(i)) } : {}),
     };
   }
 

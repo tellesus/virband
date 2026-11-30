@@ -11,7 +11,7 @@ import { d20, pick, rand, randInt, rollDice } from "./rng";
 import { generateRoom, generateSite } from "./mapgen";
 import { GROWTH_RULES, gearOf, growthOn, hoardRelic, owePicks, unfoundRelic } from "./growth";
 import { DIR_NAMES, GLITCH_ACT, GLITCH_HIDE, PROGRAM_SLOTS, dirToward, laneTiles, programOrigin, programShape, type Grid } from "./program";
-import { grappleAnchor } from "./grapple";
+import { between, grappleAnchor } from "./grapple";
 
 // ================================================================ helpers
 export const VISION = 9;
@@ -1902,7 +1902,10 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
       if (!a.target) return "Click where to land.";
       if (u.status.restrained) return "You are restrained.";
       const r = g.room!;
-      const known = (x: number, y: number) => !!r.explored[y * r.w + x];
+      // (what the party has seen: the same tiles a player's screen shows, whoever is driving the hero)
+      const seen = visibleSet(g);
+      const known = (x: number, y: number) => !!r.explored[y * r.w + x] || seen.has(y * r.w + x);
+      const unknownBetween = (p: Pos, q: Pos) => between(p, q).some((t) => !known(t.x, t.y));
       const anchor = grappleAnchor(u.pos, a.target, {
         w: r.w, h: r.h,
         // in the hive a tall wall; under the open sky anything that stands up from the deck or the rock
@@ -1912,7 +1915,7 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
           if (!known(x, y) || t === "wall" || (t === "climb" && !isClimber(u)) || !overGapOk(u, t)) return false;
           return !unitAt(g, q, true) && !bodyAt(g, q) && !echoAt(g, q);
         },
-        clear: (p, q) => los(g, p, q),
+        clear: (p, q) => los(g, p, q) && !unknownBetween(p, q),
       });
       if (!anchor) return "The hook finds nothing that gets you there. It needs a high place within 7 tiles that you can throw to, and a landing within 7 tiles of that.";
       const from = { ...u.pos }, to = { ...a.target };

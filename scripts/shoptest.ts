@@ -14,7 +14,8 @@ import { mapHp, mapRelic } from "../shared/overworld";
 import { DEFAULT_LORE } from "../shared/lore";
 import { makeView } from "../shared/view";
 import { generateSite } from "../shared/mapgen";
-import { GRAPPLE, grappleAnchor, grappleSpots } from "../shared/grapple";
+import { GRAPPLE, grappleAnchor, grappleSpots, viewGrappleGrid } from "../shared/grapple";
+import { mapClearPath, mapEnter, mapLoreOutcome, mapMove, neighboursOf, pathBetween } from "../shared/overworld";
 import { ABILITIES, SITES } from "../shared/data";
 import type { Chart, Game, Overworld, Pos, Unit } from "../shared/types";
 
@@ -362,6 +363,66 @@ function seaDeck(g: Game, site = "deck"): void {
   fahar.pos = { x: 14, y: 9 };
   g3.room!.open = false; g3.room!.tiles[7 * g3.room!.w + 16].t = "climb";
   check("someone who cannot climb cannot land up there", !act(g3, fahar, "grapple", { target: { x: 16, y: 7 } }).ok && act(g3, fahar, "grapple", { target: { x: 19, y: 8 } }).ok);
+}
+
+{
+  // in a real room of the hive, with fog: what each screen outlines is what the rule allows
+  let tried = 0, rooms = 0, tall = 0, dark = 0, dmDiffers = 0, playerOffersRefused = 0, landings = 0, dmOnlyUnknown = 0;
+  for (let seed = 21; seed < 60 && rooms < 6; seed++) {
+    const { g, m } = fresh(seed, 40000);
+    chartBuy(g, "grapple");
+    mapRelic(g, relicOf(m, "s_grapple"), "knife");
+    chartToHive(g);
+    // walk in until there is a fight to enter
+    let guard = 0, entered = false;
+    while (!entered && guard++ < 12) {
+      if (m.lore !== null) { mapLoreOutcome(g, "done"); continue; }
+      const here = m.hexes[m.at];
+      if (["fight", "delve", "heart"].includes(here.kind) && !here.cleared) { entered = mapEnter(g, MAIN).ok; break; }
+      const next = neighboursOf(m, m.at).find((id) => !m.hexes[id].cleared && id !== 0) ?? neighboursOf(m, m.at)[0];
+      if (!pathBetween(m, m.at, next)!.open) mapClearPath(g, next, "force", MAIN);
+      const r = mapMove(g, next);
+      if (r.fight) { entered = true; break; }
+    }
+    if (!entered || !g.room || g.room.open) continue;
+    tried++;
+    const room = g.room;
+    spawnUnit(g, "maggotling", room.mouths[0] ?? { x: 20, y: 9 });
+    beginCombat(g);
+    const knife = hero(g, "knife");
+    if (!knife.granted?.includes("grapple")) throw new Error("the hook is not on his bar in the hive");
+    // stand him beside a tall wall the party can already see, if this room has one near
+    const dv0 = makeView(g, "dm").room!;
+    const darkSet = new Set(dv0.unknown ?? []);
+    const talls: Pos[] = [];
+    for (let i = 0; i < room.tiles.length; i++) if (room.tiles[i].t === "climb" && !darkSet.has(i)) talls.push({ x: i % room.w, y: (i / room.w) | 0 });
+    if (!talls.length) continue;
+    rooms++;
+    tall += talls.length; dark += darkSet.size;
+    const saved = JSON.stringify(g);
+    const ok = new Set<number>();
+    for (let y = 0; y < room.h; y++) for (let x = 0; x < room.w; x++) {
+      const c: Game = JSON.parse(saved);
+      const k = c.units.find((u) => u.id === knife.id)!;
+      if (applyAction(c, k.id, { type: "ability", unit: k.id, ability: "grapple", target: { x, y } } as any).ok) ok.add(y * room.w + x);
+    }
+    landings += ok.size;
+    const outline = (role: "dm" | "player") => {
+      const v = role === "dm" ? makeView(g, "dm") : makeView(g, "player", "knife");
+      const me = v.units.find((u) => u.id === knife.id)!;
+      return new Set(grappleSpots(me.pos, viewGrappleGrid(v.room!, v.units, me.tags)).keys());
+    };
+    const dmSet = outline("dm"), plSet = outline("player");
+    for (const i of dmSet) if (!ok.has(i)) dmDiffers++;
+    for (const i of ok) if (!dmSet.has(i)) dmDiffers++;
+    for (const i of plSet) if (!ok.has(i)) playerOffersRefused++;
+    for (const i of dmSet) if (darkSet.has(i)) dmOnlyUnknown++;
+  }
+  check("six fogged rooms of the hive with a tall wall in sight were found to try the hook in", rooms === 6, `${rooms} of ${tried} rooms; ${tall} tall walls seen, ${dark} unseen tiles, ${landings} landings`);
+  check("the DM's screen outlines exactly the tiles the rule allows, though it shows the whole room", dmDiffers === 0, dmDiffers);
+  check("a player's screen never outlines a tile the rule refuses", playerOffersRefused === 0, playerOffersRefused);
+  check("nobody swings into what the party has not seen, whoever is driving the hero", dmOnlyUnknown === 0 && dark > 0, dmOnlyUnknown);
+  check("the hook is of use in the hive: it reaches somewhere in those rooms", landings > 0, landings);
 }
 
 // ================================================================ 9. the swivel gun
