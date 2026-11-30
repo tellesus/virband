@@ -262,6 +262,7 @@ function filterEvents(events: GameEvent[], c: Client): GameEvent[] {
   const heroIds = new Set(game.units.filter((u) => u.side === "hero").map((u) => u.id));
   const out: GameEvent[] = [];
   for (const e of events) {
+    if (e.dmOnly) continue; // (the DM taking back something the party never saw)
     if (e.t === "banner" || e.t === "cleared" || e.t === "shake" || e.t === "ping") { out.push(e); continue; }
     // everyone feels a time surge, but its rings are drawn only on the conduits the party can see
     if (e.t === "surge") { out.push({ ...e, from: ((e.from ?? []) as { x: number; y: number }[]).filter((p) => seen(p)) }); continue; }

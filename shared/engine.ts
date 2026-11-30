@@ -1045,7 +1045,7 @@ function shoveAway(g: Game, from: Unit, tgt: Unit, tiles: number, hurt = true) {
     const nx = { x: cur.x + sx, y: cur.y + sy };
     const t = tileAt(g, nx);
     if (!t || t.t === "wall" || t.t === "climb") { blockedBy = "wall"; break; }
-    const o = unitAt(g, nx, true);
+    const o = unitAt(g, nx, true) ?? echoAt(g, nx); // (nothing stops on an echo's tile)
     if (o && o !== tgt) { blockedBy = "unit"; hitUnit = o; break; }
     if (t.t === "dune" && !sandSafe(tgt)) { cur = nx; moved++; blockedBy = "sand"; break; }
     cur = nx;
@@ -1781,6 +1781,8 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
     const body = bodyAt(g, a.target);
     if (body && body.side === u.side && (!tgtUnit || tgtUnit.side !== u.side)) tgtUnit = body;
   }
+  // An ambusher that has not shown itself is not there to be aimed at, whatever tile or id a browser names.
+  if (!byDm && u.side === "hero" && tgtUnit && tgtUnit.side === "enemy" && tgtUnit.ambush) tgtUnit = undefined;
   let err: string | null = null;
 
   switch (def.kind) {
@@ -2083,6 +2085,7 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
       break;
     }
     case "dash": {
+      if (u.status.restrained || u.status.rooted) return u.side === "hero" ? "You are restrained." : "It is held fast.";
       u.moveLeft += u.speed;
       emit({ t: "text", pos: u.pos, msg: "Dash!", color: "#ffd" });
       emit({ t: "sfx", name: "dash", pos: u.pos, id: u.id });
@@ -2272,6 +2275,7 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
       const t = tileAt(g, a.target);
       if (!t || t.t === "wall" || t.t === "climb") return "Invalid tile.";
       if (t.t === "dune") return "Not on the open sand: even an echo needs something under it.";
+      if (t.t === "pit") return "Not over a pit: even an echo needs something under it.";
       if (dist(u.pos, a.target) > def.range) return "Too far.";
       if (unitAt(g, a.target, true)) return "Tile is occupied.";
       if (!los(g, u.pos, a.target)) return "No line of sight.";
@@ -2407,6 +2411,7 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
     }
     case "burrow": {
       if (u.burrowed) return "Already underground.";
+      if (u.status.restrained || u.status.rooted) return "It is held fast.";
       const t = tileAt(g, u.pos);
       if (t && isGap(t.t) && !(t.t === "dune" && hasTag(u, "sandswim"))) return "Can't burrow here.";
       u.burrowed = true;
@@ -2430,6 +2435,7 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
     }
     case "tunnel": {
       if (!hasTag(u, "vir")) return "Only Vir can use tunnels.";
+      if (u.status.restrained || u.status.rooted) return "It is held fast.";
       const r = g.room!;
       if (!a.target) return "Pick a tunnel mouth.";
       const here = r.mouths.some((m) => dist(m, u.pos) <= 1);
@@ -2504,14 +2510,15 @@ export function waveIn(g: Game): number | null {
   return Math.max(0, (d.waveRound ?? 1) + (SITES[d.site!].waveEvery ?? 4) - Math.max(1, g.round));
 }
 /** The next wave arrives: the DM gets its budget and its wider roster, and brings it over the rail in his turn. */
-function nextWave(g: Game, round: number) {
+function nextWave(g: Game, round: number, turnOver = false) {
   const w = wavesOf(g)!;
   const d = g.delve!;
   d.wave = (d.wave ?? 0) + 1;
   d.waveRound = round;
   // He is owed one whole turn with it. If it arrived in the middle of his turn (the last of them died while he was
   // moving), what is left of this turn does not count: he may already have told everything to act.
-  d.waveFresh = g.phase === "dm" ? 2 : 1;
+  // (One that comes on the timer comes as his turn ends: that turn is over, so one is owed, not two.)
+  d.waveFresh = g.phase === "dm" && !turnOver ? 2 : 1;
   const wave = w[d.wave];
   g.budget += wave.budget;
   log(g, `Wave ${d.wave + 1} of ${w.length}: ${wave.arrive}`);
@@ -2571,8 +2578,11 @@ function finalizeDelve(g: Game) {
   const d = g.delve!;
   if (d.result === "defeat") {
     // Lose half of what was carried this delve (except gems).
-    const lostGold = Math.floor(g.ledger.gold / 2);
-    const lostReag = Math.floor(g.ledger.reagents / 2);
+    // (Tonics drunk in the fight come out of what it gained first. Before 2026-11-30 they were not counted, so the
+    // loss could take reagents twice and leave the pack below nothing.)
+    const kept = Math.max(0, g.ledger.reagents - (g.ledger.flags.tonic ?? 0));
+    const lostGold = Math.min(Math.max(0, c.inventory.gold), Math.floor(g.ledger.gold / 2));
+    const lostReag = Math.min(Math.max(0, c.inventory.reagents), Math.floor(kept / 2));
     c.inventory.gold -= lostGold;
     c.inventory.reagents -= lostReag;
     g.ledger.gold -= lostGold;
@@ -2771,6 +2781,8 @@ export function applyAction(g: Game, actor: string, a: Action): Result {
     const byDm = actor === "dm";
 
     if (a.type === "move") {
+      // (Cunning Dash and Hasten hand out movement in the middle of a turn: being held still holds)
+      if (u.status.restrained || u.status.rooted) return fail(u.side === "hero" ? "You are restrained." : "It is held fast.");
       if (u.moveLeft <= 0) return fail("No movement left.");
       const err = doMove(g, u, a.to);
       if (err) return fail(err);
@@ -3149,6 +3161,10 @@ function tickRound(g: Game) {
   }
   for (const u of g.units) {
     for (const k of Object.keys(u.status)) {
+      // Knocked flat lasts until its owner's next turn begins, which halves that turn's movement and stands them up
+      // (resetTurn). Counted down here it was gone before a hero's turn ever came: every knock-down the hive dealt
+      // (Tremor, the worm, the Warden's March, a fall, going overboard) cost a hero nothing. Found 2026-11-30.
+      if (k === "prone") continue;
       u.status[k]--;
       if (u.status[k] <= 0) {
         delete u.status[k];
@@ -3170,7 +3186,7 @@ function tickRound(g: Game) {
     const d = g.delve!;
     const more = (d.wave ?? 0) < wv.length - 1;
     const left = more ? (d.waveRound ?? 1) + (SITES[d.site!].waveEvery ?? 4) - (g.round + 1) : 0;
-    if (more && left <= 0) { log(g, `Round ${g.round} ends.`); nextWave(g, g.round + 1); }
+    if (more && left <= 0) { log(g, `Round ${g.round} ends.`); nextWave(g, g.round + 1, true); }
     else log(g, more ? `Round ${g.round} ends. The next sail is ${left} round${left === 1 ? "" : "s"} off, or here sooner if the deck is cleared.` : `Round ${g.round} ends. No more sails stand in: this is the last of them.`);
   } else
   log(g, g.delve?.site ? `Round ${g.round} ends. More are on their way (+${g.income} budget).` : `Round ${g.round} ends. The hive stirs (+${g.income} budget).`);
@@ -3327,10 +3343,12 @@ export function dmAction(g: Game, a: DmAction): Result {
         if (!u || u.side !== "enemy") return fail("Pick an enemy.");
         // a lich and his phylactery go together
         const other = u.templ === "lich" ? phylacteryOf(g, u) : hasTag(u, "phylactery") ? lichOf(g, u) : undefined;
-        if (other) { g.units = g.units.filter((x) => x !== other); emit({ t: "death", id: other.id, pos: other.pos, templ: other.templ, silent: true }); }
+        // (what the party never saw goes without a sign on their screens: the server keeps a dmOnly event from players)
+        const unseen = !!(u.ambush || u.hidden);
+        if (other) { g.units = g.units.filter((x) => x !== other); emit({ t: "death", id: other.id, pos: other.pos, templ: other.templ, silent: true, ...(unseen ? { dmOnly: true } : {}) }); }
         g.units = g.units.filter((x) => x !== u);
-        if (g.phase === "setup") g.budget += TEMPLATES[u.templ].cost;
-        emit({ t: "death", id: u.id, pos: u.pos, templ: u.templ, silent: true });
+        if (g.phase === "setup") g.budget += BOSSES.includes(u.templ) ? 0 : TEMPLATES[u.templ].cost + (u.ambush ? 1 : 0);
+        emit({ t: "death", id: u.id, pos: u.pos, templ: u.templ, silent: true, ...(unseen ? { dmOnly: true } : {}) });
         break;
       }
       case "setHp": {

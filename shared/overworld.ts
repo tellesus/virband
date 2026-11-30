@@ -2,6 +2,7 @@
 // Primordium Heart at the centre. Each hex is a cache, a one-room fight, a lore encounter the DM tells, or a delve.
 // This file makes the map and applies what the party does on it. Fights themselves run through the normal delve code.
 
+import { rand } from "./rng";
 import type { Game, GameEvent, GemType, HexKind, LoreCard, MapHex, MapPath, Overworld, PathKind, RoomKind } from "./types";
 import { GEM_TYPES } from "./types";
 import { MAIN_HEROES, MERCENARIES, PARTY_MAX, ROSTER, TEMPLATES, TREASURE, treasureGold } from "./data";
@@ -331,6 +332,8 @@ export function mapSetKind(g: Game, hex: number, kind: HexKind, cards: LoreCard[
   const h = m.hexes[hex];
   if (!h || h.kind === "heart" || h.kind === "entrance") return fail("That hex can't be changed. Swap it with another to move it.");
   if (!["cache", "fight", "lore", "delve"].includes(kind)) return fail("Unknown kind of hex.");
+  // (a map left with fewer nodes than the Heart needs could never be won, and nothing said so: found 2026-11-30)
+  if (h.kind === "delve" && kind !== "delve" && m.hexes.filter((x) => x.kind === "delve").length <= m.nodesNeeded) return fail(`The Heart opens on ${m.nodesNeeded} Primordium Nodes: the map has to keep at least that many.`);
   h.kind = kind;
   const rnd = mulberry(h.seed + m.hexes.filter((x) => x.kind === kind).length);
   const used = new Set(m.hexes.map((x) => x.lore?.id).filter(Boolean));
@@ -553,7 +556,8 @@ export function mapLoreOutcome(g: Game, what: string): MapResult {
   const m = theMap(g);
   if (!m || m.lore === null) return fail("No encounter is being played.");
   const h = m.hexes[m.lore];
-  const rnd = mulberry(h.seed + g.log.length);
+  // (drawn from the game's own dice: the journal's length, used before, stops changing once the journal is full)
+  const rnd = mulberry((h.seed + Math.floor(rand(g) * 1e9)) >>> 0);
   const inv = g.campaign.inventory;
   switch (what) {
     case "gold": {

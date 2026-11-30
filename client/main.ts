@@ -1054,7 +1054,7 @@ function renderRightInner() {
     html += `</div>`;
     html += `<h3>Controls</h3><div class="card sub">Click a tile to move · Click an ability, then a target · Right-click / Esc cancels · 1-9 and 0 hotkeys · E ends turn · <b>Alt+click</b> a tile (or 📍 / P, then click) to ping it for everyone · Hover anything for details.</div>`;
   }
-  html += `<h3>Chronicle</h3><div id="log" class="card">${view.log.slice(-40).map((l) => `<div>${l}</div>`).join("")}</div>`;
+  html += `<h3>Chronicle</h3><div id="log" class="card">${view.log.slice(-40).map((l) => `<div>${escHtml(l)}</div>`).join("")}</div>`;
   r.innerHTML = html;
   const lg = document.getElementById("log"); if (lg) lg.scrollTop = lg.scrollHeight;
   if (me.role === "dm") bindDm(r);
@@ -1298,7 +1298,7 @@ function renderOverlay() {
   if (seatless) {
     const inPlay = ROSTER.filter((id) => v.units.some((u) => u.id === id));
     let h = `<div class="modal" style="width:min(760px,94vw)"><h1 style="font-size:22px">REJOIN THE DELVE</h1><div class="sub">A delve is underway. Reclaim your hero (only heroes whose player is offline, or that the DM is holding, can be taken). <button class="btn small" id="takeAll2" title="If you were playing several heroes, this gets them all back at once.">Take every free hero</button></div><div class="heroes" style="margin-top:12px">`;
-    h += inPlay.map((id) => `<div class="hcard" data-hero="${id}"><canvas width="192" height="192" data-token="${id}"></canvas><div class="nm" style="color:${HERO_COLOR[id]}">${TEMPLATES[id].name}</div><div class="sub">${v.lobby?.taken[id] ? "Seat: " + v.lobby.taken[id] : "Open"}</div></div>`).join("");
+    h += inPlay.map((id) => `<div class="hcard" data-hero="${id}"><canvas width="192" height="192" data-token="${id}"></canvas><div class="nm" style="color:${HERO_COLOR[id]}">${TEMPLATES[id].name}</div><div class="sub">${v.lobby?.taken[id] ? "Seat: " + escHtml(v.lobby.taken[id]) : "Open"}</div></div>`).join("");
     h += `</div></div>`;
     ov.innerHTML = h; ov.className = "show";
     ov.querySelectorAll<HTMLCanvasElement>("canvas[data-token]").forEach((c) => drawToken(c.getContext("2d")!, c.dataset.token!, c.width / 2, c.height / 2 + 8, c.width * 0.95, 0, { id: c.dataset.token }));

@@ -170,7 +170,7 @@ export function autoActUnit(g: Game, u: Unit, force = false): GameEvent[] {
 
     // --- bonus actions first
     if (ai === "burrower") {
-      if (!u.burrowed && u.bonus > 0 && dist(u.pos, target.pos) > 2) run.act({ type: "ability", ability: "burrow" });
+      if (!u.burrowed && u.bonus > 0 && !u.status.restrained && !u.status.rooted && dist(u.pos, target.pos) > 2) run.act({ type: "ability", ability: "burrow" });
     }
     if (ai === "boss") {
       if (u.bonus > 0 && (u.uses["burstOpen"] ?? 0) > 0 && enemies(g).filter((e) => !hasTag(e, "device")).length < 8 && dist(u.pos, target.pos) <= 9 && TEMPLATES[u.templ].abilities.includes("burstOpen")) {
