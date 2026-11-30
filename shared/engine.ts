@@ -920,6 +920,31 @@ export function canHealUp(g: Game, u: Unit): boolean {
   return !u.down || u.downAt === undefined || g.round - u.downAt <= 1;
 }
 
+/**
+ * Anyone may stop on the tile a fallen hero lies on (a monster standing over them, a friend come to help). So one who
+ * gets back up with somebody on their tile rises on the nearest open tile beside it: no two ever stand on one.
+ * (Found by scripts/fuzz.ts, 2026-11-30: a healed hero and the friend standing over them shared a tile.)
+ */
+function standClear(g: Game, u: Unit) {
+  if (!g.units.some((o) => o !== u && !o.down && samePos(o.pos, u.pos))) return;
+  const was = { ...u.pos };
+  let best: Pos | null = null, bd = Infinity;
+  for (let r = 1; r <= 4 && !best; r++) {
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+      const q = { x: was.x + dx, y: was.y + dy };
+      const t = tileAt(g, q);
+      if (!t || t.t === "wall" || t.t === "climb" || isGap(t.t)) continue;
+      if (g.units.some((o) => o !== u && samePos(o.pos, q))) continue;
+      const d = Math.hypot(dx, dy);
+      if (d < bd) { bd = d; best = q; }
+    }
+  }
+  if (!best) return;
+  u.pos = best;
+  emit({ t: "move", id: u.id, path: [was, { ...best }], slide: true });
+}
+
 export function heal(g: Game, src: Unit | null, tgt: Unit, amount: number, opts: { revive?: boolean } = {}): number {
   if (tgt.hp <= 0 && !tgt.down) return 0;
   const wasDown = !!tgt.down;
@@ -932,6 +957,7 @@ export function heal(g: Game, src: Unit | null, tgt: Unit, amount: number, opts:
     tgt.down = false;
     tgt.downAt = undefined;
     tgt.hp = 0;
+    standClear(g, tgt);
     emit({ t: "revive", id: tgt.id, pos: tgt.pos });
     log(g, `${tgt.name} is back on their feet!`);
     tgt.actions = 0; tgt.bonus = 0; tgt.moveLeft = 0; tgt.done = false;
@@ -2698,10 +2724,38 @@ function actorOwnsUnit(g: Game, actor: string, u: Unit): boolean {
   return u.id === actor;
 }
 
+/**
+ * An action arrives from a browser as whatever it sent. Anything that is not the shape the rules expect is refused
+ * here, before a rule reads it: a tile that is not two whole numbers sent the line-of-sight walk round for ever
+ * (found by scripts/fuzz.ts, 2026-11-30), which stops the whole table's game.
+ */
+const isCell = (p: any): p is Pos => !!p && typeof p === "object" && Number.isInteger(p.x) && Number.isInteger(p.y) && Math.abs(p.x) <= 999 && Math.abs(p.y) <= 999;
+const isWord = (s: any): s is string => typeof s === "string" && s.length <= 80;
+export function actionShapeError(a: any): string | null {
+  if (!a || typeof a !== "object" || !isWord(a.type) || !isWord(a.unit)) return "That is not an action.";
+  if (a.type === "move") return isCell(a.to) ? null : "Pick a tile.";
+  if (a.type === "ability") {
+    if (!isWord(a.ability)) return "Unknown ability.";
+    if (a.target != null && !isCell(a.target)) return "Pick a tile.";
+    if (a.targetUnit != null && !isWord(a.targetUnit)) return "Pick a target.";
+    if (a.opt != null && !isWord(a.opt)) return "That is not a choice.";
+    return null;
+  }
+  if (a.type === "endTurn") return null;
+  if (a.type === "harvest") return isWord(a.item) ? null : "Nothing to harvest.";
+  if (a.type === "useReagent") return a.target == null || isWord(a.target) ? null : "Pick an ally.";
+  if (a.type === "freeAlly") return isWord(a.target) ? null : "Pick an ally.";
+  return "That is not an action.";
+}
+
 export function applyAction(g: Game, actor: string, a: Action): Result {
   EV = [];
   const ok = (): Result => ({ ok: true, events: EV });
   const fail = (error: string): Result => ({ ok: false, error, events: [] });
+  const shape = actionShapeError(a);
+  if (shape) return fail(shape);
+  if (a.type === "ability" && a.target) a = { ...a, target: { x: a.target.x, y: a.target.y } };
+  if (a.type === "move") a = { ...a, to: { x: a.to.x, y: a.to.y } };
   try {
     const u = unitById(g, (a as any).unit);
     if (!u) return fail("Unknown unit.");
@@ -3273,7 +3327,7 @@ export function dmAction(g: Game, a: DmAction): Result {
         if (!u) return fail("Unknown unit.");
         u.hp = Math.max(0, Math.min(u.maxHp, a.hp | 0));
         if (u.hp <= 0 && (u.side === "enemy" || (isHero(u) && !u.down))) kill(g, null, u); // 0 HP downs a hero too
-        else if (u.hp > 0 && u.down) { u.down = false; resetTurn(u); }
+        else if (u.hp > 0 && u.down) { u.down = false; standClear(g, u); resetTurn(u); }
         break;
       }
       case "moveUnit": {
@@ -3291,7 +3345,7 @@ export function dmAction(g: Game, a: DmAction): Result {
         g.budget = Math.max(0, g.budget + (a.amount | 0));
         break;
       case "healAll":
-        for (const hu of heroes(g)) { hu.hp = hu.maxHp; if (hu.down) { hu.down = false; resetTurn(hu); } }
+        for (const hu of heroes(g)) { hu.hp = hu.maxHp; if (hu.down) { hu.down = false; standClear(g, hu); resetTurn(hu); } }
         break;
     }
     markExplored(g);
