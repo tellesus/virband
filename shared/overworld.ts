@@ -209,7 +209,9 @@ export const mapParty = (m: Overworld): string[] => m.party ?? (m.started ? MAIN
 export const lockedParty = (m: Overworld | null | undefined): string[] | null => (m && m.started ? mapParty(m) : null);
 export const mapHp = (m: Overworld, hero: string) => Math.min(mapMaxHp(m, hero), Math.max(1, Math.round(m.heroes[hero]?.hp ?? mapMaxHp(m, hero))));
 /** Extra DM budget in every room from the boons handed out so far: the hive answers a party that grows. */
-export const growthBudget = (m: Overworld) => (growthOn(m) ? (m.boonRounds ?? 0) * GROWTH_RULES.boonBudget : 0);
+export const growthBudget = (m: Overworld) => (growthOn(m) ? Math.max(0, (m.boonRounds ?? 0) - (m.seaRounds ?? 0)) * GROWTH_RULES.boonBudget : 0);
+/** The same for a fight out on the Dune Sea: there every round of boons counts, wherever it was won. */
+export const seaGrowthBudget = (m: Overworld) => (growthOn(m) ? (m.boonRounds ?? 0) * GROWTH_RULES.boonBudget : 0);
 const isCombat = (h: MapHex) => h.kind === "fight" || h.kind === "delve" || h.kind === "heart";
 export const heartSealed = (m: Overworld) => m.nodes < m.nodesNeeded;
 
@@ -251,12 +253,33 @@ export type MapResult = Result & { fight?: boolean };
 function theMap(g: Game): Overworld | null {
   return g.phase === "map" ? g.campaign.map ?? null : null;
 }
+/** The party's own business (a tonic, a boon, a relic) can be done on the hive map or out on the chart of the Dune Sea. */
+function partyMap(g: Game): Overworld | null {
+  return g.phase === "map" || (g.phase === "chart" && g.campaign.chart) ? g.campaign.map ?? null : null;
+}
 
 /** Chart a new map and open it for the DM to arrange. */
 export function newMap(g: Game, seed: number, cards: LoreCard[], growth = false): MapResult {
   EV = [];
   if (g.phase !== "lobby" && g.phase !== "map") return fail("Finish the delve first.");
   if (g.campaign.map?.started && !g.campaign.map.won && g.phase !== "map") return fail("A map is already under way.");
+  const ch = g.campaign.chart;
+  if (ch) {
+    // The hive of a campaign on the Dune Sea. Once that has begun it cannot be charted anew; before that, the DM may
+    // roll the hive again from its own screen, and the chart stays as it is.
+    if (ch.started && !g.campaign.map?.won) return fail("A campaign on the Dune Sea is under way. Its hive cannot be charted anew.");
+    if (g.phase === "map" && !ch.started) {
+      const head = g.campaign.map?.clock ?? 0;
+      const hive = generateMap(seed, cards);
+      hive.growth = true;
+      dealCacheRelics(hive);
+      hive.clock = head;
+      g.campaign.map = hive;
+      log(g, "The hive is charted anew.");
+      return done();
+    }
+    g.campaign.chart = null; // (never begun, or finished: a stand-alone hive map takes its place)
+  }
   g.campaign.map = generateMap(seed, cards);
   if (growth) { g.campaign.map.growth = true; dealCacheRelics(g.campaign.map); }
   g.phase = "map";
@@ -290,6 +313,7 @@ export function mapSetGrowth(g: Game, on: boolean): MapResult {
   const m = theMap(g);
   if (!m) return fail("No map is open.");
   if (m.started) return fail("The expedition has begun. That was settled when it started.");
+  if (g.campaign.chart) return fail("Boons and relics are part of a campaign on the Dune Sea.");
   if (on) { m.growth = true; dealCacheRelics(m); }
   else { delete m.growth; stripCacheRelics(m); }
   return done();
@@ -331,6 +355,7 @@ export function mapBegin(g: Game, seated: string[]): MapResult {
   const m = theMap(g);
   if (!m) return fail("No map is open.");
   if (m.started) return fail("The expedition has already begun.");
+  if (g.campaign.chart) return fail("This hive lies on a chart of the Dune Sea. The expedition begins from the chart.");
   const party = ROSTER.filter((id) => seated.includes(id));
   if (!party.length) return fail("Nobody has picked a hero. The party is whoever is seated when the expedition begins, and it stays that way for the whole campaign.");
   if (party.length > PARTY_MAX) return fail(`A party is ${PARTY_MAX} at most.`);
@@ -459,7 +484,7 @@ export function mapCamp(g: Game): MapResult {
 /** Spend a reagent on the map to patch a hero up a little. */
 export function mapTonic(g: Game, hero: string): MapResult {
   EV = [];
-  const m = theMap(g);
+  const m = partyMap(g);
   if (!m) return fail("No map is open.");
   if (!mapParty(m).includes(hero)) return fail("That hero is not with the party.");
   if (g.campaign.inventory.reagents <= 0) return fail("No reagents.");
@@ -475,7 +500,7 @@ export function mapTonic(g: Game, hero: string): MapResult {
 /** A hero takes one of the boons they are being offered. */
 export function mapBoon(g: Game, hero: string, boon: string): MapResult {
   EV = [];
-  const m = theMap(g);
+  const m = partyMap(g);
   if (!m || !growthOn(m)) return fail("No boons on this map.");
   if (!mapParty(m).includes(hero)) return fail("That hero is not with the party.");
   if (!(m.owed?.[hero] ?? 0)) return fail(`${TEMPLATES[hero].name} has no boon to choose right now.`);
@@ -495,7 +520,7 @@ export function mapBoon(g: Game, hero: string, boon: string): MapResult {
 /** Hand a found relic to a hero, or (with no hero) put it back in the pack. Three to a hero. */
 export function mapRelic(g: Game, index: number, hero: string | null): MapResult {
   EV = [];
-  const m = theMap(g);
+  const m = partyMap(g);
   if (!m || !growthOn(m)) return fail("No relics on this map.");
   if (!m.started) return fail("The expedition has not begun.");
   const r = m.relics?.[index], def = r ? relicById(r.id) : undefined;
@@ -576,14 +601,17 @@ export function mapOpen(g: Game): MapResult {
   EV = [];
   if (g.phase !== "lobby") return fail("Finish the delve first.");
   if (!g.campaign.map) return fail("There is no map yet.");
-  g.phase = "map";
+  // (a hive that lies on a chart of the Dune Sea opens to wherever the table was: the chart, or the hive)
+  g.phase = g.campaign.chart && !g.campaign.chart.inHive ? "chart" : "map";
   return done();
 }
 export function mapDiscard(g: Game): MapResult {
   EV = [];
   if (g.phase !== "lobby" && g.phase !== "map") return fail("Finish the delve first.");
   g.campaign.map = null;
+  const hadChart = !!g.campaign.chart;
+  g.campaign.chart = null; // (a chart cannot outlive its hive)
   returnToLobby(g);
-  log(g, "The map is thrown away.");
+  log(g, hadChart ? "The chart and its hive are thrown away." : "The map is thrown away.");
   return done();
 }

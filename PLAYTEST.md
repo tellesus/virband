@@ -129,6 +129,21 @@ Chart a new map and tick **Boons and relics** before Begin (your current map was
 - [ ] The lich's shard comes back at a camp (like the gift), not every fight. Right call?
 - [ ] "Copy relics for the table" and the tabletop summary: is the rarity and the one line per relic what you want to paste?
 
+## The chart of the Dune Sea (new 2026-11-29, first-pass numbers; nobody has played it)
+Lobby, "Chart the Dune Sea". It needs no hive map under way: finish or throw away the one you have first.
+- [ ] Does the chart read at a glance: the two ports, the river, the two lanes, what glows?
+- [ ] The players see six uncharted marks and learn each one lane ahead. Too little to plan with, or right?
+- [ ] One travel card a lane (5 quiet, 2 wrecks, 2 sights, 2 pirates, 1 brood in twelve). Too many fights on the way, too few?
+- [ ] The boiler roll: a d20 the game rolls for everyone, a 1 strands the ship. Is "no other limit on outrunning" right?
+- [ ] Each dungeon is one fight for now. Does winning one feel like it earned a boon for everyone?
+- [ ] Days: a generation every 3. A full tour is about 13 days. Did the table feel the clock, or ignore it?
+- [ ] The hive starts 6 generations old on a chart. Did anyone want to walk straight in on day one? How did that go?
+- [ ] Boons won at sea do not raise your budget in the hive (only at sea). Fair to you?
+- [ ] Rest in port costs a day; Celenthia's church at Midhaven mends wounds free but not Knife Handle's gift. Right split?
+- [ ] The sand covers an outcropping each time the ship makes port. Did it matter, or was it just noise?
+- [ ] Your cards (the Queen's audience, Midhaven, sights at sea): is the editor on the chart enough to write them?
+- [ ] Walking into the hive and back out by the entrance hex: clear where the button is?
+
 ## A fight on the Dune Sea (new 2026-11-29, first-pass numbers; nobody has played it)
 Lobby, "Pirates alongside!". One fight on the deck of the Felis Margarita. (Put the map away first; it is kept.)
 - [ ] Does the deck read at a glance: which ship is yours, where the planks are, what is sand?

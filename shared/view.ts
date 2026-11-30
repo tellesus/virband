@@ -1,6 +1,7 @@
-import type { Campaign, Game, Item, Pos, Trap, Fx, Phase, Unit, HeroStats, HexKind, MapHex, MapPath, Overworld, Instr } from "./types";
+import type { Campaign, Chart, ChartLane, Game, Item, Pos, Trap, Fx, Phase, Unit, HeroStats, HexKind, LoreCard, MapHex, MapPath, Overworld, Instr, SeaKind } from "./types";
 import { ABILITIES, ADAPTATIONS, TEMPLATES, headsOf } from "./data";
-import { alive, isHero, visibleSet, conduits, surgeIn, DEVICE, lichOf, wavesOf, waveIn } from "./engine";
+import { alive, isHero, visibleSet, conduits, surgeIn, DEVICE, lichOf, wavesOf, waveIn, expeditionMap, SEA_RULES } from "./engine";
+import { CHART_PLAN, DUNGEONS, PLACE_INFO, TRAVEL_INFO, canLand, chartMoves, daysToGeneration, placeLook } from "./chart";
 import { encounterFor, growthBudget, lockedParty, mapHp, mapMoves, mapParty } from "./overworld";
 import { GROWTH_RULES, boonOffer, boonsOf, growthOn, mapMaxHp, relicById, relicsOf } from "./growth";
 import type { BoonDef, RelicDef } from "./growth";
@@ -97,7 +98,9 @@ export interface View {
   /** `site`: set for a fight on the surface (a key of SITES in data.ts), missing for a delve into the hive. */
   delve: null | { rooms: number; index: number; result?: string; kinds?: string[]; pending?: string[]; site?: string;
     /** A surface fight in waves: which is on the board (1-based), of how many, its name, and the rounds until the next comes by itself (null: this is the last). */
-    wave?: { n: number; of: number; name: string; next: number | null } };
+    wave?: { n: number; of: number; name: string; next: number | null };
+    /** Set for a fight at sea that is part of the campaign on the chart: what kind it is. */
+    sea?: SeaKind };
   inventory: Campaign["inventory"];
   lifetime: Record<string, HeroStats>;
   ledger: { gems: any; reagents: number; gold: number; heroStats: Record<string, HeroStats>; dmgByType: Record<string, number>; roomsCleared: number; lines: string[] };
@@ -110,6 +113,8 @@ export interface View {
   mine?: string[];
   delvesCompleted: number;
   map: ViewMap | null;
+  /** The chart of the Dune Sea, when the campaign is one. The party itself (wounds, boons, relics) is in `map`. */
+  chart: ViewChart | null;
   /** Set while a map encounter is being fought or has just ended: what kind of hex it is. */
   mapHex?: HexKind;
   /**
@@ -123,6 +128,40 @@ export interface View {
    * never watch the DM write, and an unreadable instruction reaches them as `{ hidden: true }` only.
    */
   programs?: { id: string; name: string; slots: ViewInstr[] }[];
+}
+
+export interface ViewPlace {
+  id: number;
+  kind: "home" | "port" | "mark";
+  /** What it is to look at: home, port, dungeon, outcrop, sand, or unknown (a mark nobody aboard has sighted). */
+  look: string;
+  name: string;
+  blurb: string;
+  x: number; y: number;
+  cleared: boolean;
+  seen: boolean;
+  land: boolean; // there is a fight to be had by going ashore
+  dungeon?: string; // a sighted dungeon: which one (a key of DUNGEONS), whatever the DM has named it
+}
+export interface ViewChart {
+  places: ViewPlace[];
+  lanes: ChartLane[];
+  at: number;
+  started: boolean;
+  inHive: boolean;
+  day: number;
+  toGeneration: number; // days until the hive breeds again
+  perGeneration: number;
+  moves: number[]; // where the ship can sail now
+  /** What was met on the lane and has to be answered. A strange sight carries its card (the DM's notes only for the DM). */
+  event: null | { card: string; name: string; text: string; sight?: { title: string; text: string; dm?: string } };
+  /** A port's card held up for everyone. */
+  showing: null | { key: string; title: string; text: string; dm?: string };
+  lastRoll?: { n: number; day: number };
+  die: number; breaks: number; // the boiler roll: this die, and it breaks on this or lower
+  shifts: number;
+  /** The DM's cards, to rewrite: the two ports and the strange sights. */
+  cards?: { queen: LoreCard; midhaven: LoreCard; sights: LoreCard[] };
 }
 
 export interface ViewHex {
@@ -167,6 +206,41 @@ export interface ViewMap {
     rounds: number; // times boons have been handed out
     budget?: number; // DM only: extra budget in every room that the boons have earned the hive
     spent: string[]; // once-between-camps relic powers used
+  };
+}
+
+function makeChartView(g: Game, ch: Chart, isDm: boolean): ViewChart {
+  const places: ViewPlace[] = ch.places.map((p) => {
+    // (players know the ports; a mark only once it has been sighted, and nothing of the marks before the expedition begins)
+    const look = isDm || p.kind !== "mark" || (ch.started && !!p.seen) ? placeLook(p) : "unknown";
+    const info = look === "dungeon" ? { name: p.name, blurb: DUNGEONS[p.dungeon ?? ""]?.blurb ?? PLACE_INFO.dungeon.blurb } : PLACE_INFO[look] ?? PLACE_INFO.unknown;
+    return {
+      id: p.id, kind: p.kind, look, x: p.x, y: p.y,
+      name: look === "unknown" ? PLACE_INFO.unknown.name : p.name,
+      blurb: info.blurb,
+      cleared: look === "unknown" ? false : !!p.cleared,
+      seen: !!p.seen,
+      land: look !== "unknown" && canLand(p),
+      ...(look === "dungeon" && p.dungeon ? { dungeon: p.dungeon } : {}),
+    };
+  });
+  const sightCard = ch.event?.card === "sight" ? ch.cards.sights[ch.event.sight ?? 0] : undefined;
+  const shown = ch.showing ? ch.cards[ch.showing] : undefined;
+  return {
+    places, lanes: ch.lanes.map((l) => ({ ...l })), at: ch.at, started: ch.started, inHive: ch.inHive, day: ch.day,
+    toGeneration: daysToGeneration(ch), perGeneration: SEA_RULES.daysPerGeneration,
+    moves: g.phase === "chart" ? chartMoves(g) : [],
+    event: ch.event ? {
+      card: ch.event.card,
+      name: sightCard ? sightCard.title : TRAVEL_INFO[ch.event.card]?.name ?? "",
+      text: sightCard ? sightCard.text : TRAVEL_INFO[ch.event.card]?.text ?? "",
+      ...(sightCard ? { sight: { title: sightCard.title, text: sightCard.text, ...(isDm ? { dm: sightCard.dm } : {}) } } : {}),
+    } : null,
+    showing: shown && ch.showing ? { key: ch.showing, title: shown.title, text: shown.text, ...(isDm ? { dm: shown.dm } : {}) } : null,
+    ...(ch.lastRoll ? { lastRoll: { ...ch.lastRoll } } : {}),
+    die: CHART_PLAN.boilerDie, breaks: CHART_PLAN.boilerBreaks,
+    shifts: ch.shifts,
+    ...(isDm ? { cards: ch.cards } : {}),
   };
 }
 
@@ -263,7 +337,7 @@ export function makeView(g: Game, role: "dm" | "player" | "spectator", heroId?: 
     if (hero || isDm) vu.uses = { ...u.uses };
     if (u.hots?.length) vu.hots = u.hots.map((h) => ({ id: h.id, name: ABILITIES[h.id]?.name ?? h.id, amt: h.amt, turns: h.turns }));
     if (hero && u.granted?.length) vu.granted = [...u.granted];
-    if (hero && u.mods && g.delve?.hex !== undefined) {
+    if (hero && u.mods && expeditionMap(g)) {
       // (a unit only has `mods` in a map encounter with growth on: this is what put them there)
       const gear = [...boonsOf(g.campaign.map, u.templ).map((b) => gainOf("boon", b)), ...relicsOf(g.campaign.map, u.templ).map((r) => gainOf("relic", r))];
       if (gear.length) vu.gear = gear;
@@ -306,7 +380,7 @@ export function makeView(g: Game, role: "dm" | "player" | "spectator", heroId?: 
     role, heroId, phase: g.phase, round: g.round,
     room, units,
     log: g.log.slice(-60),
-    delve: d ? { rooms: d.rooms, index: d.index, result: d.result, kinds: isDm ? d.kinds : undefined, pending: isDm ? d.pending : undefined, ...(d.site ? { site: d.site } : {}), ...(wavesOf(g) ? { wave: { n: (d.wave ?? 0) + 1, of: wavesOf(g)!.length, name: wavesOf(g)![d.wave ?? 0].name, next: waveIn(g) } } : {}) } : null,
+    delve: d ? { rooms: d.rooms, index: d.index, result: d.result, kinds: isDm ? d.kinds : undefined, pending: isDm ? d.pending : undefined, ...(d.site ? { site: d.site } : {}), ...(d.sea ? { sea: d.sea.kind } : {}), ...(wavesOf(g) ? { wave: { n: (d.wave ?? 0) + 1, of: wavesOf(g)!.length, name: wavesOf(g)![d.wave ?? 0].name, next: waveIn(g) } } : {}) } : null,
     inventory: g.campaign.inventory,
     lifetime: g.campaign.lifetime,
     ledger: {
@@ -318,9 +392,10 @@ export function makeView(g: Game, role: "dm" | "player" | "spectator", heroId?: 
     history: g.campaign.history.slice(-8),
     delvesCompleted: g.campaign.delvesCompleted,
     map: g.campaign.map ? makeMapView(g.campaign.map, isDm) : null,
+    chart: g.campaign.chart && g.campaign.map ? makeChartView(g, g.campaign.chart, isDm) : null,
   };
   if (d?.hex !== undefined && g.campaign.map) v.mapHex = g.campaign.map.hexes[d.hex]?.kind;
-  if (g.room?.device && g.phase !== "lobby" && g.phase !== "map") {
+  if (g.room?.device && g.phase !== "lobby" && g.phase !== "map" && g.phase !== "chart") {
     const standing = new Set(conduits(g).map((c) => c.templ));
     v.device = {
       conduits: DEVICE.kinds.map((templ) => ({ templ, name: TEMPLATES[templ].name, alive: standing.has(templ) })),

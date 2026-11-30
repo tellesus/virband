@@ -135,4 +135,5 @@ The fire hydra and an outcropping (2026-11-29)
   wall_rock.jpg     boulders (3 tiles to a copy)
   splash_outcrop.jpg   the wide picture as a fight on an outcropping opens
   splash_stranded.jpg  the wide picture as the stranded ship's fight opens (the boiler venting, three sails closing in)
+  chart.jpg            the parchment behind the chart of the Dune Sea (16:10, no river and no labels: the game draws those)
   Without any of these the game draws its own.

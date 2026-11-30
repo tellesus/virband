@@ -197,6 +197,12 @@ export function freshRelics(m: Overworld, tier: RelicTier, salt: number): RelicD
   return shuffled(rndOf(m.seed + 104729 * (salt + 1)), left.length ? left : pool);
 }
 
+/** A relic of this tier the map has not turned up yet, or nothing: unlike a hive hoard, the sea never hands out a second copy. */
+export function unfoundRelic(m: Overworld, tier: RelicTier, salt: number): RelicDef | undefined {
+  const out = new Set([...(m.relics ?? []).map((r) => r.id), ...m.hexes.map((h) => h.loot?.relic).filter(Boolean)]);
+  return shuffled(rndOf(m.seed + 7907 * (salt + 1)), RELICS.filter((r) => r.tier === tier && !out.has(r.id)))[0];
+}
+
 /** The relic a boss's hoard holds: its own if it has one the party has not found yet, otherwise a strong one. */
 export function hoardRelic(m: Overworld, boss: string, salt: number): RelicDef {
   const own = RELICS.find((r) => r.tier === "boss" && r.boss === boss && !(m.relics ?? []).some((x) => x.id === r.id));

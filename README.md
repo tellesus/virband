@@ -140,8 +140,74 @@ rename freely but leave the ids. A boon or relic can only change things the rule
 switches listed in `MOD_NOTES`), extra `uses` of an ability, `tags`, `resist`, or abilities it `grant`s. A new kind
 of effect is a new line in `MOD_NOTES` and one place in `shared/engine.ts` that reads it.
 
+## The chart of the Dune Sea (the campaign)
+The campaign's top level, sized for five or six nights: the party sails the **Felis Margarita** from Sanspire to
+Midhaven and back, and the hive (the hex map above) lies a short walk east of Sanspire. In the lobby the DM clicks
+**Chart the Dune Sea**. There is **one expedition at a time**: while a hive map is under way the button is greyed out
+and says so, and the game never throws a map away for you.
+
+- **The chart** is fixed geography with dealt contents. **Sanspire** (home port) and **Midhaven** (the far port, on
+  Lake Desire) are joined by the **Widebloom run** (2 days) and by two sea lanes, north and south, of three **marks**
+  each (every lane between two stops is 1 day). The six marks hold three **dungeons** and three small **outcroppings**.
+- **Before the expedition begins** the DM sees everything and the players see six uncharted marks. Drag one mark onto
+  another to swap what they hold, **Roll a different chart**, or **Arrange the hive** (its hex map, as on a stand-alone
+  hive map; **Back to the chart** returns). **Begin the expedition** fixes the party for the whole campaign, at sea and
+  in the hive, and after that you make no moves on the chart.
+- **Yours to write, at any time:** the name of every place (the three dungeon names are placeholders), and **Your
+  cards** in the chart's panel: the Queen's audience and Midhaven start blank, and the strange sights at sea are
+  placeholders that say so. They are kept with the chart, not in `lore.json`.
+- **Sailing.** Any seated player (or the DM) clicks a glowing place, then clicks it again. The party knows what a mark
+  holds once it has been sighted from one lane away.
+- **Travel cards.** The game draws one card for each lane sailed, from a deck of twelve that is reshuffled when it runs
+  out: 5 quiet runs, 2 wrecks (gold, sometimes a gem, taken at once), 2 strange sights (one of your cards, held up for
+  everyone; you hand out gold, a gem, reagents, mending or a lost day, then **Sail on**), 2 **sails astern** (sand
+  pirates) and 1 **brood** (hydra young).
+- **Fight or outrun.** Pirates and the brood stop the ship until the table answers. **Fight** is that fight on the
+  deck. **Outrun** is the DM's rule: the Felis Margarita is experimental, so the game rolls a **d20** for everyone to
+  see, and on a **1** the boiler was pushed too hard. Then the party holds the stranded ship against three waves (the
+  section "The stranded ship" below) and the repair costs a day. There is no other limit on outrunning.
+- **Going ashore.** At a dungeon or an outcropping the panel offers **Go ashore**. For now each dungeon is one fight:
+  the Pirates' Anchorage is the fight alongside, the Hydra's Ground is the fire hydra, the Burning Rock is an
+  outcropping, each with 6 more budget for you than from the lobby. Winning a dungeon takes the rest of the day,
+  teaches **every hero a boon**, and turns up a relic while there is a strong one nobody has found. A small
+  outcropping is the "Go ashore" fight and its gems, nothing more.
+- **Fights at sea are part of the campaign.** The whole party goes in with the wounds, boons and relics it has. A win
+  gives the 20% breather; a loss leaves everyone at 30%, costs a day, and half that fight's gold. Abilities that are
+  once a delve come back for every fight, as on the hive map.
+- **Ports.** In either port, **A day ashore** makes everyone whole and restores what is once between camps, for a
+  day. At Midhaven **the church of Celenthia** mends every wound for nothing and takes no time, but restores nothing
+  else. At each port you can **hold up** your card for everyone to read.
+- **The shifting sand.** Each time the ship makes port, the sand covers one small outcropping (one the party has not
+  landed on, if there is one) and uncovers another where a mark lies empty. What was sighted has to be sighted again.
+  The three dungeons are stable rock and never move.
+- **Days and the hive.** Lanes, a rest in port, a dungeon, a fight lost at sea and a broken boiler all cost days, and
+  **every 3 days the hive breeds a generation** (+1 to your budget in every hive room). A hive on a chart also starts
+  **6 generations old**. A full tour of both lanes with the dungeons is about 12 or 13 days, so about 4 more.
+- **Boons won at sea do not feed the hive.** On a hive map every round of boons gives you +2 budget a room. On a chart
+  that is only true of rounds won inside the hive; rounds won at sea raise your budget in later fights *at sea* by 2
+  each instead. (As first drafted they fed the hive too, and bot parties that sailed first did worse in the hive than
+  parties that walked straight in.)
+- **The hive.** At Sanspire, **Walk to the hive** opens the hex map with the same party and everything it has gained.
+  Inside, the hive's own rules hold (camping there is a generation, not a day). The party leaves by the hex it came
+  in at: **Walk back to Sanspire**. Claiming the Heart wins the campaign.
+- **Put the chart away** keeps it for next week; the lobby's button brings the table back to where it was, chart or
+  hive. **Throw this chart away** takes its hive with it.
+
+Bots (a first pass, like every number here): a full tour is 13 days and about 7 fights at sea, of which they lose 1.
+With the hive 6 generations old they then lose no hive fights whether they sailed first or walked straight in; at 10,
+the party that walked straight in loses 0.3 fights and the one that sailed first none; at 14, 2.5 against 1.6. So
+sailing first helps, modestly, and the head start is the number to raise if your table walks east on the first day.
+
+Not built yet: dungeons of three fights with a boss each (the pirates and the burning rock need one), anything for
+the ship's crew of four, primitive Vir and Vir-infested undead on the surface, and a shop (gold still buys nothing).
+
+Where it lives: `shared/chart.ts` (`CHART_PLAN`: the deck, the boiler die, the hive's head start; `DUNGEONS`,
+`PLACE_INFO`, `TRAVEL_INFO`, `DEFAULT_SIGHTS`: every word the chart says), `SEA_RULES` in `shared/engine.ts` (what
+costs a day, days to a generation, the dungeon's extra budget), `client/chartui.ts` (the screen), `art/chart.jpg`
+(the parchment; the river, the lake and every label are drawn over it).
+
 ## The Dune Sea (fights on the surface)
-Four fights so far, each started from the lobby under "Or a fight on the Dune Sea" (with an expedition under way, put
+Four fights so far (a fifth, a brood of hydra young, is only met on the chart), each started from the lobby under "Or a fight on the Dune Sea" (with an expedition under way, put
 the map away first; it is kept exactly as it is). Each is one room, the party starts fresh, and none is part of any
 hive map: the hive learns nothing from it and it is not counted as a delve. Gold, gems and tonics are the party's real
 ones. **Pirates alongside!** is the deck of the Felis Margarita against sand pirates (this section); **Something in
@@ -446,6 +512,9 @@ see `packBite`, `elementalSeize` and `elementalTurn` in `shared/engine.ts`.
   surface keep to themselves, and whole deck fights played by bots (it prints how often someone goes overboard).
 - `npx tsx scripts/hydratest.ts` checks the fire hydra (heads, growing back, cold, the dive, what arrives) and has bots fight it with
   four different parties; `npx tsx scripts/outcroptest.ts` checks 300 generated outcroppings, each of the six creatures, and bot fights.
+- `npx tsx scripts/charttest.ts` checks the chart of the Dune Sea: 300 generated charts, one expedition at a time, arranging, sailing and
+  days, every travel card, the boiler roll (and that taking a move back does not roll again), going ashore, the ports, the shifting sand,
+  the hive inside the chart, and whole campaigns played by bots. `charttest.ts 8 6,10,14` plays 8 campaigns against hives of those ages.
 - `npx tsx scripts/strandedtest.ts` checks the stranded ship: how each wave arrives (deck cleared, the count running out, a DM who
   holds back), coming over the rail, what players are told, and whole fights played by bots with three parties.
 - `npx tsx scripts/bosstest.ts` checks the lich and the Warden rule by rule and has bots fight each boss alone; with `COMPARE=1` it also
@@ -453,7 +522,7 @@ see `packBite`, `elementalSeize` and `elementalTurn` in `shared/engine.ts`.
 - The lich's rules are under "the lich and his phylactery" in `shared/engine.ts`; the Warden's under "the Clockwork Warden" there, with the
   shapes of its instructions in `shared/program.ts` (shared with the DM's screen, so the preview is what the server locks). A new boss
   goes in `BOSSES` in `shared/data.ts`; give it an `ai` branch in `shared/ai.ts` so the bots and Auto-act selected can play it.
-- Click-bots (`scripts/clickbot.js`, run from the DM tab at a fresh lobby): `runBosses`, `runDelve`, `runAbandon`, `runMap`, `runGrowth`, `runSurface`, `runHydra`, `runOutcrop`, `runStranded`, `runMerc`, `runBorc`, `run`.
+- Click-bots (`scripts/clickbot.js`, run from the DM tab at a fresh lobby): `runBosses`, `runDelve`, `runAbandon`, `runMap`, `runGrowth`, `runChart`, `runSurface`, `runHydra`, `runOutcrop`, `runStranded`, `runMerc`, `runBorc`, `run`.
 - Rules engine is `shared/engine.ts`; abilities and enemies are data in `shared/data.ts`.
 - The project is a local git repository (2026-11-29, nothing is uploaded anywhere). `saves/`, `backups/`, `dist/` and `node_modules/` are
   left out of it. `git log --oneline` lists the snapshots; most source files have LF line endings and a few (this file, `client/render.ts`,

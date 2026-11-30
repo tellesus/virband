@@ -228,3 +228,10 @@ One picture, in a new ChatGPT chat ("Paint Sandship Scene"). The ship is describ
 | File | Prompt |
 |---|---|
 | `splash_stranded.jpg` | Please paint one single wide landscape picture (16:9, not a collage), cinematic painterly fantasy art at dusk, for a tabletop game. A sleek steam-powered sandship of brass and dark oiled wood lies stopped and helpless on an open sea of golden dunes: a long needle-pointed prow with brass filigree, a domed riveted wheelhouse with round portholes, twin brass boiler tanks and a small smokestack behind it, a railed deck, and one large spoked paddlewheel on each side, both wheels still. White steam is venting hard from a split seam in one of the boiler tanks and drifting across the deck. On the horizon, three old wooden sailing sandships with patched tan sails are turning toward her from different directions, small and far off but clearly closing in. A lantern is lit at her rail. Long shadows, dust in the air, a red-gold sky going dark. Tense and adventurous, not gory. No text. |
+
+## The chart of the Dune Sea (2026-11-29)
+One picture, in a new ChatGPT chat ("Paint Fantasy Map"), in the look of the DM's own map of the Firelands.
+
+| File | Prompt |
+|---|---|
+| `chart.jpg` | Please paint one single wide landscape picture (16:10, not a collage): an old hand-drawn chart on aged tan parchment, seen perfectly flat from directly above, edge to edge, in the style of an inked fantasy campaign map. The whole sheet is one great desert: small inked dune ridges are scattered evenly all across it, drawn as short curved pen strokes with light hatching. Along the far left edge only, a narrow strip of inked pine forest and a few small inked mountains. In the lower right corner a compass rose in dark brown ink, with a few faint rhumb lines radiating from it across the sheet. A thin double ruled border line around the sheet. The middle of the sheet stays open and uncluttered. No rivers, no lakes, no coastline, no towns, no ships, no figures, no labels, no letters or text anywhere. Sepia and dark brown ink on warm tan parchment, a little stained and worn at the edges. |

@@ -307,6 +307,7 @@ function drawHead(v: View, m: ViewMap) {
   h += `<div class="pill">🪙 ${inv.gold.toLocaleString("en-US")} &nbsp; 🧪 ${inv.reagents}</div>`;
   if (m.growth) h += `<div class="pill" title="Boons and relics are in play on this map. Each primordium node the party claims teaches every hero a boon of their choice, and the hive answers a party that grows: every round of boons makes every later room harder. Relics lie in caches and in boss hoards; a hero carries three at most.">Boons <b>${m.growth.rounds}</b> · Relics <b>${m.growth.relics.length}</b>${me.role === "dm" && m.growth.budget ? ` <span class="sub">(+${m.growth.budget} budget a room)</span>` : ""}</div>`;
   h += `<span style="flex:1"></span>`;
+  if (v.chart && !v.chart.started && me.role === "dm") h += `<button class="btn small go" id="mOut2" title="The expedition begins from the chart. Come back here whenever you like before then.">Back to the chart</button>`;
   if (me.role === "dm") h += `<button class="btn small" id="mUndo" title="Take back the last thing done on the map.">Undo</button><button class="btn small" id="mAway" title="Back to the lobby. The map is kept exactly as it is.">Put the map away</button>`;
   if (h === lastHead) return;
   lastHead = h;
@@ -314,12 +315,16 @@ function drawHead(v: View, m: ViewMap) {
   el.innerHTML = h;
   const b = (id: string, fn: () => void) => { const x = document.getElementById(id); if (x) x.onclick = fn; };
   b("mAway", () => deps.send({ type: "mapClose" }));
+  b("mOut2", () => deps.send({ type: "hiveToChart" }));
   b("mUndo", () => deps.send({ type: "undo" }));
 }
 
 function bannerText(m: ViewMap): string {
   const here = m.hexes[m.at];
   if (m.won) return "<b>The Heart is claimed.</b> The portal is shut, time has slowed, and the Vir stand listless in their tunnels. The hive is dead.";
+  if (!m.started && view?.chart) return me.role === "dm"
+    ? "<b>Arrange the hive.</b> Drag one hex onto another to swap what they hold, or click a hex to change it. This hive lies on your chart of the Dune Sea: go <b>back to the chart</b> (top right) to begin the expedition."
+    : "The DM is arranging the hive…";
   if (!m.started) return me.role === "dm"
     ? "<b>Arrange the map.</b> Drag one hex onto another to swap what they hold, or click a hex to change it. The players see only fog. Begin when it looks right."
     : "The DM is charting the hive… <b>Pick your hero on the right.</b> Whoever is seated when the expedition begins is the party for the whole campaign.";
@@ -368,6 +373,7 @@ function drawPanel(v: View, m: ViewMap) {
         if (!party.length) s += `<div class="sub">Nobody is seated. Pick heroes below first.</div>`;
         else if (m.party && party.length < m.party.length) s += `<div class="sub">${party.length} of the party's ${m.party.length} heroes are seated. The rest sit this one out.</div>`;
       } else s += `<div class="sub"><i>The party is here.</i></div>`;
+      if (v.chart && h.kind === "entrance") s += `<button class="btn go big" id="mOut" ${canAct() ? "" : "disabled"} title="The hive lies a short walk east of Sanspire. The party can only leave it by the hex it came in at.">Walk back to Sanspire</button>`;
     } else {
       const p = pathOf(m, m.at, h.id);
       if (!p) s += `<div class="sub"><i>No path leads there from where the party stands.</i></div>`;
@@ -404,7 +410,81 @@ function drawPanel(v: View, m: ViewMap) {
   }
   s += `</div>`;
 
-  // ---- the party
+  // ---- the party (shared with the chart of the Dune Sea)
+  const taken = v.lobby?.taken ?? {}, away = v.lobby?.away ?? [];
+  const list = m.party ?? ROSTER;
+  s += partyHtml(v, m);
+  if (m.started && !m.won) {
+    const gift = list.find((id) => TEMPLATES[id].tags.includes("godgift"));
+    const anyHurt = list.some((id) => m.heroes[id] && m.heroes[id].hp < m.heroes[id].maxHp) || (!!gift && m.resurrectUsed) || !!m.growth?.spent.length;
+    s += `<button class="btn" id="mCamp" style="width:100%" ${canAct() && anyHurt && m.lore === null ? "" : "disabled"} title="Everyone back to full${gift ? `, and ${TEMPLATES[gift].name}'s gift returns` : ""}. But time runs fast in here: the hive breeds another generation while you sleep, and every later room is harder for it.">Make camp: full rest (+1 hive generation)</button>`;
+  }
+  // ---- DM controls
+  if (dm) {
+    s += `<h3>Dungeon Master</h3>`;
+    if (!m.started && v.chart) s += `<div class="sub" style="margin-bottom:6px">This hive lies on a chart of the Dune Sea, so boons and relics are on, and the expedition begins from the chart.</div><button class="btn" id="mReroll" style="width:100%">Roll a different hive</button>`;
+    else if (!m.started) s += `<label class="chk mgrow" title="Off: the map plays exactly as it always has. On: each claimed primordium node teaches every hero a boon (their pick of three), three caches and every boss hoard hold a relic, and the hive gets +2 budget a room for every round of boons. It cannot be changed once the expedition has begun."><input type="checkbox" id="mGrowth" ${m.growth ? "checked" : ""}/><span><b>Boons and relics</b><br/><span class="sub">${m.growth ? "On for this map. Caches marked ◈ hold a relic." : "Off: the hive map as it has always been."}</span></span></label>` +
+      `<button class="btn go big" id="mBegin">Begin the expedition</button><button class="btn" id="mReroll" style="width:100%;margin-top:6px">Roll a different map</button>`;
+    s += `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">` +
+      (Object.keys(taken).length ? `<button class="btn small" id="mSeats" title="Empties every seat, yours included. Everyone picks a hero again. The map is not touched.">Reset all seats</button>` : "") +
+      (v.chart ? "" : `<button class="btn small danger" id="mDiscard">Throw this map away…</button>`) + `</div>`;
+  }
+  s += `<h3>Journal</h3><div id="mLog">${v.log.slice(-7).map((l) => `<div>${esc(l)}</div>`).join("")}</div>`;
+  el.innerHTML = s;
+  wireParty(el, v, m);
+
+  const b = (id: string, fn: () => void) => { const x = document.getElementById(id); if (x) x.onclick = fn; };
+  b("mGo", () => travel(h.id));
+  b("mEnter", () => deps.send({ type: "mapEnter" }));
+  b("mOut", () => deps.send({ type: "hiveToChart" }));
+  b("mHero", () => deps.send({ type: "mapClear", to: h.id, how: "hero" }));
+  b("mForce", () => deps.send({ type: "mapClear", to: h.id, how: "force" }));
+  b("mCamp", () => deps.send({ type: "mapCamp" }));
+  b("mBegin", () => {
+    // the party is fixed from here on, so say who it is before it happens
+    const p = ROSTER.filter((id) => taken[id]);
+    if (!p.length) return deps.toast("Nobody has picked a hero yet. Whoever is seated when the expedition begins is the party. Click a hero to hold a seat yourself.");
+    deps.ask("Begin with this party?", `${p.map((id) => TEMPLATES[id].name).join(", ")}. ` +
+      (p.length < PARTY_MAX ? `That is ${p.length} of ${PARTY_MAX}. Rooms are balanced for four, so a smaller party will have a hard time. ` : "") +
+      "The party is fixed for the whole campaign: nobody can be swapped in or out once the expedition has begun, and the whole party goes into every fight. Players keep their seats from here on (you can still free one). A hero whose player is missing can be run by you or by another player. " +
+      (m.growth ? "Boons and relics are ON for this map, and that is fixed too." : "Boons and relics are off for this map, and that is fixed too."), [
+      { label: "Begin the expedition", fn: () => deps.send({ type: "mapBegin" }) }, { label: "Not yet" },
+    ]);
+  });
+  b("mReroll", () => { selHex = null; swapFrom = null; deps.send({ type: "mapNew" }); });
+  const grow = document.getElementById("mGrowth") as HTMLInputElement | null;
+  if (grow) grow.onchange = () => deps.send({ type: "mapGrowth", on: grow.checked });
+  b("mSwap", () => { swapFrom = swapFrom === h.id ? null : h.id; lastPanel = ""; lastSvg = ""; renderMap(view!, me); });
+  b("mSeats", () => deps.resetSeats(taken, away));
+  b("mDiscard", () => deps.ask("Throw this map away?", "The map and everything done on it are gone. Loot already found is kept.", [
+    { label: "Throw it away", cls: "danger", fn: () => deps.send({ type: "mapDiscard" }) }, { label: "Cancel" },
+  ]));
+  const kind = document.getElementById("mKind") as HTMLSelectElement | null;
+  if (kind) kind.onchange = () => { kind.blur(); deps.send({ type: "mapSetKind", hex: h.id, kind: kind.value }); };
+  // lore editor
+  const lt = document.getElementById("mLT") as HTMLInputElement | null;
+  if (lt) {
+    const lx = document.getElementById("mLX") as HTMLTextAreaElement, ld = document.getElementById("mLD") as HTMLTextAreaElement;
+    const card = (): LoreCard => ({ title: lt.value.trim(), text: lx.value, dm: ld.value });
+    const sel = document.getElementById("mCard") as HTMLSelectElement;
+    sel.onchange = () => {
+      const c = library.find((x) => x.id === sel.value);
+      sel.blur();
+      if (c) deps.send({ type: "mapSetLore", hex: h.id, card: c });
+    };
+    b("mLSave", () => { (document.activeElement as HTMLElement | null)?.blur(); deps.send({ type: "mapSetLore", hex: h.id, card: card() }); deps.toast("This hex now holds “" + (card().title || "A strange place") + "”."); });
+    b("mLLib", () => { if (!card().title) return deps.toast("Give the card a title first."); deps.send({ type: "loreSave", card: card() }); });
+    b("mLNew", () => { lt.value = ""; lx.value = ""; ld.value = ""; lt.focus(); });
+  }
+}
+
+/**
+ * The party as a list of cards: who plays whom, health, tonics, boons taken and on offer, relics. The hive map's panel
+ * and the chart's panel both show it; `setPartyContext` tells it who is looking when the chart draws it.
+ */
+export function partyHtml(v: View, m: ViewMap): string {
+  const dm = me.role === "dm";
+  let s = "";
   // Once the expedition has begun the party is fixed. Before that, everyone who could come is listed and the table
   // picks up to four of them.
   const taken = v.lobby?.taken ?? {}, away = v.lobby?.away ?? [];
@@ -437,44 +517,14 @@ function drawPanel(v: View, m: ViewMap) {
     const room = m.party ? spare.length : Math.min(spare.length, PARTY_MAX - picked + spare.filter((id) => taken[id] === "DM").length);
     if (room > 1 || (room === 1 && deps.mine().length)) s += `<button class="btn small" id="mTakeAll" style="width:100%;margin-bottom:6px" title="One player can run several heroes, or the whole party. You take a turn with each of them in a fight.">Play every open hero${deps.mine().length ? " too" : ""}</button>`;
   }
-  if (m.started && !m.won) {
-    const gift = list.find((id) => TEMPLATES[id].tags.includes("godgift"));
-    const anyHurt = list.some((id) => m.heroes[id] && m.heroes[id].hp < m.heroes[id].maxHp) || (!!gift && m.resurrectUsed) || !!m.growth?.spent.length;
-    s += `<button class="btn" id="mCamp" style="width:100%" ${canAct() && anyHurt && m.lore === null ? "" : "disabled"} title="Everyone back to full${gift ? `, and ${TEMPLATES[gift].name}'s gift returns` : ""}. But time runs fast in here: the hive breeds another generation while you sleep, and every later room is harder for it.">Make camp: full rest (+1 hive generation)</button>`;
-  }
-  // ---- DM controls
-  if (dm) {
-    s += `<h3>Dungeon Master</h3>`;
-    if (!m.started) s += `<label class="chk mgrow" title="Off: the map plays exactly as it always has. On: each claimed primordium node teaches every hero a boon (their pick of three), three caches and every boss hoard hold a relic, and the hive gets +2 budget a room for every round of boons. It cannot be changed once the expedition has begun."><input type="checkbox" id="mGrowth" ${m.growth ? "checked" : ""}/><span><b>Boons and relics</b><br/><span class="sub">${m.growth ? "On for this map. Caches marked ◈ hold a relic." : "Off: the hive map as it has always been."}</span></span></label>` +
-      `<button class="btn go big" id="mBegin">Begin the expedition</button><button class="btn" id="mReroll" style="width:100%;margin-top:6px">Roll a different map</button>`;
-    s += `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">` +
-      (Object.keys(taken).length ? `<button class="btn small" id="mSeats" title="Empties every seat, yours included. Everyone picks a hero again. The map is not touched.">Reset all seats</button>` : "") +
-      `<button class="btn small danger" id="mDiscard">Throw this map away…</button></div>`;
-  }
-  s += `<h3>Journal</h3><div id="mLog">${v.log.slice(-7).map((l) => `<div>${esc(l)}</div>`).join("")}</div>`;
-  el.innerHTML = s;
-
+  return s;
+}
+/** Hook up what partyHtml drew inside `el` (looked up inside it, so two screens can each hold one). */
+export function wireParty(el: HTMLElement, v: View, m: ViewMap) {
+  const dm = me.role === "dm";
+  const taken = v.lobby?.taken ?? {}, away = v.lobby?.away ?? [];
+  const b = (id: string, fn: () => void) => { const x = el.querySelector<HTMLElement>("#" + id); if (x) x.onclick = fn; };
   el.querySelectorAll<HTMLCanvasElement>("canvas[data-token]").forEach((c) => drawToken(c.getContext("2d")!, c.dataset.token!, c.width / 2, c.height / 2 + 4, c.width * 0.95, 0, { id: c.dataset.token }));
-  const b = (id: string, fn: () => void) => { const x = document.getElementById(id); if (x) x.onclick = fn; };
-  b("mGo", () => travel(h.id));
-  b("mEnter", () => deps.send({ type: "mapEnter" }));
-  b("mHero", () => deps.send({ type: "mapClear", to: h.id, how: "hero" }));
-  b("mForce", () => deps.send({ type: "mapClear", to: h.id, how: "force" }));
-  b("mCamp", () => deps.send({ type: "mapCamp" }));
-  b("mBegin", () => {
-    // the party is fixed from here on, so say who it is before it happens
-    const p = ROSTER.filter((id) => taken[id]);
-    if (!p.length) return deps.toast("Nobody has picked a hero yet. Whoever is seated when the expedition begins is the party. Click a hero to hold a seat yourself.");
-    deps.ask("Begin with this party?", `${p.map((id) => TEMPLATES[id].name).join(", ")}. ` +
-      (p.length < PARTY_MAX ? `That is ${p.length} of ${PARTY_MAX}. Rooms are balanced for four, so a smaller party will have a hard time. ` : "") +
-      "The party is fixed for the whole campaign: nobody can be swapped in or out once the expedition has begun, and the whole party goes into every fight. Players keep their seats from here on (you can still free one). A hero whose player is missing can be run by you or by another player. " +
-      (m.growth ? "Boons and relics are ON for this map, and that is fixed too." : "Boons and relics are off for this map, and that is fixed too."), [
-      { label: "Begin the expedition", fn: () => deps.send({ type: "mapBegin" }) }, { label: "Not yet" },
-    ]);
-  });
-  b("mReroll", () => { selHex = null; swapFrom = null; deps.send({ type: "mapNew" }); });
-  const grow = document.getElementById("mGrowth") as HTMLInputElement | null;
-  if (grow) grow.onchange = () => deps.send({ type: "mapGrowth", on: grow.checked });
   el.querySelectorAll<HTMLElement>("[data-boon]").forEach((x) => (x.onclick = () => {
     const hero = x.dataset.hero!, name = x.dataset.name!;
     deps.ask(`${TEMPLATES[hero].name}: take ${name}?`, `${x.dataset.text} A boon cannot be changed once it is taken.`, [
@@ -487,14 +537,7 @@ function drawPanel(v: View, m: ViewMap) {
     navigator.clipboard?.writeText("VIR HIVE: RELICS FOUND\n" + lines.join("\n"));
     deps.toast("Copied: each relic, its rarity, who carries it, and what it would do at the table.");
   });
-  b("mSwap", () => { swapFrom = swapFrom === h.id ? null : h.id; lastPanel = ""; lastSvg = ""; renderMap(view!, me); });
-  b("mSeats", () => deps.resetSeats(taken, away));
   b("mTakeAll", () => deps.send({ type: "pickHero", all: true }));
-  b("mDiscard", () => deps.ask("Throw this map away?", "The map and everything done on it are gone. Loot already found is kept.", [
-    { label: "Throw it away", cls: "danger", fn: () => deps.send({ type: "mapDiscard" }) }, { label: "Cancel" },
-  ]));
-  const kind = document.getElementById("mKind") as HTMLSelectElement | null;
-  if (kind) kind.onchange = () => { kind.blur(); deps.send({ type: "mapSetKind", hex: h.id, kind: kind.value }); };
   el.querySelectorAll<HTMLElement>("[data-tonic]").forEach((x) => (x.onclick = (e) => { e.stopPropagation(); deps.send({ type: "mapTonic", hero: x.dataset.tonic }); }));
   el.querySelectorAll<HTMLElement>("[data-seat]").forEach((x) => (x.onclick = () => {
     const id = x.dataset.seat!;
@@ -503,22 +546,10 @@ function drawPanel(v: View, m: ViewMap) {
       else deps.send({ type: "pickHero", hero: id });
     } else if (me.role === "player") deps.pickSeat(id, taken[id]);
   }));
-  // lore editor
-  const lt = document.getElementById("mLT") as HTMLInputElement | null;
-  if (lt) {
-    const lx = document.getElementById("mLX") as HTMLTextAreaElement, ld = document.getElementById("mLD") as HTMLTextAreaElement;
-    const card = (): LoreCard => ({ title: lt.value.trim(), text: lx.value, dm: ld.value });
-    const sel = document.getElementById("mCard") as HTMLSelectElement;
-    sel.onchange = () => {
-      const c = library.find((x) => x.id === sel.value);
-      sel.blur();
-      if (c) deps.send({ type: "mapSetLore", hex: h.id, card: c });
-    };
-    b("mLSave", () => { (document.activeElement as HTMLElement | null)?.blur(); deps.send({ type: "mapSetLore", hex: h.id, card: card() }); deps.toast("This hex now holds “" + (card().title || "A strange place") + "”."); });
-    b("mLLib", () => { if (!card().title) return deps.toast("Give the card a title first."); deps.send({ type: "loreSave", card: card() }); });
-    b("mLNew", () => { lt.value = ""; lx.value = ""; ld.value = ""; lt.focus(); });
-  }
 }
+export function setPartyContext(v: View | null, who: Me) { view = v; me = who; }
+export type { Me, AskBtn, Deps };
+export const mapDeps = () => deps;
 
 /** Under a hero's card: the boons they have taken and the relics they carry. A relic can be clicked back into the pack. */
 function gainsRow(m: ViewMap, id: string): string {

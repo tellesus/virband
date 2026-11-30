@@ -146,7 +146,7 @@ export interface Instr {
   hpAt?: number; // Repair: its health when queued, to tell whether it was interrupted
 }
 
-export type Phase = "lobby" | "map" | "setup" | "players" | "dm" | "cleared" | "delveEnd";
+export type Phase = "lobby" | "map" | "chart" | "setup" | "players" | "dm" | "cleared" | "delveEnd";
 
 // The overworld ------------------------------------------------------------
 // A small map of hexes joined by paths. The party starts on the rim and works inward to the Heart.
@@ -202,8 +202,49 @@ export interface Overworld {
   boons?: Record<string, string[]>; // hero -> the boons they have taken
   owed?: Record<string, number>; // hero -> boon picks still to make
   boonRounds?: number; // how many times boons have been handed out (each makes every later room richer for the DM)
+  /** How many of those rounds were won out on the Dune Sea. The hive never saw them, so it does not answer them:
+   *  they make later fights at sea richer for the DM, not the hive's rooms. */
+  seaRounds?: number;
   relics?: { id: string; holder?: string; from: string }[]; // every relic found; no holder = still in the pack
   spent?: string[]; // once-between-camps relic powers already used
+}
+
+// ---- the chart of the Dune Sea (chart.ts): the campaign's top level. The hive map above is one place on it.
+/** What a mark in the sand holds: a dungeon (stable rock), a small outcropping (the sand moves these), or nothing. */
+export type MarkHolds = "dungeon" | "outcrop" | "sand";
+export interface ChartPlace {
+  id: number;
+  kind: "home" | "port" | "mark";
+  name: string;
+  x: number; y: number; // where it is drawn, on a 1000 by 640 chart
+  holds?: MarkHolds; // a mark only
+  dungeon?: string; // a mark holding a dungeon: which one (a key of DUNGEONS in chart.ts)
+  seed: number;
+  cleared?: boolean; // won (a dungeon) or picked clean (an outcropping)
+  seen?: boolean; // the party has sighted it and knows what it holds
+}
+export interface ChartLane { a: number; b: number; days: number; river?: boolean }
+/** What kind of fight at sea a delve is: at a place, on a lane, or on the stranded ship. */
+export type SeaKind = "dungeon" | "outcrop" | "travel" | "stranded";
+export interface Chart {
+  seed: number;
+  places: ChartPlace[];
+  lanes: ChartLane[];
+  at: number; // the place the Felis Margarita lies at
+  started: boolean; // false while the DM is still arranging it
+  day: number; // days since the expedition began
+  /** Seeded state for the travel cards and the boiler roll: saved, so taking a move back does not roll again. */
+  rng: number;
+  deck: string[]; // travel cards still to be drawn (reshuffled when it runs out)
+  /** Something met on a lane that the table has to answer before anything else happens. */
+  event: null | { card: "pirates" | "brood" | "sight" | "stranded"; sight?: number };
+  /** A port's card held up for everyone to read (the DM opens and closes it). */
+  showing: null | "queen" | "midhaven";
+  inHive: boolean; // the table is looking at the hive map, not the chart
+  /** The DM's own cards: the two ports, and the strange sights met at sea. All of it is his to rewrite. */
+  cards: { queen: LoreCard; midhaven: LoreCard; sights: LoreCard[] };
+  lastRoll?: { n: number; day: number }; // the last boiler roll, for the screen
+  shifts: number; // how many times the sand has moved
 }
 
 export interface HeroStats {
@@ -237,11 +278,16 @@ export interface Campaign {
   lifetime: Record<string, HeroStats>;
   history: { date: string; result: string; rooms: number; summary: string }[];
   map?: Overworld | null;
+  /** The chart of the Dune Sea, when the campaign is one. Then `map` above is its hive, with boons and relics on. */
+  chart?: Chart | null;
 }
 
 export interface Delve {
   hex?: number; // set when this delve is an encounter on the overworld map
   site?: string; // set when this is a fight on the surface (a key of SITES), not a delve into the hive
+  /** Set when a surface fight is part of the campaign on the chart: it carries the party's wounds, boons and relics
+   *  in and writes the result back. Missing for a fight started from the lobby, which stands alone. */
+  sea?: { kind: SeaKind; place?: number };
   /** A surface fight that comes in waves (SITES[site].waves): which wave is on the board (0-based), the round it
    *  arrived for, and how many of the DM's turns it is still owed before an empty board counts as beating it (a wave
    *  that has only just arrived has not been brought over the rail yet). */

@@ -888,6 +888,8 @@ export interface SiteDef {
   waveEvery?: number;
   /** Once the fight is on, more arrive over the rail: any free tile of the place that touches open sand. */
   rail?: boolean;
+  /** Not offered in the lobby: it is only ever met on the chart. */
+  hidden?: boolean;
 }
 /** What the DM may bring to a surface place right now (a place with waves widens its list wave by wave). */
 export const siteRoster = (site: string, wave?: number): string[] => {
@@ -976,6 +978,30 @@ export const SITES: Record<string, SiteDef> = {
     },
     button: "The boiler's blown!",
     blurb: "The Felis Margarita lies stranded with her boiler under repair, and the party holds the deck against three waves of sand pirates, each harder than the last. A wave comes when the one before is beaten, or four rounds after it at the latest.",
+  },
+  brood: {
+    // Met on a sea lane of the chart (a travel card): hydra young with no mother. This game's addition.
+    room: "The Felis Margarita, Among the Young",
+    look: "deck",
+    hidden: true,
+    rosterName: "Out of the sand",
+    roster: ["hatchling"],
+    intro: "The sand round the hull begins to boil. Small heads break the surface on every side: a brood of hydra young, and the Felis Margarita has sailed into the middle of it.",
+    budget: 2,
+    place: "Place on the deck, or in the open sand for what swims in it.",
+    boarding: "a tile of open sand, where what swims in it comes up",
+    surfacing: true,
+    banner: "THE SAND MOVES", turn: "The Brood's Turn", moving: "The sand moves…",
+    won: "The last of the brood slides back under. The sand lies still.",
+    lost: "The party has fallen. The brood has the deck.",
+    titles: { won: "THE BROOD IS BEATEN", fled: "THE FELIS MARGARITA PULLS CLEAR", lost: "THE DECK IS LOST" },
+    notes: {
+      won: "Whatever is left of them has gone deep. The paddlewheels bite and the Felis Margarita sails on.",
+      fled: "The wheels bite and she pulls clear of the boiling sand. The party keeps what it took.",
+      lost: "The party is beaten on its own deck. Half the coin from this fight is lost with it.",
+    },
+    button: "A brood in the sand",
+    blurb: "One fight against hydra young, with the Felis Margarita alone in open sand.",
   },
   outcrop: {
     room: "A Nameless Outcropping",

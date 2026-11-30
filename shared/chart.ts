@@ -1,0 +1,543 @@
+// The chart of the Dune Sea: the campaign's top level. The party sails the Felis Margarita from Sanspire along sea
+// lanes, past marks in the sand that hold a dungeon, a small outcropping or nothing, to Midhaven and back. The hive
+// (the hex map in overworld.ts) is a short walk from Sanspire and is the campaign's end. This file makes the chart and
+// applies what the party does on it; the fights themselves are the surface fights in engine.ts (SITES in data.ts).
+//
+// The party's own state (who is in it, wounds, boons, relics, the hive's generations) lives on the hive map, which a
+// chart always has, with boons and relics switched on. The chart only adds where the ship is and what day it is.
+//
+// The DM makes no moves here once the expedition has begun: the travel cards, the shifting sand and the days are all
+// dealt by the game from a seed that is saved with the chart.
+
+import type { Chart, ChartPlace, Game, GameEvent, GemType, LoreCard, Overworld } from "./types";
+import { GEM_TYPES } from "./types";
+import { MERCENARIES, PARTY_MAX, ROSTER, SITES, TEMPLATES, treasureGold } from "./data";
+import { SEA_RULES, log, returnToLobby, seaDays, startSurface } from "./engine";
+import type { Result } from "./engine";
+import { dealCacheRelics, mapMaxHp } from "./growth";
+import { generateMap, seaGrowthBudget, mapHp, mapParty } from "./overworld";
+
+// ---------------------------------------------------------------- the plan (tune here)
+export const CHART_PLAN = {
+  /** Generations the hive already has when a campaign begins: it has been at this a long time. A stand-alone hive
+   *  map starts at 0 and is unchanged. */
+  hiveHead: 6,
+  /** The travel deck: one card is drawn for each lane sailed, and the deck is reshuffled when it runs out. */
+  deck: { calm: 5, pirates: 2, brood: 1, wreck: 2, sight: 2 } as Record<string, number>,
+  boilerDie: 20, // outrunning rolls this die
+  boilerBreaks: 1, // ...and the boiler breaks on this or lower
+  wreckGem: 0.35, // chance a wreck holds a gemstone too
+};
+export { SEA_RULES };
+
+/** The three dungeons on a chart. For now each is one fight (a key of SITES); the names are placeholders. */
+export const DUNGEONS: Record<string, { name: string; site: string; blurb: string }> = {
+  anchorage: { name: "The Pirates' Anchorage", site: "deck", blurb: "Sand pirates lie up here between raids, and their ship comes out to meet whoever comes close." },
+  hydra: { name: "The Hydra's Ground", site: "hydra", blurb: "Wrecks lie thick here, and none of them was sunk by weather. Something large hunts this stretch of sand." },
+  burning: { name: "The Burning Rock", site: "outcrop", blurb: "Stable rock that glows at night. Things of earth and fire come up out of it, and there are gems in the stone." },
+};
+
+/** What each kind of stop is called and what the players are told about it. */
+export const PLACE_INFO: Record<string, { name: string; blurb: string }> = {
+  home: { name: "Sanspire", blurb: "Home port: the trade ring at the edge of the Thri-Kreen city. Rest here, and walk from here to the hive." },
+  port: { name: "Midhaven", blurb: "The far port, on Lake Desire. The church of Celenthia mends anyone who asks, and asks nothing for it." },
+  dungeon: { name: "A dungeon", blurb: "Stable rock. Winning here teaches every hero a boon." },
+  outcrop: { name: "An outcropping", blurb: "Bare rock the sand has uncovered, for now. One fight, and gems in the stone for whoever is left." },
+  sand: { name: "Open sand", blurb: "Nothing here but a mark on the chart. If there was rock, the sand has it now." },
+  unknown: { name: "Uncharted", blurb: "A mark on the chart. Nobody aboard knows what is there until it is sighted from the next stop." },
+};
+export const TRAVEL_INFO: Record<string, { name: string; text: string }> = {
+  calm: { name: "A quiet run", text: "Nothing but dunes, sky and the beat of the paddlewheels." },
+  wreck: { name: "A wreck", text: "A dead sandship lies half under, her panels still holding her up." },
+  pirates: { name: "Sails astern", text: "A sailing sandship has turned to follow, and she is flying no colours. Fight her on the deck, or use the Felis Margarita's speed and outrun her." },
+  brood: { name: "The sand boils", text: "Small heads break the surface all round the hull: a brood of hydra young. Fight them off the deck, or open the throttle and outrun them." },
+  sight: { name: "A strange sight", text: "" },
+  stranded: { name: "The boiler's blown", text: "The boiler was pushed too hard. The Felis Margarita lies stranded while it is mended, and every sail in sight is turning toward her." },
+};
+
+/** Strange sights met at sea. Placeholders: they say nothing that is true of the DM's world until he rewrites them. */
+export const DEFAULT_SIGHTS: LoreCard[] = [
+  { id: "glass", title: "Glass in the sand", text: "Off the bow the dunes glitter. A wide sheet of fused glass lies on the surface, where nothing that heavy should stay up, and the paddlewheels ring on it as the ship crosses.", dm: "A placeholder from the game's author. Rewrite it, or tell your own." },
+  { id: "stillsail", title: "A sail that does not move", text: "A sandship lies on the horizon with every sail set, making no way at all. Nobody answers a hail.", dm: "A placeholder from the game's author. Rewrite it, or tell your own." },
+  { id: "lights", title: "Lights at night", text: "After dark there are lights out on the sand, low and steady, keeping pace with the ship. By morning they are gone.", dm: "A placeholder from the game's author. Rewrite it, or tell your own." },
+];
+const BLANK_QUEEN: LoreCard = { id: "queen", title: "The Queen's audience", text: "", dm: "Yours to write: what Primordia says when the party comes before her." };
+const BLANK_MIDHAVEN: LoreCard = { id: "midhaven", title: "Midhaven", text: "", dm: "Yours to write: what the party finds ashore." };
+
+// ---------------------------------------------------------------- generation
+function mulberry(seed: number) {
+  let s = seed >>> 0;
+  return () => {
+    let t = (s += 0x6d2b79f5);
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+/** The chart's own dice: one step of its saved state. */
+function draw(ch: Chart): number {
+  let t = (ch.rng = (ch.rng + 0x6d2b79f5) >>> 0);
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+function freshDeck(ch: Chart): string[] {
+  const cards = Object.entries(CHART_PLAN.deck).flatMap(([k, n]) => Array.from({ length: n }, () => k));
+  for (let i = cards.length - 1; i > 0; i--) {
+    const j = Math.floor(draw(ch) * (i + 1));
+    [cards[i], cards[j]] = [cards[j], cards[i]];
+  }
+  return cards;
+}
+
+export const HOME = 0, PORT = 1;
+/** Where the six marks lie: three along the northern lane, three along the southern. */
+const MARKS = [[300, 165], [520, 122], [722, 198], [282, 500], [508, 540], [736, 498]];
+
+/** Make a chart. The ports and the lanes are always the same; what each mark holds is dealt from the seed. */
+export function generateChart(seed: number): Chart {
+  const rnd = mulberry(seed);
+  const places: ChartPlace[] = [
+    { id: HOME, kind: "home", name: PLACE_INFO.home.name, x: 108, y: 318, seed: 0, seen: true },
+    { id: PORT, kind: "port", name: PLACE_INFO.port.name, x: 884, y: 372, seed: 0, seen: true },
+  ];
+  // three dungeons and three small outcroppings, in a dealt order
+  const holds: { holds: "dungeon" | "outcrop"; dungeon?: string }[] = [
+    ...Object.keys(DUNGEONS).map((k) => ({ holds: "dungeon" as const, dungeon: k })),
+    { holds: "outcrop" }, { holds: "outcrop" }, { holds: "outcrop" },
+  ];
+  for (let i = holds.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [holds[i], holds[j]] = [holds[j], holds[i]]; }
+  MARKS.forEach(([x, y], i) => {
+    const h = holds[i];
+    places.push({
+      id: 2 + i, kind: "mark", name: h.dungeon ? DUNGEONS[h.dungeon].name : PLACE_INFO.outcrop.name,
+      x: Math.round(x + (rnd() - 0.5) * 44), y: Math.round(y + (rnd() - 0.5) * 36),
+      holds: h.holds, ...(h.dungeon ? { dungeon: h.dungeon } : {}), seed: Math.floor(rnd() * 1e9),
+    });
+  });
+  const lane = (a: number, b: number, days = 1, river = false) => ({ a, b, days, ...(river ? { river: true } : {}) });
+  const ch: Chart = {
+    seed, places,
+    lanes: [lane(HOME, 2), lane(2, 3), lane(3, 4), lane(4, PORT), lane(HOME, 5), lane(5, 6), lane(6, 7), lane(7, PORT), lane(HOME, PORT, 2, true)],
+    at: HOME, started: false, day: 0, rng: (seed ^ 0x5ea5eed) >>> 0, deck: [], event: null, showing: null, inHive: false,
+    cards: { queen: { ...BLANK_QUEEN }, midhaven: { ...BLANK_MIDHAVEN }, sights: DEFAULT_SIGHTS.map((c) => ({ ...c })) },
+    shifts: 0,
+  };
+  ch.deck = freshDeck(ch);
+  return ch;
+}
+
+// ---------------------------------------------------------------- reading the chart
+export const laneBetween = (ch: { lanes: Chart["lanes"] }, a: number, b: number) => ch.lanes.find((l) => (l.a === a && l.b === b) || (l.a === b && l.b === a));
+export const lanesFrom = (ch: { lanes: Chart["lanes"] }, id: number) => ch.lanes.filter((l) => l.a === id || l.b === id).map((l) => (l.a === id ? l.b : l.a));
+/** What a place is to look at: a port's own kind, or what a mark holds. */
+export const placeLook = (p: ChartPlace): string => (p.kind === "mark" ? p.holds ?? "sand" : p.kind);
+/** Is there a fight to be had by landing here? */
+export const canLand = (p: ChartPlace) => p.kind === "mark" && (p.holds === "dungeon" || p.holds === "outcrop") && !p.cleared;
+/** Days until the hive's next generation, as the chart counts them. */
+export const daysToGeneration = (ch: Chart) => SEA_RULES.daysPerGeneration - (ch.day % SEA_RULES.daysPerGeneration);
+
+/** Why the ship cannot sail from where she lies to `to` right now, or null if she can. */
+export function sailBlocked(g: Game, to: number): string | null {
+  const ch = g.campaign.chart, m = g.campaign.map;
+  if (!ch || !m) return "No chart is open.";
+  if (!ch.started) return "The DM is still arranging the chart.";
+  if (m.won) return "The hive is dead. There is nothing left to sail for.";
+  if (ch.event) return "Something is happening out here. Deal with it first.";
+  if (ch.showing) return "Listen first.";
+  if (!ch.places[to] || to === ch.at) return "Pick a place joined to this one by a lane.";
+  if (!laneBetween(ch, ch.at, to)) return "No lane runs there from here.";
+  return null;
+}
+export const chartMoves = (g: Game) => (g.campaign.chart ? lanesFrom(g.campaign.chart, g.campaign.chart.at).filter((id) => !sailBlocked(g, id)) : []);
+
+// ---------------------------------------------------------------- actions
+let EV: GameEvent[] = [];
+export type ChartResult = Result & { fight?: boolean };
+const done = (extra: Partial<ChartResult> = {}): ChartResult => ({ ok: true, events: EV, ...extra });
+const fail = (error: string): ChartResult => ({ ok: false, error, events: [] });
+const ev = (what: string, more: Record<string, unknown> = {}) => EV.push({ t: "chart", what, ...more } as any);
+
+function open(g: Game): { ch: Chart; m: Overworld } | null {
+  const ch = g.campaign.chart, m = g.campaign.map;
+  return g.phase === "chart" && ch && m ? { ch, m } : null;
+}
+/** The party sights whatever lies one lane away from where the ship is. */
+function sight(ch: Chart) {
+  ch.places[ch.at].seen = true;
+  for (const id of lanesFrom(ch, ch.at)) ch.places[id].seen = true;
+}
+
+/** Chart a new campaign and open it for the DM to arrange. One expedition at a time: a hive map under way stays. */
+export function newChart(g: Game, seed: number, cards: LoreCard[]): ChartResult {
+  EV = [];
+  if (g.phase !== "lobby" && g.phase !== "chart") return fail("Finish the delve first.");
+  const m = g.campaign.map, ch = g.campaign.chart;
+  if (ch?.started && !m?.won) return fail("A campaign on the Dune Sea is already under way. Open the chart, or throw it away first.");
+  if (!ch && m?.started && !m.won) return fail("An expedition into the hive is under way. There is one expedition at a time: finish it, or throw that map away first.");
+  const hive = generateMap((seed ^ 0x9e3779b9) >>> 0, cards);
+  hive.growth = true;
+  dealCacheRelics(hive);
+  hive.clock = CHART_PLAN.hiveHead;
+  g.campaign.map = hive;
+  g.campaign.chart = generateChart(seed);
+  g.phase = "chart";
+  g.room = null; g.delve = null; g.units = [];
+  log(g, "A chart of the Dune Sea is drawn, from Sanspire to Midhaven.");
+  return done();
+}
+
+/** Before the expedition starts the DM may trade what two marks hold. The ports stay where they are. */
+export function chartSwap(g: Game, a: number, b: number): ChartResult {
+  EV = [];
+  const o = open(g);
+  if (!o) return fail("No chart is open.");
+  if (o.ch.started) return fail("The expedition has begun. The chart is fixed now.");
+  const A = o.ch.places[a], B = o.ch.places[b];
+  if (!A || !B || a === b) return fail("Pick two different marks.");
+  if (A.kind !== "mark" || B.kind !== "mark") return fail("The ports stay where they are.");
+  for (const key of ["holds", "dungeon", "name", "seed"] as const) {
+    const t = (A as any)[key];
+    if ((B as any)[key] === undefined) delete (A as any)[key]; else (A as any)[key] = (B as any)[key];
+    if (t === undefined) delete (B as any)[key]; else (B as any)[key] = t;
+  }
+  return done();
+}
+
+/** The DM may rename any place, and rewrite the port cards and the strange sights, at any time. */
+export function chartRename(g: Game, place: number, name: string): ChartResult {
+  EV = [];
+  const ch = g.campaign.chart;
+  if (!ch) return fail("No chart is open.");
+  const p = ch.places[place];
+  const n = String(name ?? "").trim().slice(0, 60);
+  if (!p || !n) return fail("Give it a name.");
+  p.name = n;
+  return done();
+}
+export function chartSetCard(g: Game, key: string, card: Partial<LoreCard>): ChartResult {
+  EV = [];
+  const ch = g.campaign.chart;
+  if (!ch) return fail("No chart is open.");
+  const clip = (s: unknown, n: number) => String(s ?? "").slice(0, n);
+  const made = (old: LoreCard): LoreCard => ({ id: old.id, title: clip(card.title, 80).trim() || old.title, text: clip(card.text, 2000), dm: clip(card.dm, 2000) });
+  if (key === "queen") ch.cards.queen = made(ch.cards.queen);
+  else if (key === "midhaven") ch.cards.midhaven = made(ch.cards.midhaven);
+  else {
+    const i = /^sight(\d+)$/.exec(key);
+    const n = i ? parseInt(i[1], 10) : -1;
+    if (n < 0 || n > ch.cards.sights.length || n >= 12) return fail("No such card.");
+    if (n === ch.cards.sights.length) ch.cards.sights.push(made({ id: "sight" + n, title: "A strange sight", text: "", dm: "" }));
+    else ch.cards.sights[n] = made(ch.cards.sights[n]);
+  }
+  return done();
+}
+
+/** Begin: whoever is seated now is the party, for the whole campaign. */
+export function chartBegin(g: Game, seated: string[]): ChartResult {
+  EV = [];
+  const o = open(g);
+  if (!o) return fail("No chart is open.");
+  const { ch, m } = o;
+  if (ch.started) return fail("The expedition has already begun.");
+  const party = ROSTER.filter((id) => seated.includes(id));
+  if (!party.length) return fail("Nobody has picked a hero. The party is whoever is seated when the expedition begins, and it stays that way for the whole campaign.");
+  if (party.length > PARTY_MAX) return fail(`A party is ${PARTY_MAX} at most.`);
+  m.party = party;
+  m.started = true;
+  ch.started = true;
+  sight(ch);
+  const names = party.map((id) => TEMPLATES[id].name);
+  log(g, `The Felis Margarita lies at Sanspire with steam up. Aboard: ${names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1] : names[0]}.`);
+  const hired = party.filter((id) => MERCENARIES.includes(id)).map((id) => TEMPLATES[id].name);
+  if (hired.length) log(g, `${hired.join(" and ")} ${hired.length > 1 ? "have" : "has"} signed on for a share of the gold.`);
+  log(g, `The hive is a short walk east and open from the first day. Out on the sand are boons, relics and gems; but every ${SEA_RULES.daysPerGeneration} days away is another generation of Vir.`);
+  ev("begin");
+  return done();
+}
+
+/** While the ship lay in port the sand moved: one small outcropping is covered and, where there is room, another uncovered. */
+function shiftSands(g: Game, ch: Chart) {
+  const marks = ch.places.filter((p) => p.kind === "mark");
+  const rock = marks.filter((p) => p.holds === "outcrop");
+  const bare = marks.filter((p) => p.holds === "sand");
+  const unlanded = rock.filter((p) => !p.cleared);
+  const from = unlanded.length ? unlanded : rock;
+  const sink = from.length ? from[Math.floor(draw(ch) * from.length)] : undefined;
+  const rise = bare.length ? bare[Math.floor(draw(ch) * bare.length)] : undefined;
+  if (!sink && !rise) return;
+  if (sink) { sink.holds = "sand"; sink.name = PLACE_INFO.sand.name; delete sink.cleared; sink.seen = false; }
+  if (rise) { rise.holds = "outcrop"; rise.name = PLACE_INFO.outcrop.name; rise.seed = Math.floor(draw(ch) * 1e9); delete rise.cleared; rise.seen = false; }
+  ch.shifts++;
+  log(g, "While the Felis Margarita lay in port the sands moved. What the chart shows of the small outcroppings cannot be trusted until they are sighted again.");
+  ev("shift");
+}
+
+/** Sail one lane. A travel card is drawn on the way; arriving in port lets the sand shift. */
+export function chartSail(g: Game, to: number): ChartResult {
+  EV = [];
+  const o = open(g);
+  if (!o) return fail("No chart is open.");
+  const why = sailBlocked(g, to);
+  if (why) return fail(why);
+  const { ch, m } = o;
+  const lane = laneBetween(ch, ch.at, to)!;
+  const dest = ch.places[to];
+  ev("sail", { from: ch.at, to, days: lane.days });
+  ch.at = to;
+  log(g, `The Felis Margarita makes ${dest.kind === "mark" && !dest.seen ? "the next mark" : dest.name}${lane.river ? " along the Widebloom" : ""}: ${lane.days} day${lane.days > 1 ? "s" : ""} under steam.`);
+  seaDays(g, lane.days);
+  // the card for this lane
+  if (!ch.deck.length) ch.deck = freshDeck(ch);
+  const card = ch.deck.shift()!;
+  const info = TRAVEL_INFO[card];
+  if (card === "wreck") {
+    const gold = treasureGold("hoard", 4, (sides) => 1 + Math.floor(draw(ch) * sides));
+    const gem: GemType | undefined = draw(ch) < CHART_PLAN.wreckGem ? GEM_TYPES[Math.floor(draw(ch) * GEM_TYPES.length)] : undefined;
+    const inv = g.campaign.inventory;
+    inv.gold += gold;
+    if (gem) inv.gems[gem]++;
+    log(g, `${info.name}. ${info.text} The party takes off her ${gold.toLocaleString("en-US")} gold${gem ? ` and a ${gem}` : ""}.`);
+    ev("card", { card, gold, gem });
+  } else if (card === "pirates" || card === "brood") {
+    ch.event = { card };
+    log(g, `${info.name}. ${info.text}`);
+    ev("card", { card });
+  } else if (card === "sight" && ch.cards.sights.length) {
+    const n = Math.floor(draw(ch) * ch.cards.sights.length);
+    ch.event = { card: "sight", sight: n };
+    log(g, `On the way: ${ch.cards.sights[n].title}.`);
+    ev("card", { card });
+  } else {
+    log(g, `${TRAVEL_INFO.calm.name}. ${TRAVEL_INFO.calm.text}`);
+    ev("card", { card: "calm" });
+  }
+  if (dest.kind !== "mark") shiftSands(g, ch);
+  sight(ch);
+  if (dest.kind === "mark") log(g, dest.holds === "sand" ? "The mark is open sand. If there was rock here, it is covered." : dest.cleared ? `${dest.name}: the party has been here already.` : `${dest.name} lies off the bow.`);
+  void m;
+  return done();
+}
+
+/** The DM settles a strange sight. Gifts and setbacks can be stacked; "done" sails on. */
+export function chartSight(g: Game, what: string): ChartResult {
+  EV = [];
+  const o = open(g);
+  if (!o || o.ch.event?.card !== "sight") return fail("Nothing is being told.");
+  const { ch, m } = o;
+  const inv = g.campaign.inventory;
+  switch (what) {
+    case "gold": {
+      const n = treasureGold("hoard", 4, (sides) => 1 + Math.floor(draw(ch) * sides));
+      inv.gold += n; log(g, `The party comes away ${n.toLocaleString("en-US")} gold richer.`);
+      ev("loot", { gold: n });
+      break;
+    }
+    case "gem": {
+      const gem: GemType = GEM_TYPES[Math.floor(draw(ch) * GEM_TYPES.length)];
+      inv.gems[gem]++; log(g, `The party comes away with a ${gem}.`);
+      ev("loot", { gem });
+      break;
+    }
+    case "reagents":
+      inv.reagents += 2; log(g, "The party comes away with 2 reagents.");
+      ev("loot", { reagents: 2 });
+      break;
+    case "mend":
+      for (const id of mapParty(m)) m.heroes[id] = { hp: Math.min(mapMaxHp(m, id), mapHp(m, id) + Math.ceil(mapMaxHp(m, id) * 0.5)) };
+      log(g, "The party sails on stronger than it came.");
+      ev("mend");
+      break;
+    case "delay":
+      log(g, "It costs the party a day.");
+      seaDays(g, 1);
+      ev("day");
+      break;
+    case "done":
+      ch.event = null;
+      break;
+    default:
+      return fail("Unknown outcome.");
+  }
+  return done();
+}
+
+/** Start a fight at sea with the party of the expedition. The result goes back to the chart when it ends. */
+function fight(g: Game, m: Overworld, party: string[], site: string, seed: number, sea: { kind: "dungeon" | "outcrop" | "travel" | "stranded"; place?: number }, extra = 0): ChartResult {
+  const heroes = mapParty(m).filter((id) => party.includes(id));
+  if (!heroes.length) return fail("Nobody is seated. At least one hero has to be aboard.");
+  const r = startSurface(g, site, heroes, seed, { ...sea, bonus: seaGrowthBudget(m) + extra });
+  return { ...r, events: [...EV, ...r.events], fight: r.ok };
+}
+
+/** Answer what was met on the lane with steel: the pirates, the brood, or (after a 1 on the boiler) the three waves. */
+export function chartFight(g: Game, party: string[]): ChartResult {
+  EV = [];
+  const o = open(g);
+  if (!o) return fail("No chart is open.");
+  const { ch, m } = o;
+  const card = ch.event?.card;
+  if (card !== "pirates" && card !== "brood" && card !== "stranded") return fail("There is nothing to fight out here.");
+  const site = card === "pirates" ? "deck" : card === "brood" ? "brood" : "stranded";
+  if (!mapParty(m).some((id) => party.includes(id))) return fail("Nobody is seated. At least one hero has to be aboard.");
+  const seed = Math.floor(draw(ch) * 1e9);
+  const kind = site === "stranded" ? "stranded" : "travel";
+  ch.event = null;
+  const r = fight(g, m, party, site, seed, { kind });
+  if (!r.ok) ch.event = { card };
+  return r;
+}
+
+/**
+ * Use the Felis Margarita's speed to outrun what is following. She is experimental: on a 1 the boiler was pushed too
+ * hard, and while it is mended the party holds the deck against three waves (the DM's rule of 2026-11-29).
+ */
+export function chartOutrun(g: Game, party: string[]): ChartResult {
+  EV = [];
+  const o = open(g);
+  if (!o) return fail("No chart is open.");
+  const { ch, m } = o;
+  const card = ch.event?.card;
+  if (card !== "pirates" && card !== "brood") return fail("There is nothing to outrun.");
+  if (!mapParty(m).some((id) => party.includes(id))) return fail("Nobody is seated. At least one hero has to be aboard.");
+  const n = 1 + Math.floor(draw(ch) * CHART_PLAN.boilerDie);
+  ch.lastRoll = { n, day: ch.day };
+  ev("roll", { n, die: CHART_PLAN.boilerDie, broke: n <= CHART_PLAN.boilerBreaks });
+  if (n > CHART_PLAN.boilerBreaks) {
+    ch.event = null;
+    log(g, `The throttle goes wide open (the boiler roll: ${n} on a d${CHART_PLAN.boilerDie}). The paddlewheels bite, and ${card === "pirates" ? "the sail astern falls away until it is gone" : "the boiling sand falls astern"}.`);
+    return done();
+  }
+  log(g, `The throttle goes wide open (the boiler roll: ${n} on a d${CHART_PLAN.boilerDie}). ${TRAVEL_INFO.stranded.text}`);
+  const seed = Math.floor(draw(ch) * 1e9);
+  ch.event = null;
+  const r = fight(g, m, party, "stranded", seed, { kind: "stranded" });
+  if (!r.ok) ch.event = { card: "stranded" }; // (it still has to be fought: the ship cannot move)
+  return r;
+}
+
+/** Go ashore where the ship lies: a dungeon's fight, or a small outcropping's. */
+export function chartLand(g: Game, party: string[]): ChartResult {
+  EV = [];
+  const o = open(g);
+  if (!o) return fail("No chart is open.");
+  const { ch, m } = o;
+  if (!ch.started || m.won || ch.event || ch.showing) return fail("Not now.");
+  const p = ch.places[ch.at];
+  if (!canLand(p)) return fail("There is nothing to land for here.");
+  const dungeon = p.holds === "dungeon";
+  const site = dungeon ? DUNGEONS[p.dungeon ?? ""]?.site ?? "outcrop" : "outcrop";
+  if (!SITES[site]) return fail("No such place.");
+  return fight(g, m, party, site, p.seed, { kind: dungeon ? "dungeon" : "outcrop", place: p.id }, dungeon ? SEA_RULES.dungeonBudget : 0);
+}
+
+const inPort = (ch: Chart) => ch.places[ch.at].kind !== "mark";
+
+/** A full rest in port: everyone whole and Knife Handle's gift restored. It costs a day. */
+export function chartRest(g: Game): ChartResult {
+  EV = [];
+  const o = open(g);
+  if (!o) return fail("No chart is open.");
+  const { ch, m } = o;
+  if (!ch.started || m.won || ch.event || ch.showing) return fail("Not now.");
+  if (!inPort(ch)) return fail("There is no resting out on the sand. Make port first.");
+  const hurt = mapParty(m).some((id) => mapHp(m, id) < mapMaxHp(m, id));
+  if (!hurt && !m.resurrectUsed && !m.spent?.length) return fail("Nobody needs the rest.");
+  m.heroes = {};
+  m.resurrectUsed = false;
+  if (m.spent) m.spent = [];
+  log(g, `The party takes a day ashore at ${ch.places[ch.at].name} and wakes whole.`);
+  seaDays(g, SEA_RULES.restDays);
+  ev("rest");
+  return done();
+}
+
+/** Midhaven only: the church of Celenthia mends wounds for nothing, and it takes no time. It restores nothing else. */
+export function chartChurch(g: Game): ChartResult {
+  EV = [];
+  const o = open(g);
+  if (!o) return fail("No chart is open.");
+  const { ch, m } = o;
+  if (!ch.started || m.won || ch.event || ch.showing) return fail("Not now.");
+  if (ch.places[ch.at].kind !== "port") return fail("The church of Celenthia is at Midhaven.");
+  if (!mapParty(m).some((id) => mapHp(m, id) < mapMaxHp(m, id))) return fail("Nobody is hurt.");
+  m.heroes = {};
+  log(g, "The sisters of Celenthia see to every wound and ask nothing for it.");
+  ev("church");
+  return done();
+}
+
+/** The DM holds a port's card up for everyone to read, or puts it down again. */
+export function chartShow(g: Game, which: string | null): ChartResult {
+  EV = [];
+  const o = open(g);
+  if (!o) return fail("No chart is open.");
+  const { ch } = o;
+  if (which === null) { ch.showing = null; return done(); }
+  if (!ch.started || ch.event) return fail("Not now.");
+  const kind = ch.places[ch.at].kind;
+  if (which === "queen" && kind === "home") ch.showing = "queen";
+  else if (which === "midhaven" && kind === "port") ch.showing = "midhaven";
+  else return fail("The party is not there.");
+  ev("show");
+  return done();
+}
+
+/** Walk from Sanspire to the hive (the hex map). Before the expedition begins only the DM goes, to arrange it. */
+export function chartToHive(g: Game): ChartResult {
+  EV = [];
+  const o = open(g);
+  if (!o) return fail("No chart is open.");
+  const { ch } = o;
+  if (ch.started) {
+    if (ch.at !== HOME) return fail("The hive is a short walk east of Sanspire. Make port there first.");
+    if (ch.event || ch.showing) return fail("Not now.");
+    log(g, "The party walks east from Sanspire, onto stable ground, to the mouth of the hive.");
+  }
+  ch.inHive = true;
+  g.phase = "map";
+  ev("hive");
+  return done();
+}
+/** Back out of the hive to Sanspire, by the hex the party came in at. */
+export function hiveToChart(g: Game): ChartResult {
+  EV = [];
+  const ch = g.campaign.chart, m = g.campaign.map;
+  if (g.phase !== "map" || !ch || !m) return fail("The party is not in a hive that lies on a chart.");
+  if (m.started) {
+    if (m.lore !== null) return fail("Finish what is happening here first.");
+    if (m.hexes[m.at]?.kind !== "entrance") return fail("The way out is the way the party came in. Go back to the entrance.");
+    log(g, "The party climbs out of the hive and walks back to Sanspire.");
+  }
+  ch.inHive = false;
+  g.phase = "chart";
+  ev("hive");
+  return done();
+}
+
+/** Put the chart away for the night (it is kept), or bring it back out to wherever the table was. */
+export function chartClose(g: Game): ChartResult {
+  EV = [];
+  if (g.phase !== "chart") return fail("No chart is open.");
+  returnToLobby(g);
+  return done();
+}
+export function chartOpen(g: Game): ChartResult {
+  EV = [];
+  if (g.phase !== "lobby") return fail("Finish the delve first.");
+  const ch = g.campaign.chart;
+  if (!ch || !g.campaign.map) return fail("There is no chart yet.");
+  g.phase = ch.inHive ? "map" : "chart";
+  return done();
+}
+export function chartDiscard(g: Game): ChartResult {
+  EV = [];
+  if (g.phase !== "lobby" && g.phase !== "chart" && g.phase !== "map") return fail("Finish the delve first.");
+  if (!g.campaign.chart) return fail("There is no chart.");
+  g.campaign.chart = null;
+  g.campaign.map = null;
+  returnToLobby(g);
+  log(g, "The chart is thrown away.");
+  return done();
+}
+

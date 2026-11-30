@@ -1,5 +1,5 @@
 import type {
-  Action, Campaign, Delve, GameEvent, Game, GemType, HeroStats, Item, Ledger, MapHex, Phase, Pos, Room, RoomKind,
+  Action, Campaign, Delve, GameEvent, Game, GemType, HeroStats, Item, Ledger, MapHex, Overworld, Phase, Pos, Room, RoomKind, SeaKind,
   Tile, Unit, TrapKind, Fx, AbilityDef, Instr, Terrain,
 } from "./types";
 import { GEM_TYPES } from "./types";
@@ -9,7 +9,7 @@ import {
 } from "./data";
 import { d20, pick, rand, randInt, rollDice } from "./rng";
 import { generateRoom, generateSite } from "./mapgen";
-import { GROWTH_RULES, gearOf, growthOn, hoardRelic, owePicks } from "./growth";
+import { GROWTH_RULES, gearOf, growthOn, hoardRelic, owePicks, unfoundRelic } from "./growth";
 import { DIR_NAMES, GLITCH_ACT, GLITCH_HIDE, PROGRAM_SLOTS, dirToward, laneTiles, programOrigin, programShape, type Grid } from "./program";
 
 // ================================================================ helpers
@@ -248,7 +248,7 @@ function applyKit(u: Unit) {
  * every room, so this runs each time. Only ever in a map encounter on a map with growth switched on.
  */
 function applyGear(g: Game, u: Unit) {
-  const gear = mapHex(g) ? gearOf(g.campaign.map, u.templ) : null;
+  const gear = expeditionMap(g) ? gearOf(g.campaign.map, u.templ) : null;
   if (!gear) return;
   u.mods = { ...gear.mods };
   u.gearTags = [...gear.tags];
@@ -2486,6 +2486,7 @@ function finalizeDelve(g: Game) {
   const sum = ledgerSummary(g);
   d.pending = d.site || (hex && hex.kind !== "delve") ? [] : ADAPTATIONS.filter((a) => !c.adaptations.includes(a.id) && a.test(sum)).map((a) => a.id);
   if (hex) finishMapEncounter(g, hex);
+  else if (d.sea) finishSeaEncounter(g);
   c.history.push({
     date: new Date().toISOString(),
     result: d.result!,
@@ -2503,9 +2504,32 @@ export const MAP_RULES = {
   ringBudget: [5, 2, 0], // extra DM budget by ring: the Heart, the inner ring, the rim
 };
 
-/** A map encounter ended: write the result back to the map (wounds, the hex, nodes, the hive's clock). */
-function finishMapEncounter(g: Game, hex: MapHex) {
-  const m = g.campaign.map!;
+/** Numbers for the chart of the Dune Sea (the rest are in CHART_PLAN in chart.ts). Days are what feed the hive. */
+export const SEA_RULES = {
+  daysPerGeneration: 3, // while the party is away, the hive breeds a generation every this many days
+  dungeonDays: 1, // a dungeon takes the rest of the day
+  lossDays: 1, // a fight lost at sea costs a day of licking wounds
+  repairDays: 1, // mending the boiler
+  restDays: 1, // a full rest in port
+  dungeonBudget: 6, // extra DM budget in a dungeon's fight, over a small outcropping's
+};
+
+/** Days pass on the chart. Inside the hive's bubble that is a long time: every few days is another generation. */
+export function seaDays(g: Game, n: number) {
+  const ch = g.campaign.chart, m = g.campaign.map;
+  if (!ch || !m || n <= 0) return;
+  const per = SEA_RULES.daysPerGeneration;
+  const before = Math.floor(ch.day / per);
+  ch.day += n;
+  const gens = Math.floor(ch.day / per) - before;
+  if (gens > 0 && !m.won) {
+    m.clock += gens;
+    log(g, `Day ${ch.day} on the Dune Sea. Inside the hive, where time runs fast, ${gens > 1 ? gens + " more generations have" : "another generation has"} been bred.`);
+  }
+}
+
+/** A fight is over: what the party walks away with in its bodies goes back to the expedition. */
+function writeWounds(g: Game, m: Overworld) {
   const d = g.delve!;
   const won = d.result === "victory";
   for (const hu of heroes(g)) {
@@ -2517,6 +2541,51 @@ function finishMapEncounter(g: Game, hex: MapHex) {
   }
   m.resurrectUsed = d.resurrectUsed;
   if (growthOn(m)) m.spent = [...(d.spent ?? [])];
+}
+
+/** A fight at sea ended: write the result back to the chart (wounds, the place, boons and a relic, the days it cost). */
+function finishSeaEncounter(g: Game) {
+  const m = g.campaign.map, ch = g.campaign.chart;
+  const d = g.delve!, sea = d.sea!;
+  if (!m || !ch) return;
+  writeWounds(g, m);
+  const place = sea.place !== undefined ? ch.places[sea.place] : undefined;
+  if (d.result === "victory") {
+    if (place) place.cleared = true;
+    if (sea.kind === "dungeon") {
+      const rel = growthOn(m) ? unfoundRelic(m, "strong", (m.relics ?? []).length) : undefined;
+      if (rel) {
+        m.relics = [...(m.relics ?? []), { id: rel.id, from: place?.name ?? "the Dune Sea" }];
+        const line = `Among what was left there lies a relic: ${rel.name}. ${rel.text}`;
+        g.ledger.lines.push(line);
+        log(g, line);
+      }
+      if (growthOn(m)) {
+        owePicks(m, m.party ?? MAIN_HEROES);
+        m.seaRounds = (m.seaRounds ?? 0) + 1;
+        const boon = "What the party did here has changed them: each hero chooses a boon.";
+        g.ledger.lines.push(boon);
+        log(g, boon);
+      }
+      seaDays(g, SEA_RULES.dungeonDays);
+    } else if (sea.kind === "stranded") {
+      log(g, "The boiler is mended. It has cost a day.");
+      seaDays(g, SEA_RULES.repairDays);
+    }
+  } else if (d.result === "defeat") {
+    log(g, sea.kind === "stranded" || sea.kind === "travel"
+      ? "The party is beaten on its own deck. What is left of the attackers strips what it can carry and goes. A day is lost."
+      : "The party is driven back to the ship, bloodied. A day is lost.");
+    seaDays(g, SEA_RULES.lossDays + (sea.kind === "stranded" ? SEA_RULES.repairDays : 0));
+  }
+}
+
+/** A map encounter ended: write the result back to the map (wounds, the hex, nodes, the hive's clock). */
+function finishMapEncounter(g: Game, hex: MapHex) {
+  const m = g.campaign.map!;
+  const d = g.delve!;
+  const won = d.result === "victory";
+  writeWounds(g, m);
   if (won) {
     hex.cleared = true;
     if (growthOn(m) && (hex.kind === "delve" || hex.kind === "heart")) {
@@ -2673,12 +2742,18 @@ export function startDelve(g: Game, rooms: number, heroIds: string[], seed?: num
  * rules. It is not a delve: the hive learns nothing from it and it is not counted as one. Started from the lobby for
  * now; the campaign chart will start these on a sailing leg.
  */
-export function startSurface(g: Game, site: string, heroIds: string[], seed?: number): Result {
+export function startSurface(g: Game, site: string, heroIds: string[], seed?: number, sea?: { kind: SeaKind; place?: number; bonus?: number }): Result {
   EV = [];
   const s = SITES[site];
   if (!s) return { ok: false, error: "No such place.", events: [] };
   g.ledger = emptyLedger();
-  g.delve = { rooms: 1, index: 0, kinds: ["elite"], seed: seed ?? Math.floor(rand(g) * 1e9), resurrectUsed: false, pending: [], site };
+  const map = sea ? g.campaign.map : null; // a fight on the chart is part of the expedition; one from the lobby is not
+  g.delve = { rooms: 1, index: 0, kinds: ["elite"], seed: seed ?? Math.floor(rand(g) * 1e9), resurrectUsed: !!map?.resurrectUsed, pending: [], site };
+  if (sea && map) {
+    g.delve.sea = { kind: sea.kind, ...(sea.place !== undefined ? { place: sea.place } : {}) };
+    g.delve.bonus = sea.bonus ?? 0;
+    if (growthOn(map) && map.spent?.length) g.delve.spent = [...map.spent];
+  }
   g.heroOrder = ROSTER.filter((h) => heroIds.includes(h)).slice(0, PARTY_MAX);
   g.units = [];
   g.round = 0;
@@ -2689,6 +2764,16 @@ export function startSurface(g: Game, site: string, heroIds: string[], seed?: nu
 
 function bossRoomBoss(g: Game) {
   return g.delve!.boss ?? BOSSES[(g.delve!.seed + g.campaign.delvesAttempted) % BOSSES.length];
+}
+
+/**
+ * The expedition this fight belongs to, if it belongs to one: a hex of the hive map, or a fight at sea on the chart.
+ * Such a fight carries the party's wounds, boons and relics in and writes the result back. A delve or a surface fight
+ * started from the lobby belongs to none and stands alone.
+ */
+export function expeditionMap(g: Game) {
+  const d = g.delve, m = g.campaign.map;
+  return d && m && (d.hex !== undefined || d.sea) ? m : null;
 }
 
 /** The overworld hex this delve is being fought on, if it is a map encounter. */
@@ -2760,7 +2845,7 @@ function buildRoom(g: Game, fresh: boolean) {
   }
   delete (g as any)._carry;
   // On the overworld, wounds carry from hex to hex: the first room starts with whatever the party walked in with.
-  if (fresh && mapHex(g)) for (const hu of heroes(g)) {
+  if (fresh && expeditionMap(g)) for (const hu of heroes(g)) {
     const kept = g.campaign.map!.heroes[hu.id];
     if (kept) hu.hp = Math.max(1, Math.min(hu.maxHp, Math.round(kept.hp)));
   }
@@ -3160,10 +3245,11 @@ export function retreatDelve(g: Game): Result {
 }
 
 /** Leave a finished or called-off delve: back to the overworld map if it was fought there, otherwise the lobby. */
-export function leaveDelve(g: Game, wasMapEncounter = g.delve?.hex !== undefined): Result {
+export function leaveDelve(g: Game, wasMapEncounter = g.delve?.hex !== undefined || !!g.delve?.sea): Result {
   returnToLobby(g);
-  const m = g.campaign.map;
-  if (wasMapEncounter && m && m.started) g.phase = "map";
+  const m = g.campaign.map, ch = g.campaign.chart;
+  // back to where the table was: the hive map, or the chart if this was a fight at sea
+  if (wasMapEncounter && m && m.started) g.phase = ch && !ch.inHive ? "chart" : "map";
   return { ok: true, events: [] };
 }
 

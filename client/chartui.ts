@@ -1,0 +1,445 @@
+// The chart of the Dune Sea: the campaign's top screen. Sanspire on the left, Midhaven on the right, the Widebloom
+// between them, and two sea lanes of marks in the sand. Plain SVG and HTML laid over the board while the game is in
+// its "chart" phase, built like the hive map's screen (mapui.ts) and sharing its party list.
+import type { View, ViewChart, ViewMap, ViewPlace } from "../shared/view";
+import type { LoreCard } from "../shared/types";
+import { PARTY_MAX, ROSTER, TEMPLATES } from "../shared/data";
+import { artUrl, HERO_COLOR } from "./render";
+import { sfx } from "./sfx";
+import { mapDeps, partyHtml, setPartyContext, wireParty } from "./mapui";
+import type { Me } from "./mapui";
+
+const $ = (id: string) => document.getElementById(id) as HTMLElement;
+const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
+const para = (s: unknown) => esc(s).replace(/\n/g, "<br/>");
+
+// ------------------------------------------------------------ state
+let view: View | null = null;
+let me: Me = { role: "player" };
+let sel: number | null = null; // the place the panel is about
+let swapFrom: number | null = null; // DM, before the expedition: the first mark of a swap
+let downAt: number | null = null; // for drag-to-swap
+let cardKey = "queen"; // DM: which of his cards the editor shows
+let floats: { place: number; text: string; color: string; until: number; ping?: number }[] = [];
+let roll: { n: number; die: number; broke: boolean; until: number } | null = null;
+let lastSvg = "", lastPanel = "", lastHead = "", lastLore = "", lastRoll = "";
+let built = false;
+
+export const chartState = () => ({ sel, swapFrom, cardKey });
+const deps = () => mapDeps();
+const canAct = () => me.role === "dm" || (me.role === "player" && deps().mine().length > 0);
+const seated = () => Object.keys(view?.lobby?.taken ?? {});
+
+const LOOK: Record<string, { glyph: string; fill: string; rim: string; art?: string }> = {
+  home: { glyph: "⌂", fill: "#2a2116", rim: "#e0b84a" },
+  port: { glyph: "⚓", fill: "#16242e", rim: "#7fc0e0" },
+  dungeon: { glyph: "☠", fill: "#3a1410", rim: "#e0503a" },
+  outcrop: { glyph: "▲", fill: "#33270f", rim: "#d8b04a" },
+  sand: { glyph: "·", fill: "#2a2218", rim: "#7a6a52" },
+  unknown: { glyph: "?", fill: "#1a1410", rim: "#6a5a44" },
+};
+/** A dungeon shows the face of what lives there once it has been sighted. */
+const DUNGEON_ART: Record<string, string> = { anchorage: "captain", hydra: "hydra", burning: "fireel" };
+const HIVE_AT = { x: 212, y: 262 };
+
+// ------------------------------------------------------------ events (sound and small effects)
+export function playChartEvents(events: any[]) {
+  const now = performance.now();
+  for (const e of events) {
+    if (e.t !== "chart") continue;
+    switch (e.what) {
+      case "sail": [0, 300, 600].forEach((d) => setTimeout(() => sfx("step", "map-move"), d)); break;
+      case "card":
+        if (e.card === "wreck") {
+          floats.push({ place: view?.chart?.at ?? 0, text: `a wreck: +${Number(e.gold ?? 0).toLocaleString("en-US")} gold${e.gem ? ", a " + e.gem : ""}`, color: "#ffd98a", until: now + 4200 });
+          setTimeout(() => sfx("loot", "map-loot"), 900);
+        } else if (e.card === "pirates" || e.card === "brood") setTimeout(() => sfx("spawn", "map-stir"), 900);
+        else if (e.card === "sight") setTimeout(() => sfx("pages", "map-lore"), 900);
+        break;
+      case "roll":
+        roll = { n: e.n, die: e.die, broke: !!e.broke, until: now + (e.broke ? 5200 : 4200) };
+        sfx("click");
+        setTimeout(() => (e.broke ? sfx("boom", "map-rubble") : sfx("dash", "map-climb")), 700);
+        break;
+      case "loot": {
+        const bits = [];
+        if (e.gold) bits.push(`+${Number(e.gold).toLocaleString("en-US")} gold`);
+        if (e.reagents) bits.push(`+${e.reagents} reagents`);
+        if (e.gem) bits.push(`a ${e.gem}`);
+        floats.push({ place: view?.chart?.at ?? 0, text: bits.join(", "), color: "#ffd98a", until: now + 3200 });
+        sfx("loot", "map-loot");
+        break;
+      }
+      case "shift": setTimeout(() => sfx("collapse", "map-force"), 1200); break;
+      case "rest": case "church": case "mend": sfx("heal", "map-camp"); break;
+      case "show": sfx("pages", "map-lore"); break;
+      case "begin": sfx("banner", "map-begin"); break;
+      case "hive": sfx("step", "map-move"); break;
+      case "ping":
+        floats = floats.filter((f) => !(f.ping && f.place === e.place));
+        floats.push({ place: e.place, text: "▼ " + String(e.by ?? ""), color: (e.hero && HERO_COLOR[e.hero]) || "#ffe9a0", until: now + 3400, ping: now });
+        sfx("ping");
+        break;
+    }
+  }
+}
+
+// ------------------------------------------------------------ drawing
+function build() {
+  const el = $("chartScreen");
+  el.innerHTML = `
+    <div id="cHead"></div>
+    <div id="cBody">
+      <div id="cStage">
+        <svg id="cSvg" viewBox="0 0 1000 640" preserveAspectRatio="xMidYMid meet">
+          <defs>
+            <clipPath id="cRound"><circle r="27"/></clipPath>
+            <radialGradient id="cGlow"><stop offset="0" stop-color="#ffcf7a" stop-opacity=".6"/><stop offset="1" stop-color="#ffcf7a" stop-opacity="0"/></radialGradient>
+            <radialGradient id="cVig" cx=".5" cy=".5" r=".72"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".78"/></radialGradient>
+          </defs>
+          <g id="cBack"></g><g id="cLanes"></g><g id="cPlaces"></g><g id="cShip"></g><g id="cFloat"></g>
+        </svg>
+        <div id="cBanner"></div>
+      </div>
+      <div id="cPanel"></div>
+    </div>
+    <div id="cLore"></div>`;
+  const svg = $("cSvg");
+  const placeOf = (t: EventTarget | null) => {
+    const g = (t as Element | null)?.closest?.("[data-place]") as HTMLElement | null;
+    return g ? parseInt(g.dataset.place!, 10) : null;
+  };
+  svg.addEventListener("pointerdown", (e) => { downAt = placeOf(e.target); });
+  svg.addEventListener("pointerup", (e) => {
+    const up = placeOf(e.target), from = downAt;
+    downAt = null;
+    const ch = view?.chart;
+    if (!ch) return;
+    if ((e.target as Element | null)?.closest?.("[data-hive]")) { sel = 0; lastPanel = lastSvg = ""; renderChart(view, me); return; }
+    if (up === null) return;
+    if (e.altKey || deps().pingArmed()) { deps().send({ type: "ping", place: up }); deps().pingDone(); return; }
+    // the DM, before the expedition begins, drags one mark onto another to swap what they hold
+    if (me.role === "dm" && !ch.started && from !== null && from !== up) { deps().send({ type: "chartSwap", a: from, b: up }); sel = up; swapFrom = null; return; }
+    clickPlace(up);
+  });
+  built = true;
+}
+
+function clickPlace(id: number) {
+  const ch = view?.chart;
+  if (!ch) return;
+  if (me.role === "dm" && !ch.started && swapFrom !== null) {
+    if (swapFrom !== id) deps().send({ type: "chartSwap", a: swapFrom, b: id });
+    swapFrom = null; sel = id;
+  } else if (sel === id && ch.moves.includes(id) && canAct()) {
+    sail(id); // a second click on a place the ship can reach sails there
+    return;
+  } else sel = id;
+  sfx("click");
+  lastPanel = ""; lastSvg = "";
+  renderChart(view!, me);
+}
+function sail(id: number) { deps().send({ type: "chartSail", to: id }); sel = null; }
+/** Test and click-bot hook: act on a place as a real click would. */
+export function chartClick(id: number) { clickPlace(id); }
+
+function drawSvg(v: View, ch: ViewChart) {
+  const now = performance.now();
+  floats = floats.filter((f) => f.until > now);
+  const bg = artUrl("chart");
+  const key = JSON.stringify([ch.places, ch.at, ch.moves, ch.started, sel, swapFrom, floats.map((f) => f.text + f.place), bg ? 1 : 0, v.map?.won, artUrl("hydra") ? 1 : 0]);
+  if (key === lastSvg) return;
+  lastSvg = key;
+  const P = ch.places;
+  // ---- the paper, the river and the lake (the river is drawn, so it always meets the two ports)
+  let back = bg
+    ? `<image href="${bg}" x="0" y="0" width="1000" height="640" preserveAspectRatio="xMidYMid slice"/>`
+    : `<rect width="1000" height="640" fill="#b89460"/>` + Array.from({ length: 26 }, (_, i) => { const x = 140 + ((i * 197) % 780), y = 60 + ((i * 113) % 520); return `<path d="M${x} ${y} q 26 -20 52 0 q -14 -6 -24 6" fill="none" stroke="#6a4a26" stroke-width="1.6" opacity=".45"/>`; }).join("");
+  const home = P[0], port = P[1];
+  const river = `M${home.x + 14} ${home.y + 18} C ${home.x + 70} ${home.y + 92}, ${home.x + 210} ${home.y + 132}, 420 ${home.y + 118} S 700 ${port.y - 26}, ${port.x - 84} ${port.y + 6}`;
+  back += `<path d="${river}" fill="none" stroke="#1d2f3a" stroke-width="9" stroke-linecap="round" opacity=".55"/><path d="${river}" fill="none" stroke="#6fa6c4" stroke-width="5" stroke-linecap="round"/>`;
+  back += `<ellipse cx="${port.x - 66}" cy="${port.y + 8}" rx="34" ry="17" fill="#6fa6c4" stroke="#1d2f3a" stroke-width="2"/>`;
+  back += `<text x="${port.x - 70}" y="${port.y - 17}" class="cname small">Lake Desire</text><text x="470" y="${home.y + 150}" class="cname small" transform="rotate(-4 470 ${home.y + 150})">The Widebloom</text>`;
+  back += `<rect width="1000" height="640" fill="url(#cVig)" pointer-events="none"/>`;
+  $("cBack").innerHTML = back;
+
+  // ---- lanes
+  let lanes = "";
+  for (const l of ch.lanes) {
+    const a = P[l.a], b = P[l.b];
+    const live = ch.started && ((l.a === ch.at && ch.moves.includes(l.b)) || (l.b === ch.at && ch.moves.includes(l.a)));
+    if (l.river) continue; // (the river is its own lane, drawn above)
+    lanes += `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" class="clane ${live ? "live" : ""}"/>`;
+  }
+  // the walk to the hive
+  lanes += `<line x1="${home.x + 24}" y1="${home.y - 14}" x2="${HIVE_AT.x - 18}" y2="${HIVE_AT.y + 10}" class="cwalk"/>`;
+  $("cLanes").innerHTML = lanes;
+
+  // ---- places
+  let s = "";
+  const won = !!v.map?.won;
+  s += `<g data-hive="1" class="chive ${won ? "dead" : ""}" transform="translate(${HIVE_AT.x} ${HIVE_AT.y})"><polygon points="0,-24 21,-12 21,12 0,24 -21,12 -21,-12" fill="${won ? "#1c2414" : "#2a0d14"}" stroke="${won ? "#9ad84f" : "#ff6a8a"}" stroke-width="2.5"/><text y="7" class="cglyph" fill="${won ? "#9ad84f" : "#ff8aa0"}">♥</text><text y="42" class="cname">The hive</text></g>`;
+  for (const p of P) {
+    const look = LOOK[p.look] ?? LOOK.unknown;
+    const here = p.id === ch.at, can = ch.moves.includes(p.id);
+    const art = p.dungeon ? artUrl(DUNGEON_ART[p.dungeon] ?? "") : undefined;
+    const big = p.kind !== "mark";
+    const r = big ? 30 : 24;
+    s += `<g data-place="${p.id}" class="cplace k-${p.look} ${here ? "here" : ""} ${can ? "can" : ""} ${sel === p.id ? "sel" : ""} ${swapFrom === p.id ? "swap" : ""} ${p.cleared ? "done" : ""}" transform="translate(${p.x} ${p.y})">`;
+    if (can) s += `<circle r="${r + 20}" fill="url(#cGlow)"/>`;
+    s += `<circle r="${r}" fill="${look.fill}" stroke="${look.rim}" stroke-width="${big ? 3.5 : 2.5}" class="rim"/>`;
+    if (art && !p.cleared) s += `<image href="${art}" x="-27" y="-27" width="54" height="54" clip-path="url(#cRound)" preserveAspectRatio="xMidYMid slice" transform="scale(${(r - 2) / 27})"/><circle r="${r}" fill="none" stroke="${look.rim}" stroke-width="2.5"/>`;
+    else s += `<text y="${big ? 10 : 8}" class="cglyph ${big ? "big" : ""}" fill="${look.rim}">${p.cleared ? "✓" : look.glyph}</text>`;
+    s += `<text y="${r + 19}" class="cname ${big ? "port" : ""}">${esc(p.name)}</text>`;
+    s += `</g>`;
+  }
+  $("cPlaces").innerHTML = s;
+
+  // ---- the ship
+  const at = P[ch.at];
+  $("cShip").innerHTML = ch.started
+    ? `<g transform="translate(${at.x} ${at.y - (at.kind === "mark" ? 40 : 46)})" class="cship"><path d="M-17 0 L13 0 L20 -5 L13 -5 L11 -11 L4 -11 L4 -16 L0 -16 L0 -11 L-9 -11 L-11 -5 L-17 -5 Z" fill="#c9923a" stroke="#1a0f08" stroke-width="1.6"/><circle cx="-3" cy="1" r="5.5" fill="#3a2414" stroke="#c9923a" stroke-width="1.4"/><text y="-22" class="cname small">Felis Margarita</text></g>`
+    : "";
+  $("cFloat").innerHTML = floats.map((f, i) => { const p = P[f.place]; return p ? `<text x="${p.x}" y="${p.y - 62 - i * 18}" class="cfloat" fill="${f.color}">${esc(f.text)}</text>` : ""; }).join("");
+}
+
+function drawHead(v: View, ch: ViewChart, m: ViewMap) {
+  const inv = v.inventory;
+  const dm = me.role === "dm";
+  let h = `<div class="mtitle">THE DUNE SEA</div>`;
+  h += `<div class="pill" id="cDay" title="Every lane sailed is a day (the river run is two). A rest in port, a dungeon, a fight lost at sea and a broken boiler each cost a day too.">Day <b>${ch.day}</b></div>`;
+  h += `<div class="pill" id="cGen" title="Time runs fast inside the hive. For every ${ch.perGeneration} days the party is away it breeds another generation, and each one makes every room of the hive harder.">Hive generations <b>${m.clock}</b> · next in <b>${ch.toGeneration}</b> day${ch.toGeneration === 1 ? "" : "s"}${dm && m.clock ? ` <span class="sub">(+${m.clock} budget a hive room)</span>` : ""}</div>`;
+  h += `<div class="pill">🪙 ${inv.gold.toLocaleString("en-US")} &nbsp; 🧪 ${inv.reagents}</div>`;
+  if (m.growth) h += `<div class="pill" title="Each dungeon won on the Dune Sea, and each primordium node claimed in the hive, teaches every hero a boon of their choice. Relics lie in dungeons, in the hive's caches and in its hoards; a hero carries three at most.">Boons <b>${m.growth.rounds}</b> · Relics <b>${m.growth.relics.length}</b></div>`;
+  if (ch.lastRoll) h += `<div class="pill" id="cLast" title="The last boiler roll. Outrunning something rolls a d${ch.die}: on ${ch.breaks === 1 ? "a 1" : ch.breaks + " or lower"} the boiler breaks.">Boiler roll <b>${ch.lastRoll.n}</b></div>`;
+  h += `<span style="flex:1"></span>`;
+  if (dm) h += `<button class="btn small" id="cUndo" title="Take back the last thing done on the chart. A card or a roll taken back comes out the same again.">Undo</button><button class="btn small" id="cAway" title="Back to the lobby. The chart is kept exactly as it is.">Put the chart away</button>`;
+  if (h === lastHead) return;
+  lastHead = h;
+  const el = $("cHead");
+  el.innerHTML = h;
+  const b = (id: string, fn: () => void) => { const x = el.querySelector<HTMLElement>("#" + id); if (x) x.onclick = fn; };
+  b("cAway", () => deps().send({ type: "chartClose" }));
+  b("cUndo", () => deps().send({ type: "undo" }));
+}
+
+function bannerText(ch: ViewChart, m: ViewMap): string {
+  if (m.won) return "<b>The Heart is claimed.</b> The portal is shut and the hive is dead. The Felis Margarita lies at Sanspire with nothing left to run from.";
+  if (!ch.started) return me.role === "dm"
+    ? "<b>Arrange the chart.</b> Drag one mark onto another to swap what they hold. The players see only uncharted marks. You can look over the hive too. Begin when it looks right."
+    : "The DM is drawing the chart… <b>Pick your hero on the right.</b> Whoever is seated when the expedition begins is the party for the whole campaign.";
+  if (ch.event) return ch.event.card === "sight" ? "Something is out there. Listen." : `<b>${esc(ch.event.name)}.</b> ${esc(ch.event.text)}`;
+  if (ch.showing) return "Listen.";
+  const owed = Object.keys(m.growth?.owed ?? {});
+  if (owed.length) return `<b>${owed.map((id) => TEMPLATES[id].name).join(", ")} ${owed.length > 1 ? "have" : "has"} a boon to choose.</b> Pick one on the right, under the hero.`;
+  if (!canAct()) return "Pick a hero on the right to come aboard.";
+  const here = ch.places[ch.at];
+  if (here.land) return `<b>${esc(here.name)} lies off the bow.</b> Go ashore, or sail on: glowing places can be reached from here.`;
+  return "<b>Where to?</b> Glowing places can be reached from here. Click one, then click it again to sail.";
+}
+
+function drawPanel(v: View, ch: ViewChart, m: ViewMap) {
+  const el = $("cPanel");
+  const key = JSON.stringify([ch, m, sel, swapFrom, cardKey, me, deps().mine(), v.lobby?.taken, v.lobby?.away, v.inventory, v.log.slice(-6), artUrl("knife") ? 1 : 0]);
+  if (key === lastPanel) return;
+  // never wipe what the DM is typing
+  const act = document.activeElement as HTMLElement | null;
+  if (act && el.contains(act) && /^(INPUT|TEXTAREA|SELECT)$/.test(act.tagName) && el.dataset.at === String(sel ?? ch.at) + cardKey && lastPanel) return;
+  lastPanel = key;
+  el.dataset.at = String(sel ?? ch.at) + cardKey;
+
+  const dm = me.role === "dm";
+  const p: ViewPlace = ch.places[sel ?? ch.at] ?? ch.places[ch.at];
+  const here = p.id === ch.at;
+  const look = LOOK[p.look] ?? LOOK.unknown;
+  const party = seated();
+  const live = ch.started && !m.won && !ch.event && !ch.showing;
+  let s = "";
+
+  // ---- what was met on the lane: it has to be answered first
+  if (ch.event && ch.event.card !== "sight") {
+    const st = ch.event.card === "stranded";
+    s += `<div class="card cevent"><div class="nm" style="font-size:17px;color:#ff9a7a">${esc(ch.event.name)}</div><div class="sub" style="margin:3px 0 8px">${esc(ch.event.text)}</div>`;
+    s += `<button class="btn go big" id="cFight" ${canAct() && party.length ? "" : "disabled"}>${st ? "Hold the deck: three waves" : ch.event.card === "pirates" ? "Fight them on the deck" : "Fight them off the deck"}</button>`;
+    if (!st) s += `<button class="btn big" id="cOutrun" ${canAct() && party.length ? "" : "disabled"} title="The Felis Margarita is faster than anything under sail, but she is experimental. The game rolls a d${ch.die} for everyone to see: on ${ch.breaks === 1 ? "a 1" : ch.breaks + " or lower"} the boiler was pushed too hard, and while it is mended the party must hold the deck against three waves of attackers, each harder than the last.">Outrun them <span style="opacity:.8">(d${ch.die}: ${ch.breaks === 1 ? "a 1" : ch.breaks + " or lower"} breaks the boiler)</span></button>`;
+    if (!party.length) s += `<div class="sub">Nobody is seated. Pick heroes below first.</div>`;
+    s += `</div>`;
+  }
+
+  // ---- the selected place
+  s += `<div class="card mhex" style="box-shadow:0 0 0 1px ${look.rim}aa, inset 0 1px 0 #5c432628, 0 3px 10px #0008">`;
+  s += `<div class="nm" style="font-size:17px;color:${look.rim}">${esc(p.name)}</div>`;
+  s += `<div class="sub" style="margin:3px 0 6px">${esc(p.blurb)}</div>`;
+  if (p.cleared) s += `<div class="chips"><span class="chip" style="color:#c8f08a;border-color:#4a7a2e">${p.look === "dungeon" ? "won" : "picked clean"}</span></div>`;
+  if (live) {
+    if (here) {
+      if (p.land) {
+        s += `<button class="btn go big" id="cLand" ${canAct() && party.length ? "" : "disabled"}>${p.look === "dungeon" ? "Go ashore: a dungeon" : "Go ashore"}</button>`;
+        if (!party.length) s += `<div class="sub">Nobody is seated. Pick heroes below first.</div>`;
+        else if (m.party && party.length < m.party.length) s += `<div class="sub">${party.length} of the party's ${m.party.length} heroes are seated. The rest still fight: you or a player can run them.</div>`;
+      } else if (p.kind === "mark") s += `<div class="sub"><i>The Felis Margarita lies here.</i></div>`;
+      if (p.kind !== "mark") {
+        const hurt = (m.party ?? []).some((id) => m.heroes[id] && m.heroes[id].hp < m.heroes[id].maxHp);
+        const tired = hurt || m.resurrectUsed || !!m.growth?.spent.length;
+        if (p.kind === "port") s += `<button class="btn go big" id="cChurch" ${canAct() && hurt ? "" : "disabled"} title="The church of Celenthia gives free care to anyone on the island. Every wound is mended and it takes no time. It restores nothing else.">The church of Celenthia: mend every wound <span style="opacity:.8">(free)</span></button>`;
+        s += `<button class="btn big" id="cRest" ${canAct() && tired ? "" : "disabled"} title="Everyone back to full, and whatever is once between camps comes back. It costs a day, and days are what the hive breeds on.">A day ashore: full rest <span style="opacity:.8">(+1 day)</span></button>`;
+        if (p.kind === "home") s += `<button class="btn go big" id="cHive" ${canAct() ? "" : "disabled"} title="The hive lies a few miles east of Sanspire, on stable ground. It is open from the first day, and it is where the campaign ends.">Walk to the hive</button>`;
+        if (dm) s += `<button class="btn" id="cShow" style="width:100%;margin-top:8px" title="Holds your card up for everyone to read. Write it below, under Your cards.">Hold up ${p.kind === "home" ? "the Queen's audience" : "Midhaven's card"}</button>`;
+      }
+    } else if (ch.moves.includes(p.id)) {
+      const lane = ch.lanes.find((l) => (l.a === ch.at && l.b === p.id) || (l.b === ch.at && l.a === p.id));
+      s += `<button class="btn go big" id="cGo" ${canAct() ? "" : "disabled"}>Sail here <span style="opacity:.8">(${lane?.days ?? 1} day${(lane?.days ?? 1) > 1 ? "s" : ""}${lane?.river ? ", along the Widebloom" : ""})</span></button>`;
+    } else s += `<div class="sub"><i>No lane runs there from where the ship lies.</i></div>`;
+  }
+  if (dm && !ch.started && p.kind === "mark") {
+    s += `<h3>Arrange</h3><button class="btn ${swapFrom === p.id ? "go" : ""}" id="cSwap">${swapFrom === p.id ? "Now click the mark to swap with…" : "Swap with another mark"}</button> <span class="sub">or just drag it there</span>`;
+  }
+  if (dm) s += `<div style="display:flex;gap:6px;margin-top:8px"><input type="text" id="cName" maxlength="60" style="flex:1;min-width:0" value="${esc(p.name)}" placeholder="Name"/><button class="btn small" id="cRename" title="Names are yours: the ones on a new chart are placeholders.">Rename</button></div>`;
+  s += `</div>`;
+
+  // ---- the party (the same list the hive map shows)
+  s += partyHtml(v, m);
+
+  // ---- DM controls
+  if (dm) {
+    const taken = v.lobby?.taken ?? {};
+    s += `<h3>Dungeon Master</h3>`;
+    if (!ch.started) s += `<button class="btn go big" id="cBegin">Begin the expedition</button><div style="display:flex;gap:6px;margin-top:6px"><button class="btn" id="cArrHive" style="flex:1" title="Look over the hive's hex map and move its hexes about, as on a stand-alone hive map. Come back here to begin.">Arrange the hive</button><button class="btn" id="cReroll" style="flex:1">Roll a different chart</button></div>`;
+    // his cards
+    const cards = ch.cards;
+    if (cards) {
+      const opts: [string, string][] = [["queen", "The Queen's audience (Sanspire)"], ["midhaven", "Midhaven"], ...cards.sights.map((c, i) => ["sight" + i, "Sight at sea: " + c.title] as [string, string])];
+      if (cards.sights.length < 12) opts.push(["sight" + cards.sights.length, "A new sight at sea…"]);
+      if (!opts.some(([k]) => k === cardKey)) cardKey = "queen";
+      const n = /^sight(\d+)$/.exec(cardKey);
+      const cur: LoreCard = cardKey === "queen" ? cards.queen : cardKey === "midhaven" ? cards.midhaven : cards.sights[parseInt(n![1], 10)] ?? { title: "", text: "", dm: "" };
+      s += `<h3>Your cards</h3><div class="sub" style="margin:-2px 0 6px">Everything here is yours to write. The two ports start blank, and the sights at sea are placeholders.</div>`;
+      s += `<select id="cCard" style="width:100%;margin-bottom:6px">${opts.map(([k, label]) => `<option value="${k}" ${k === cardKey ? "selected" : ""}>${esc(label)}</option>`).join("")}</select>`;
+      s += `<input type="text" id="cCT" maxlength="80" style="width:100%;margin-bottom:5px" value="${esc(cur.title)}" placeholder="Title"/>`;
+      s += `<textarea id="cCX" rows="5" placeholder="What everyone reads">${esc(cur.text)}</textarea>`;
+      s += `<textarea id="cCD" rows="3" placeholder="Notes for you alone">${esc(cur.dm ?? "")}</textarea>`;
+      s += `<button class="btn go" id="cCSave">Save this card</button>`;
+    }
+    s += `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">` +
+      (Object.keys(taken).length ? `<button class="btn small" id="cSeats" title="Empties every seat, yours included. Everyone picks a hero again. The chart is not touched.">Reset all seats</button>` : "") +
+      `<button class="btn small danger" id="cDiscard">Throw this chart away…</button></div>`;
+  }
+  s += `<h3>Journal</h3><div id="cLog" class="mlog">${v.log.slice(-7).map((l) => `<div>${esc(l)}</div>`).join("")}</div>`;
+  el.innerHTML = s;
+  wireParty(el, v, m);
+
+  const b = (id: string, fn: () => void) => { const x = el.querySelector<HTMLElement>("#" + id); if (x) x.onclick = fn; };
+  const send = (msg: any) => deps().send(msg);
+  b("cGo", () => sail(p.id));
+  b("cLand", () => send({ type: "chartLand" }));
+  b("cFight", () => send({ type: "chartFight" }));
+  b("cOutrun", () => send({ type: "chartOutrun" }));
+  b("cRest", () => send({ type: "chartRest" }));
+  b("cChurch", () => send({ type: "chartChurch" }));
+  b("cHive", () => send({ type: "chartToHive" }));
+  b("cArrHive", () => send({ type: "chartToHive" }));
+  b("cShow", () => send({ type: "chartShow", which: p.kind === "home" ? "queen" : "midhaven" }));
+  b("cSwap", () => { swapFrom = swapFrom === p.id ? null : p.id; lastPanel = ""; lastSvg = ""; renderChart(view!, me); });
+  b("cRename", () => { const x = el.querySelector<HTMLInputElement>("#cName"); if (x?.value.trim()) { x.blur(); send({ type: "chartRename", place: p.id, name: x.value }); } });
+  b("cReroll", () => { sel = null; swapFrom = null; send({ type: "chartNew" }); });
+  b("cBegin", () => {
+    const taken = v.lobby?.taken ?? {};
+    const pty = ROSTER.filter((id) => taken[id]);
+    if (!pty.length) return deps().toast("Nobody has picked a hero yet. Whoever is seated when the expedition begins is the party. Click a hero to hold a seat yourself.");
+    deps().ask("Begin with this party?", `${pty.map((id) => TEMPLATES[id].name).join(", ")}. ` +
+      (pty.length < PARTY_MAX ? `That is ${pty.length} of ${PARTY_MAX}. Fights are balanced for four, so a smaller party will have a hard time. ` : "") +
+      "The party is fixed for the whole campaign, at sea and in the hive: nobody can be swapped in or out once the expedition has begun, and the whole party goes into every fight. The chart and the hive are fixed too. Your cards and the names of places stay yours to change.", [
+      { label: "Begin the expedition", fn: () => send({ type: "chartBegin" }) }, { label: "Not yet" },
+    ]);
+  });
+  b("cSeats", () => deps().resetSeats(v.lobby?.taken ?? {}, v.lobby?.away ?? []));
+  b("cDiscard", () => deps().ask("Throw this chart away?", "The chart, its hive and everything done on them are gone: days sailed, boons, relics. Gold and gems already found are kept.", [
+    { label: "Throw it away", cls: "danger", fn: () => send({ type: "chartDiscard" }) }, { label: "Cancel" },
+  ]));
+  const csel = el.querySelector<HTMLSelectElement>("#cCard");
+  if (csel) {
+    csel.onchange = () => { cardKey = csel.value; csel.blur(); lastPanel = ""; renderChart(view!, me); };
+    b("cCSave", () => {
+      (document.activeElement as HTMLElement | null)?.blur();
+      const t = el.querySelector<HTMLInputElement>("#cCT")!, x = el.querySelector<HTMLTextAreaElement>("#cCX")!, d = el.querySelector<HTMLTextAreaElement>("#cCD")!;
+      if (!t.value.trim()) return deps().toast("Give the card a title first.");
+      send({ type: "chartSetCard", key: cardKey, card: { title: t.value, text: x.value, dm: d.value } });
+      deps().toast("Saved “" + t.value.trim() + "”.");
+    });
+  }
+}
+
+/** A card held up over the chart: a strange sight met at sea, or a port's card. */
+function drawLore(ch: ViewChart) {
+  const el = $("cLore");
+  const sight = ch.event?.card === "sight" ? ch.event.sight : undefined;
+  const c = sight ?? ch.showing ?? null;
+  const key = JSON.stringify([c, me.role, !!sight, artUrl("lore") ? 1 : 0]);
+  if (key === lastLore) return;
+  lastLore = key;
+  if (!c) { el.className = ""; el.innerHTML = ""; return; }
+  const pic = artUrl(sight ? "lore_sea" : "lore_" + (ch.showing?.key ?? "")) || artUrl("dunesea") || artUrl("lore");
+  let s = `<div class="lorecard">${pic ? `<div class="lorepic" style="background-image:url('${pic}')"></div>` : ""}<div class="lorebody"><h1>${esc(c.title)}</h1><div class="loretext">${c.text ? para(c.text) : "<i>The DM tells it.</i>"}</div>`;
+  if (me.role === "dm") {
+    if (c.dm) s += `<div class="loredm"><b>For you alone</b><br/>${para(c.dm)}</div>`;
+    if (sight) {
+      const outs: [string, string, string][] = [["gold", "Gold", ""], ["gem", "A gemstone", ""], ["reagents", "2 reagents", ""], ["mend", "Mend the party (half)", ""], ["delay", "It costs a day", "danger"], ["done", "Sail on", "go"]];
+      s += `<div class="sub" style="margin:10px 0 6px">Tell it your way. Hand out whatever it earns, then sail on.</div><div class="loreouts">` + outs.map(([k, label, cls]) => `<button class="btn ${cls}" data-out="${k}">${label}</button>`).join("") + `</div>`;
+    } else s += `<div class="loreouts" style="margin-top:12px"><button class="btn go" data-put="1">Put the card down</button></div>`;
+  } else s += `<div class="sub" style="margin-top:14px">The DM takes it from here.</div>`;
+  s += `</div></div>`;
+  el.innerHTML = s;
+  el.className = "show";
+  el.querySelectorAll<HTMLElement>("[data-out]").forEach((x) => (x.onclick = () => deps().send({ type: "chartSight", what: x.dataset.out })));
+  el.querySelectorAll<HTMLElement>("[data-put]").forEach((x) => (x.onclick = () => deps().send({ type: "chartShow", which: null })));
+}
+
+/**
+ * The boiler roll, shown to everyone for a few seconds. It is laid over whatever is on screen, because a 1 starts the
+ * stranded ship's fight at once and the chart is gone by the time the die would be read.
+ */
+function drawRoll() {
+  const now = performance.now();
+  if (roll && roll.until <= now) roll = null;
+  const key = roll ? `${roll.n}/${roll.until}` : "";
+  if (key === lastRoll) return;
+  lastRoll = key;
+  let el = document.getElementById("cRoll");
+  if (!el) { el = document.createElement("div"); el.id = "cRoll"; document.body.appendChild(el); }
+  const breaks = view?.chart?.breaks ?? 1;
+  if (!roll) { el.className = ""; el.innerHTML = ""; return; }
+  el.className = "show" + (roll.broke ? " broke" : "");
+  el.innerHTML = `<div class="die">${roll.n}</div><div class="what">${roll.broke ? "THE BOILER'S BLOWN" : "SHE RUNS"}</div><div class="sub">the boiler roll, on a d${roll.die}: ${breaks === 1 ? "a 1" : breaks + " or lower"} breaks it</div>`;
+}
+
+/** Draw (or hide) the chart screen for this view. Cheap to call on every update. */
+export function renderChart(v: View | null, who: Me) {
+  view = v; me = who;
+  const el = document.getElementById("chartScreen");
+  if (!el) return;
+  const ch = v && v.phase === "chart" ? v.chart : null, m = v?.map ?? null;
+  drawRoll();
+  if (!ch || !m) {
+    if (el.className) { el.className = ""; lastSvg = lastPanel = lastHead = lastLore = ""; }
+    return;
+  }
+  setPartyContext(v, who);
+  if (!built) build();
+  el.className = "show" + (m.won ? " won" : "") + (!ch.started ? " charting" : "");
+  if (sel !== null && !ch.places[sel]) sel = null;
+  if (ch.started) swapFrom = null;
+  drawHead(v!, ch, m);
+  drawSvg(v!, ch);
+  const bt = bannerText(ch, m);
+  const ban = $("cBanner");
+  if (ban.innerHTML !== bt) ban.innerHTML = bt;
+  drawPanel(v!, ch, m);
+  drawLore(ch);
+}
+
+// floating words and the die need one more draw to clear
+setInterval(() => {
+  const n = performance.now();
+  if (roll && roll.until <= n) drawRoll();
+  if (view?.phase === "chart" && floats.some((f) => f.until <= n)) { lastSvg = ""; renderChart(view, me); }
+}, 500);

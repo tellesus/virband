@@ -14,6 +14,11 @@ import {
   mapSwap, mapTonic, newMap, lockedParty, mapBoon, mapRelic, mapSetGrowth,
 } from "../shared/overworld";
 import type { MapResult } from "../shared/overworld";
+import {
+  chartBegin, chartChurch, chartClose, chartDiscard, chartFight, chartLand, chartOpen, chartOutrun, chartRename, chartRest, chartSail,
+  chartSetCard, chartShow, chartSight, chartSwap, chartToHive, hiveToChart, newChart,
+} from "../shared/chart";
+import type { ChartResult } from "../shared/chart";
 import { DEFAULT_LORE } from "../shared/lore";
 import { autoActAll, autoActUnit } from "../shared/ai";
 import { PARTY_MAX, ROSTER, TEMPLATES } from "../shared/data";
@@ -112,8 +117,8 @@ const resumed = loadDelve();
 if (resumed) {
   for (const k of Object.keys(game)) delete (game as any)[k];
   Object.assign(game, resumed.game);
-  game.log.push(game.phase === "map" ? "The server restarted. The map is as you left it." : "The server restarted. The delve resumes where it stopped.");
-  console.log(`Resumed the ${game.phase === "map" ? "map" : "delve"} in progress (${game.room?.name ?? "between rooms"}, phase ${game.phase}).`);
+  game.log.push(game.phase === "map" ? "The server restarted. The map is as you left it." : game.phase === "chart" ? "The server restarted. The chart is as you left it." : "The server restarted. The delve resumes where it stopped.");
+  console.log(`Resumed the ${game.phase === "map" ? "map" : game.phase === "chart" ? "chart" : "delve"} in progress (${game.room?.name ?? "between rooms"}, phase ${game.phase}).`);
 }
 
 function saveCampaign() {
@@ -166,15 +171,17 @@ function lobbyInfo() {
  * expedition began with, which it keeps for the whole campaign. Null while the table is free to choose: on a map that
  * has not begun, and in the lobby (a single delve from the lobby is its own outing, and may take anyone).
  */
+/** The table is on an expedition's own screen, between fights: the hive map, or the chart of the Dune Sea. */
+const onExpedition = () => game.phase === "map" || game.phase === "chart";
 function partyLock(): string[] | null {
-  if (game.phase === "map") return lockedParty(game.campaign.map);
+  if (onExpedition()) return lockedParty(game.campaign.map);
   if (game.phase !== "lobby") return game.heroOrder;
   return null;
 }
 /** On the hive map with an expedition that has begun (and is not yet won): the party is fixed and its seats are kept. */
 function expeditionUnderWay(): boolean {
   const m = game.campaign.map;
-  return game.phase === "map" && !!m && !m.won && !!lockedParty(m);
+  return onExpedition() && !!m && !m.won && !!lockedParty(m);
 }
 /** Why this hero cannot be given a seat right now, or null. `freeing` is how many seats the asker gives up in the same move. */
 function seatBlocked(h: string, freeing = 0): string | null {
@@ -185,7 +192,7 @@ function seatBlocked(h: string, freeing = 0): string | null {
 }
 /** On the map, a seat for a hero outside the expedition's party cannot stand (someone picked in the lobby, say): empty it. */
 function pruneSeats() {
-  const lock = game.phase === "map" ? lockedParty(game.campaign.map) : null;
+  const lock = onExpedition() ? lockedParty(game.campaign.map) : null;
   if (lock) for (const h of Object.keys(seats)) if (!lock.includes(h)) delete seats[h];
 }
 
@@ -282,7 +289,7 @@ function handle(c: Client, msg: any) {
       const h = msg.hero as string;
       if (h && !ROSTER.includes(h)) return reply("Unknown hero.");
       // On the map, between fights, seats are as free as in the lobby: a map lasts several nights and people come and go.
-      const atTable = game.phase === "lobby" || game.phase === "map";
+      const atTable = game.phase === "lobby" || onExpedition();
       if (c.role === "dm") {
         // The DM can seat heroes to run them personally (solo testing, or covering for an absent player).
         if (!atTable) return reply("A delve is already running.");
@@ -356,6 +363,11 @@ function handle(c: Client, msg: any) {
       const by = c.role === "dm" ? "DM" : c.name;
       const hero = c.role === "player" ? mineOf(c)[0] : undefined;
       netLog(`ping by ${by}`); // (the DM reported that pinging dropped every remote player: the log shows whether drops follow)
+      if (game.phase === "chart" && game.campaign.chart) {
+        const place = msg.place | 0;
+        if (!Number.isInteger(msg.place) || !game.campaign.chart.places[place]) return;
+        return broadcast([{ t: "chart", what: "ping", place, by, hero } as any]);
+      }
       if (game.phase === "map" && game.campaign.map) {
         const hex = msg.hex | 0;
         if (!Number.isInteger(msg.hex) || !game.campaign.map.hexes[hex]) return;
@@ -409,7 +421,7 @@ function handle(c: Client, msg: any) {
     case "mapCamp":
     case "mapTonic": {
       if (c.role !== "dm" && !(c.role === "player" && mineOf(c).length)) return reply("Pick a hero first.");
-      if (game.phase !== "map") return reply("The map isn't open.");
+      if (!onExpedition()) return reply("The map isn't open.");
       // (the whole party of the expedition is on the road, whoever is at the table tonight)
       const party = lockedParty(game.campaign.map) ?? Object.keys(seats).filter((h) => ROSTER.includes(h));
       if (msg.type === "mapEnter") return startMapEncounter(c, events);
@@ -430,7 +442,7 @@ function handle(c: Client, msg: any) {
     case "mapBoon":
     case "mapRelic": {
       if (c.role !== "dm" && !(c.role === "player" && mineOf(c).length)) return reply("Pick a hero first.");
-      if (game.phase !== "map") return reply("The map isn't open.");
+      if (!onExpedition()) return reply("The map isn't open.");
       if (msg.type === "mapBoon") {
         // A boon is its hero's own choice: whoever plays them picks. A hero nobody is playing tonight can be chosen
         // for by anyone at the table; one the DM is running is the DM's to choose for.
@@ -444,6 +456,56 @@ function handle(c: Client, msg: any) {
         : mapRelic(game, msg.index | 0, typeof msg.hero === "string" && msg.hero ? msg.hero : null);
       if (!r.ok) { history.pop(); return reply(r.error); }
       events.push(...r.events);
+      saveCampaign();
+      broadcast(events);
+      return;
+    }
+    // ---- the chart of the Dune Sea: anyone at the table (a seated player, or the DM) may sail the ship
+    case "chartSail":
+    case "chartRest":
+    case "chartChurch":
+    case "chartFight":
+    case "chartOutrun":
+    case "chartLand":
+    case "chartToHive":
+    case "hiveToChart": {
+      if (c.role !== "dm" && !(c.role === "player" && mineOf(c).length)) return reply("Pick a hero first.");
+      const ch = game.campaign.chart;
+      if (!ch || !onExpedition()) return reply("The chart isn't open.");
+      // before the expedition begins only the DM walks between the chart and its hive, to arrange them
+      if (!ch.started && c.role !== "dm") return reply("The DM is still arranging the chart.");
+      const starts = msg.type === "chartFight" || msg.type === "chartOutrun" || msg.type === "chartLand";
+      const seated = Object.keys(seats).filter((h) => ROSTER.includes(h));
+      if (starts && !seated.length) return reply("Nobody is seated. At least one player has to pick a hero before the party fights.");
+      // The whole party of the expedition fights, whoever is at the table tonight (as on the hive map).
+      const party = lockedParty(game.campaign.map) ?? seated;
+      const before = JSON.stringify(game.campaign);
+      snapshot();
+      const r: ChartResult =
+        msg.type === "chartSail" ? chartSail(game, msg.to | 0)
+        : msg.type === "chartRest" ? chartRest(game)
+        : msg.type === "chartChurch" ? chartChurch(game)
+        : msg.type === "chartFight" ? chartFight(game, party)
+        : msg.type === "chartOutrun" ? chartOutrun(game, party)
+        : msg.type === "chartLand" ? chartLand(game, party)
+        : msg.type === "chartToHive" ? chartToHive(game)
+        : hiveToChart(game);
+      if (!r.ok) { history.pop(); return reply(r.error); }
+      events.push(...r.events);
+      if (r.fight) {
+        // a fight at sea has begun: it can be erased back to the chart as it stood before this move
+        history.length = 0;
+        campaignAtStart = before;
+        saveCampaign();
+        afterChange();
+        broadcast(events);
+        const empty = game.heroOrder.filter((h) => !seats[h]).map((h) => TEMPLATES[h]?.name ?? h);
+        if (empty.length) {
+          const note = `${empty.join(" and ")} ${empty.length > 1 ? "have" : "has"} no player. Click the hero to run ${empty.length > 1 ? "them" : "it"} yourself, or a player can take ${empty.length > 1 ? "them" : "it"} up from the Party panel.`;
+          for (const cl of clients.values()) if (cl.role === "dm") send(cl, { type: "error", error: note });
+        }
+        return;
+      }
       saveCampaign();
       broadcast(events);
       return;
@@ -480,6 +542,34 @@ function handle(c: Client, msg: any) {
       if (!r.ok) { history.pop(); return reply(r.error); }
       events.push(...r.events);
       if (r.fight) return startMapEncounter(c, events);
+      saveCampaign();
+      broadcast(events);
+      return;
+    }
+    case "chartNew":
+    case "chartSwap":
+    case "chartRename":
+    case "chartSetCard":
+    case "chartBegin":
+    case "chartSight":
+    case "chartShow":
+    case "chartClose":
+    case "chartOpen":
+    case "chartDiscard": {
+      snapshot();
+      const r: ChartResult =
+        msg.type === "chartNew" ? newChart(game, crypto.randomBytes(4).readUInt32LE(0), loreCards())
+        : msg.type === "chartSwap" ? chartSwap(game, msg.a | 0, msg.b | 0)
+        : msg.type === "chartRename" ? chartRename(game, msg.place | 0, String(msg.name ?? ""))
+        : msg.type === "chartSetCard" ? chartSetCard(game, String(msg.key ?? ""), msg.card ?? {})
+        : msg.type === "chartBegin" ? chartBegin(game, Object.keys(seats))
+        : msg.type === "chartSight" ? chartSight(game, String(msg.what))
+        : msg.type === "chartShow" ? chartShow(game, typeof msg.which === "string" ? msg.which : null)
+        : msg.type === "chartClose" ? chartClose(game)
+        : msg.type === "chartOpen" ? chartOpen(game)
+        : chartDiscard(game);
+      if (!r.ok) { history.pop(); return reply(r.error); }
+      events.push(...r.events);
       saveCampaign();
       broadcast(events);
       return;
@@ -611,7 +701,7 @@ function handle(c: Client, msg: any) {
       const restored = JSON.parse(s) as Game;
       for (const k of Object.keys(game)) delete (game as any)[k];
       Object.assign(game, restored);
-      if (game.phase === "map") saveCampaign();
+      if (onExpedition()) saveCampaign();
       broadcast([], "undo");
       return;
     }
@@ -637,7 +727,7 @@ function handle(c: Client, msg: any) {
         } catch {
           note = "The DM called off the delve."; // an old save without the record: what was picked up stays
         }
-        leaveDelve(game, game.delve?.hex !== undefined); // a map encounter goes back to the map, as it stood before the fight
+        leaveDelve(game); // a map encounter goes back to the map (a fight at sea, to the chart), as it stood before the fight
         game.log.push(note);
         for (const cl of clients.values()) send(cl, { type: "error", error: note });
       }
@@ -675,7 +765,7 @@ function handle(c: Client, msg: any) {
     }
     case "clearSeats": {
       // Empty every seat: everyone is back at "Choose your hero". Nothing else changes (map, loot and campaign stay).
-      if (game.phase !== "lobby" && game.phase !== "map") return reply("A fight is running. Seats can be reset in the lobby or on the map.");
+      if (game.phase !== "lobby" && !onExpedition()) return reply("A fight is running. Seats can be reset in the lobby or on the map.");
       for (const cl of clients.values()) cl.heroId = undefined;
       for (const h of Object.keys(seats)) delete seats[h];
       broadcast();

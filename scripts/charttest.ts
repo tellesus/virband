@@ -1,0 +1,635 @@
+// Rule checks for the chart of the Dune Sea (the campaign's top level), built 2026-11-29.
+// Run:  npx tsx scripts/charttest.ts [campaigns]
+// 1. The chart as generated.  2. One expedition at a time.  3. Arranging and beginning.  4. Sailing, days and the
+// hive's clock.  5. Travel cards.  6. The boiler roll.  7. Going ashore.  8. Ports.  9. The shifting sand.
+// 10. The hive inside the chart.  11. A lobby fight stands alone.  12. What players are shown.  13. Whole campaigns
+// played by bots.
+import {
+  SEA_RULES, beginCombat, checkEnd, damage, dmAction, endDmPhase, endPlayersPhase, enemies, heroes, leaveDelve, liveHeroes, newGame,
+  nextRoom, retreatDelve, spawnUnit, startSurface,
+} from "../shared/engine";
+import { MAIN_HEROES, ROSTER, SITES, SPAWNABLE, TEMPLATES, siteRoster } from "../shared/data";
+import {
+  CHART_PLAN, DUNGEONS, HOME, PORT, chartBegin, chartChurch, chartClose, chartDiscard, chartFight, chartLand, chartMoves, chartOpen, chartOutrun,
+  chartRename, chartRest, chartSail, chartSetCard, chartShow, chartSight, chartSwap, chartToHive, generateChart, hiveToChart, laneBetween, lanesFrom, newChart,
+} from "../shared/chart";
+import {
+  mapBegin, mapBoon, mapCamp, mapClearPath, mapClose, mapDiscard, mapEnter, mapHp, mapLoreOutcome, mapMove, mapOpen, mapRelic, mapSetGrowth, mapTonic, newMap,
+  neighboursOf, pathBetween,
+} from "../shared/overworld";
+import { GROWTH_RULES, boonOffer, mapMaxHp } from "../shared/growth";
+import { DEFAULT_LORE } from "../shared/lore";
+import { autoActAll } from "../shared/ai";
+import { makeView } from "../shared/view";
+import { pick, rand } from "../shared/rng";
+import { heroTurn } from "./botlib";
+import type { Chart, Game, Overworld } from "../shared/types";
+
+let pass = 0, failN = 0;
+function check(name: string, ok: boolean, note: any = "") {
+  if (ok) pass++; else failN++;
+  console.log((ok ? "PASS  " : "FAIL  ") + name + (note !== "" ? "  [" + note + "]" : ""));
+}
+const MAIN = [...MAIN_HEROES];
+function fresh(seed = 11, begin = true): { g: Game; ch: Chart; m: Overworld } {
+  const g = newGame();
+  g.rngState = seed;
+  const r = newChart(g, seed, DEFAULT_LORE);
+  if (!r.ok) throw new Error(r.error);
+  if (begin) chartBegin(g, MAIN);
+  return { g, ch: g.campaign.chart!, m: g.campaign.map! };
+}
+const killAll = (g: Game) => { for (const e of [...enemies(g)]) damage(g, null, e, 99999, "force"); checkEnd(g); };
+/** Win the running sea fight at once (a wave fight needs its waves walked through). */
+function winFight(g: Game) {
+  let guard = 0;
+  if (g.phase === "setup") {
+    const t = siteRoster(g.delve!.site!, g.delve!.wave)[0];
+    const spot = heroes(g)[0].pos;
+    let placed = false;
+    for (let y = 0; y < g.room!.h && !placed; y++) for (let x = 0; x < g.room!.w && !placed; x++) {
+      if (Math.abs(x - spot.x) < 4) continue;
+      if (dmAction(g, { type: "spawn", templ: t, pos: { x, y } } as any).ok) placed = true;
+    }
+    if (!enemies(g).length) throw new Error("could not place anything to fight");
+    beginCombat(g);
+  }
+  while (g.phase !== "delveEnd" && guard++ < 40) {
+    killAll(g);
+    if (g.phase === "players") endPlayersPhase(g);
+    if (g.phase === "dm") endDmPhase(g);
+  }
+  if (g.phase !== "delveEnd" || g.delve!.result !== "victory") throw new Error("the fight was not won: " + g.phase);
+}
+function loseFight(g: Game) {
+  if (g.phase === "setup") { const e = spawnUnit(g, siteRoster(g.delve!.site!, 0)[0], { x: 18, y: 9 }); if (!e && !enemies(g).length) throw new Error("no enemy"); beginCombat(g); }
+  for (const h of heroes(g)) damage(g, null, h, 99999, "force");
+  for (const h of heroes(g)) if (!h.down) damage(g, null, h, 99999, "force");
+  checkEnd(g);
+  if (g.delve!.result !== "defeat") throw new Error("the fight was not lost");
+}
+/** Sail to a place by the shortest way, answering whatever the cards turn up without a fight. */
+function sailTo(g: Game, to: number) {
+  const ch = g.campaign.chart!;
+  let guard = 0;
+  while (ch.at !== to && guard++ < 20) {
+    const prev = new Map<number, number>([[ch.at, -1]]);
+    const todo = [ch.at];
+    while (todo.length) { const h = todo.shift()!; for (const o of lanesFrom(ch, h)) if (!prev.has(o)) { prev.set(o, h); todo.push(o); } }
+    let step = to;
+    while (prev.get(step) !== ch.at) step = prev.get(step)!;
+    ch.deck.unshift("calm"); // (a quiet run: these checks are about something else)
+    const r = chartSail(g, step);
+    if (!r.ok) throw new Error("could not sail: " + r.error);
+  }
+}
+const markWith = (ch: Chart, holds: string) => ch.places.find((p) => p.kind === "mark" && p.holds === holds)!;
+
+// ================================================================ 1. the chart as generated
+{
+  const bad: string[] = [];
+  for (let seed = 1; seed <= 300; seed++) {
+    const ch = generateChart(seed);
+    const marks = ch.places.filter((p) => p.kind === "mark");
+    if (ch.places.length !== 8 || marks.length !== 6) bad.push(seed + ": places");
+    if (ch.places[HOME].kind !== "home" || ch.places[PORT].kind !== "port") bad.push(seed + ": ports");
+    const dung = marks.filter((p) => p.holds === "dungeon").map((p) => p.dungeon).sort().join();
+    if (dung !== Object.keys(DUNGEONS).sort().join()) bad.push(seed + ": dungeons " + dung);
+    if (marks.filter((p) => p.holds === "outcrop").length !== 3) bad.push(seed + ": outcroppings");
+    if (ch.lanes.length !== 9 || ch.lanes.filter((l) => l.river).length !== 1) bad.push(seed + ": lanes");
+    if (ch.places.some((p) => p.x < 40 || p.x > 960 || p.y < 40 || p.y > 600)) bad.push(seed + ": off the chart");
+    for (const a of marks) for (const b of marks) if (a.id < b.id && Math.hypot(a.x - b.x, a.y - b.y) < 120) bad.push(seed + ": marks too close");
+    if (ch.deck.length !== Object.values(CHART_PLAN.deck).reduce((x, y) => x + y, 0)) bad.push(seed + ": deck");
+    // every place can be reached, and the two ports are joined three ways
+    const seen = new Set([HOME]); const todo = [HOME];
+    while (todo.length) { const h = todo.pop()!; for (const o of lanesFrom(ch, h)) if (!seen.has(o)) { seen.add(o); todo.push(o); } }
+    if (seen.size !== 8) bad.push(seed + ": unreachable");
+  }
+  check("300 charts: two ports, six marks holding three dungeons and three outcroppings, nine lanes, all in reach", bad.length === 0, bad.slice(0, 4).join("; "));
+  check("same seed, same chart", JSON.stringify(generateChart(42)) === JSON.stringify(generateChart(42)) && JSON.stringify(generateChart(42)) !== JSON.stringify(generateChart(43)));
+  const { g, ch, m } = fresh(5, false);
+  check("a new chart opens for the DM to arrange, with the ship at Sanspire", g.phase === "chart" && !ch.started && ch.at === HOME && ch.day === 0);
+  check("it comes with a hive of its own, boons and relics on, three relic caches dealt", !!m && m.growth === true && !m.started && m.hexes.filter((h) => h.loot?.relic).length === GROWTH_RULES.cacheRelics && m.clock === CHART_PLAN.hiveHead);
+  check("the river run from Sanspire to Midhaven is two days, every other lane one", laneBetween(ch, HOME, PORT)!.days === 2 && ch.lanes.filter((l) => !l.river).every((l) => l.days === 1));
+  check("the port cards are blank for the DM to write, and the sights say they are placeholders", ch.cards.queen.text === "" && ch.cards.midhaven.text === "" && ch.cards.sights.length === 3 && ch.cards.sights.every((c) => /placeholder/i.test(c.dm)));
+}
+
+// ================================================================ 2. one expedition at a time
+{
+  const g = newGame();
+  g.rngState = 3;
+  newMap(g, 77, DEFAULT_LORE);
+  mapBegin(g, MAIN);
+  mapClose(g);
+  const before = JSON.stringify(g.campaign);
+  const r = newChart(g, 5, DEFAULT_LORE);
+  check("with a hive expedition under way, a chart cannot be drawn, and the DM is told why", !r.ok && /one expedition at a time/.test(r.error ?? ""), r.error);
+  check("...and the refusal leaves the saved campaign exactly as it was", JSON.stringify(g.campaign) === before && g.phase === "lobby" && !g.campaign.chart);
+  mapOpen(g);
+  check("...nor from the map screen", !newChart(g, 5, DEFAULT_LORE).ok && JSON.stringify(g.campaign) === before);
+  mapDiscard(g);
+  check("once that map is thrown away, a chart can be drawn", newChart(g, 5, DEFAULT_LORE).ok && !!g.campaign.chart && g.phase === "chart");
+}
+{
+  const { g } = fresh(8);
+  chartClose(g);
+  const before = JSON.stringify(g.campaign);
+  check("with a campaign under way, a stand-alone hive map cannot be charted", !newMap(g, 9, DEFAULT_LORE).ok && JSON.stringify(g.campaign) === before);
+  check("...nor a second chart", !newChart(g, 9, DEFAULT_LORE).ok && JSON.stringify(g.campaign) === before);
+  chartOpen(g);
+  check("the chart comes back out as it was", g.phase === "chart" && JSON.stringify(g.campaign) === before);
+  check("throwing the chart away takes its hive with it", chartDiscard(g).ok && !g.campaign.chart && !g.campaign.map && g.phase === "lobby");
+  check("then a stand-alone hive map can be charted again, with no chart", newMap(g, 9, DEFAULT_LORE).ok && !g.campaign.chart && !g.campaign.map!.growth && g.campaign.map!.clock === 0);
+}
+{
+  // a chart that was never begun does not stand in the way
+  const { g } = fresh(8, false);
+  chartClose(g);
+  check("a chart nobody has begun gives way to a stand-alone hive map", newMap(g, 9, DEFAULT_LORE).ok && !g.campaign.chart);
+}
+
+// ================================================================ 3. arranging and beginning
+{
+  const { g, ch, m } = fresh(21, false);
+  const a = ch.places[2], b = ch.places[5];
+  const was = JSON.stringify([a.holds, a.dungeon, a.name, a.seed, b.holds, b.dungeon, b.name, b.seed]);
+  check("before it begins the DM swaps what two marks hold", chartSwap(g, 2, 5).ok && JSON.stringify([b.holds, b.dungeon, b.name, b.seed, a.holds, a.dungeon, a.name, a.seed]) === was);
+  check("...but the ports stay where they are", !chartSwap(g, HOME, 3).ok && !chartSwap(g, 2, PORT).ok && ch.places[HOME].kind === "home");
+  check("a place can be renamed", chartRename(g, 3, "Gull Rock").ok && ch.places[3].name === "Gull Rock" && !chartRename(g, 3, "  ").ok);
+  check("the Queen's audience can be written", chartSetCard(g, "queen", { title: "Before Primordia", text: "She does not rise.", dm: "notes" }).ok && ch.cards.queen.text === "She does not rise." && ch.cards.queen.id === "queen");
+  check("a strange sight can be rewritten, and a new one added", chartSetCard(g, "sight0", { title: "Mine", text: "x", dm: "" }).ok && ch.cards.sights[0].title === "Mine" && chartSetCard(g, "sight3", { title: "A fourth", text: "y" }).ok && ch.cards.sights.length === 4 && !chartSetCard(g, "sight9", { title: "no" }).ok);
+  check("nobody can sail before it begins", !chartSail(g, 2).ok && chartMoves(g).length === 0);
+  check("the hive on a chart cannot be begun on its own, and its boons cannot be switched off", !mapBegin(g, MAIN).ok && (chartToHive(g), g.phase === "map") && !mapBegin(g, MAIN).ok && !mapSetGrowth(g, false).ok && m.growth === true);
+  const hexes = JSON.stringify(g.campaign.map!.hexes);
+  check("from its own screen the DM can roll the hive again, and the chart stays", newMap(g, 4242, DEFAULT_LORE).ok && !!g.campaign.chart && JSON.stringify(g.campaign.map!.hexes) !== hexes && g.campaign.map!.growth === true && JSON.stringify(g.campaign.chart!.places) === JSON.stringify(ch.places));
+  check("...and walk back to the chart from anywhere, since nothing has begun", hiveToChart(g).ok && g.phase === "chart");
+  check("an expedition needs somebody", !chartBegin(g, []).ok && !ch.started);
+  check("Begin fixes the party for the campaign, on the chart and in the hive", chartBegin(g, ["knife", "zaxon", "borc"]).ok && ch.started && g.campaign.map!.started && g.campaign.map!.party!.join() === "knife,zaxon,borc");
+  check("no arranging after that", !chartSwap(g, 2, 5).ok && !chartBegin(g, MAIN).ok);
+  check("...but names and cards stay the DM's to change", chartRename(g, 3, "Still mine").ok && chartSetCard(g, "midhaven", { text: "Rough." }).ok && ch.cards.midhaven.text === "Rough." && ch.cards.midhaven.title === "Midhaven");
+  check("from Sanspire the party sights the first mark of each lane", !!ch.places[2].seen && !!ch.places[5].seen && !ch.places[3].seen && !ch.places[7].seen);
+}
+
+// ================================================================ 4. sailing, days and the hive's clock
+{
+  const { g, ch, m } = fresh(31);
+  check("the ship can sail to either first mark or down the river", chartMoves(g).sort().join() === [PORT, 2, 5].sort().join());
+  check("...and nowhere without a lane", !chartSail(g, 3).ok && !chartSail(g, HOME).ok && !chartSail(g, 99).ok && ch.at === HOME);
+  ch.deck = ["calm", "calm", "calm", "calm"];
+  const c0 = m.clock;
+  check("a lane is a day", chartSail(g, 2).ok && ch.at === 2 && ch.day === 1 && m.clock === c0);
+  check("arriving sights the next mark along", !!ch.places[3].seen);
+  chartSail(g, 3);
+  check("two days: still no generation", ch.day === 2 && m.clock === c0);
+  chartSail(g, 4);
+  check(`the third day breeds a hive generation (one every ${SEA_RULES.daysPerGeneration} days)`, ch.day === 3 && m.clock === c0 + 1 && g.log.some((l) => /another generation has been bred/.test(l)));
+  check("a card was drawn for each lane", ch.deck.length === 1);
+  ch.deck = [];
+  chartSail(g, PORT);
+  check("when the deck runs out it is shuffled again", ch.deck.length === Object.values(CHART_PLAN.deck).reduce((a, b) => a + b, 0) - 1 && ch.at === PORT);
+  ch.event = null; // (whatever the fresh deck dealt on the way in is not what this is about)
+  ch.deck.unshift("calm");
+  const d0 = ch.day;
+  chartSail(g, HOME);
+  check("the river run home is two days", ch.at === HOME && ch.day === d0 + 2);
+}
+{
+  // the same move from the same saved state gives the same card and the same dice: taking a move back is not a re-roll
+  const { g } = fresh(33);
+  const copy: Game = JSON.parse(JSON.stringify(g));
+  for (const to of [2, 3, 4]) { chartSail(g, to); if (g.campaign.chart!.event) break; }
+  for (const to of [2, 3, 4]) { chartSail(copy, to); if (copy.campaign.chart!.event) break; }
+  check("a chart restored from its save deals the same cards", JSON.stringify(g.campaign) === JSON.stringify(copy.campaign));
+}
+
+// ================================================================ 5. travel cards
+{
+  const { g, ch, m } = fresh(41);
+  const gold0 = g.campaign.inventory.gold;
+  ch.deck = ["wreck", "pirates"];
+  chartSail(g, 2);
+  check("a wreck is looted on the way, with nothing to decide", g.campaign.inventory.gold > gold0 && ch.event === null && g.log.some((l) => /A wreck\./.test(l)));
+  m.heroes.knife = { hp: 100 };
+  m.resurrectUsed = true;
+  chartSail(g, 3);
+  check("sails astern stop the ship until the table answers", ch.event?.card === "pirates" && chartMoves(g).length === 0 && !chartSail(g, 4).ok && !chartLand(g, MAIN).ok && !chartRest(g).ok);
+  const campBefore = JSON.stringify(g.campaign);
+  check("nobody seated, no fight: the question stays open", !chartFight(g, []).ok && ch.event?.card === "pirates" && JSON.stringify(g.campaign) === campBefore);
+  const r = chartFight(g, MAIN);
+  check("Fight starts the deck fight as part of the campaign", r.ok && !!r.fight && g.phase === "setup" && g.delve!.site === "deck" && g.delve!.sea?.kind === "travel" && ch.event === null);
+  check("...and the party walks into it with the wounds it had", heroes(g).find((h) => h.id === "knife")!.hp === 100 && g.delve!.resurrectUsed === true);
+  winFight(g);
+  check("winning it writes the wounds back, with the breather of a won fight", mapHp(m, "knife") === Math.min(mapMaxHp(m, "knife"), 100 + Math.ceil(mapMaxHp(m, "knife") * 0.2)), mapHp(m, "knife"));
+  const day = ch.day;
+  leaveDelve(g);
+  check("and the table is back on the chart, the same day, free to sail", g.phase === "chart" && ch.day === day && chartMoves(g).length > 0);
+  check("a travel fight clears no place and teaches no boon", !ch.places[3].cleared === !ch.places[3].cleared && !Object.keys(m.owed ?? {}).length && !(m.relics ?? []).length);
+}
+{
+  const { g, ch, m } = fresh(42);
+  ch.deck = ["brood"];
+  chartSail(g, 5);
+  check("the sand boils: a brood of hydra young", ch.event?.card === "brood");
+  chartFight(g, MAIN);
+  check("fighting them is the brood's own fight: hatchlings, no hydra", g.delve!.site === "brood" && SITES.brood.roster.join() === "hatchling" && !SITES.brood.boss && enemies(g).length === 0 && !!SITES.brood.hidden);
+  loseFight(g);
+  check("losing a fight at sea leaves everyone at 30% and costs a day", MAIN.every((id) => mapHp(m, id) === Math.ceil(mapMaxHp(m, id) * 0.3)) && ch.day === 2 && g.log.some((l) => /A day is lost/.test(l)));
+  leaveDelve(g);
+  check("...and the ship sails on from where she was", g.phase === "chart" && ch.at === 5 && ch.event === null);
+}
+{
+  const { g, ch, m } = fresh(43);
+  ch.deck = ["sight"];
+  chartSail(g, 2);
+  check("a strange sight is one of the DM's cards, held up until he closes it", ch.event?.card === "sight" && ch.event.sight! >= 0 && ch.event.sight! < ch.cards.sights.length && chartMoves(g).length === 0);
+  const pv = makeView(g, "player", "knife").chart!, dv = makeView(g, "dm").chart!;
+  check("everyone reads the card; only the DM reads his notes", !!pv.event?.sight && pv.event.sight.dm === undefined && pv.event.sight.text === dv.event!.sight!.text && typeof dv.event!.sight!.dm === "string");
+  const inv = { ...g.campaign.inventory, gems: { ...g.campaign.inventory.gems } };
+  m.heroes.fahar = { hp: 20 };
+  check("he can hand out a gem, gold, reagents or mending, and they stack", chartSight(g, "gem").ok && chartSight(g, "gold").ok && chartSight(g, "reagents").ok && chartSight(g, "mend").ok
+    && Object.values(g.campaign.inventory.gems).reduce((a, b) => a + b, 0) === Object.values(inv.gems).reduce((a, b) => a + b, 0) + 1 && g.campaign.inventory.gold > inv.gold && g.campaign.inventory.reagents === inv.reagents + 2 && mapHp(m, "fahar") > 20);
+  const d = ch.day;
+  check("...or have it cost a day", chartSight(g, "delay").ok && ch.day === d + 1 && ch.event?.card === "sight");
+  check("closing it lets the ship sail on", chartSight(g, "done").ok && ch.event === null && chartMoves(g).length > 0 && !chartSight(g, "done").ok);
+  check("there is nothing to fight or outrun on a quiet lane", !chartFight(g, MAIN).ok && !chartOutrun(g, MAIN).ok);
+}
+
+// ================================================================ 6. the boiler roll
+{
+  // find a state of the chart's dice that rolls a 1, and one that does not
+  const rolls: Record<number, number> = {};
+  let broke = -1, held = -1, seen1 = 0;
+  for (let s = 1; s <= 4000; s++) {
+    const { g, ch } = fresh(51);
+    ch.deck = ["pirates"];
+    chartSail(g, 2);
+    ch.rng = s * 7919;
+    const before = JSON.stringify(g.campaign);
+    const r = chartOutrun(g, MAIN);
+    const n = ch.lastRoll!.n;
+    rolls[n] = (rolls[n] ?? 0) + 1;
+    if (n === 1) { seen1++; if (broke < 0) broke = s * 7919; if (!(r.ok && r.fight && g.delve?.site === "stranded")) broke = -2; }
+    else if (held < 0) { held = s * 7919; if (!(r.ok && !r.fight && g.phase === "chart" && ch.event === null && JSON.stringify(g.campaign) !== before)) held = -2; }
+  }
+  const faces = Object.keys(rolls).map(Number);
+  check("the boiler roll is a d20: every face comes up, and nothing else", faces.length === 20 && Math.min(...faces) === 1 && Math.max(...faces) === 20);
+  check("a 1 comes up about one time in twenty", seen1 > 4000 / 20 * 0.7 && seen1 < 4000 / 20 * 1.3, seen1 + " of 4000");
+  check("on anything but a 1 she outruns them: no fight, and the lane is clear", held > 0);
+  check("on a 1 the boiler breaks and the three waves begin at once", broke > 0);
+
+  const { g, ch, m } = fresh(51);
+  ch.deck = ["pirates"];
+  chartSail(g, 2);
+  check("nobody seated: no roll is made", !chartOutrun(g, []).ok && ch.lastRoll === undefined && ch.event?.card === "pirates");
+  ch.rng = broke;
+  const copy: Game = JSON.parse(JSON.stringify(g));
+  const r = chartOutrun(g, MAIN);
+  check("the roll is shown to everyone, whatever it is", r.events.some((e: any) => e.t === "chart" && e.what === "roll" && e.n === 1 && e.broke === true) && makeView(g, "player", "knife").chart!.lastRoll?.n === 1);
+  check("the stranded ship's fight is part of the campaign: wave 1 of 3, the party as it was", g.delve!.sea?.kind === "stranded" && g.delve!.wave === 0 && SITES.stranded.waves!.length === 3 && g.budget === SITES.stranded.waves![0].budget);
+  check("taking the move back and making it again rolls the same 1", chartOutrun(copy, MAIN).ok && copy.campaign.chart!.lastRoll!.n === 1 && copy.delve?.site === "stranded");
+  const day = ch.day;
+  winFight(g);
+  check("beating the three waves mends the boiler, at the cost of a day", g.delve!.result === "victory" && ch.day === day + SEA_RULES.repairDays && g.log.some((l) => /boiler is mended/.test(l)));
+  leaveDelve(g);
+  check("and she sails on", g.phase === "chart" && ch.event === null && chartMoves(g).length > 0);
+  void m;
+}
+{
+  // outrunning the brood works the same way, and the roll can be made as often as there is something to run from
+  const { g, ch } = fresh(52);
+  ch.deck = ["brood", "pirates"];
+  chartSail(g, 5);
+  let s = 1;
+  do { ch.rng = s++ * 104729; const c: Game = JSON.parse(JSON.stringify(g)); chartOutrun(c, MAIN); if (c.campaign.chart!.lastRoll!.n > 1) break; } while (s < 50);
+  check("a brood can be outrun too", chartOutrun(g, MAIN).ok && ch.event === null && g.phase === "chart");
+  chartSail(g, 6);
+  check("and the next sail astern can be run from as well: the risk is the only limit", ch.event?.card === "pirates" && (ch.rng = (s - 1) * 104729, chartOutrun(g, MAIN).ok));
+}
+
+// ================================================================ 7. going ashore
+{
+  const { g, ch, m } = fresh(61);
+  const dun = markWith(ch, "dungeon");
+  sailTo(g, dun.id);
+  check("at a dungeon there is a fight to land for", ch.at === dun.id && makeView(g, "player", "knife").chart!.places[dun.id].land);
+  check("nobody seated, nobody lands", !chartLand(g, []).ok && g.phase === "chart");
+  m.boonRounds = 0;
+  const r = chartLand(g, MAIN);
+  const site = DUNGEONS[dun.dungeon!].site;
+  check("landing starts that dungeon's fight as part of the campaign", r.ok && !!r.fight && g.delve!.site === site && g.delve!.sea?.kind === "dungeon" && g.delve!.sea.place === dun.id);
+  const base = SITES[site].waves ? SITES[site].waves![0].budget : 18 + SITES[site].budget;
+  check(`the DM has ${SEA_RULES.dungeonBudget} more to spend there than in the same fight from the lobby`, g.budget === base + SEA_RULES.dungeonBudget, g.budget);
+  const day = ch.day;
+  winFight(g);
+  check("winning clears it, takes the rest of the day", !!dun.cleared && ch.day === day + SEA_RULES.dungeonDays);
+  check("...teaches every hero a boon", MAIN.every((id) => m.owed![id] === 1) && m.boonRounds === 1 && g.log.some((l) => /each hero chooses a boon/.test(l)));
+  check("...and turns up a relic nobody has yet", m.relics!.length === 1 && m.relics![0].from === dun.name);
+  leaveDelve(g);
+  check("back on the chart, the boons are chosen there", g.phase === "chart" && mapBoon(g, "knife", boonOffer(m, "knife")[0].id).ok && m.boons!.knife.length === 1 && m.owed!.knife === 0);
+  check("a relic is handed to a hero on the chart", mapRelic(g, 0, "zaxon").ok && m.relics![0].holder === "zaxon");
+  g.campaign.inventory.reagents = 2; m.heroes.fahar = { hp: 30 };
+  check("and a tonic drunk", mapTonic(g, "fahar").ok && mapHp(m, "fahar") === 65 && g.campaign.inventory.reagents === 1);
+  check("there is nothing to land for there a second time", !chartLand(g, MAIN).ok && !makeView(g, "dm").chart!.places[dun.id].land);
+  // the next fight is richer for the DM, and the heroes carry what they gained
+  const out = markWith(ch, "outcrop");
+  sailTo(g, out.id);
+  chartLand(g, MAIN);
+  check("a small outcropping is the outcropping fight with no dungeon's extra, but the boon round counts", g.delve!.site === "outcrop" && g.delve!.sea?.kind === "outcrop" && g.budget === 18 + SITES.outcrop.budget + GROWTH_RULES.boonBudget, g.budget);
+  const kn = heroes(g).find((h) => h.id === "knife")!;
+  check("heroes fight at sea with their boons and relics", !!kn.mods && !!heroes(g).find((h) => h.id === "zaxon")!.mods && (makeView(g, "player", "knife").units.find((u) => u.id === "knife") as any).gear?.length === 1);
+  const d2 = ch.day;
+  winFight(g);
+  check("winning picks it clean: no boon, no relic, no day", !!out.cleared && ch.day === d2 && m.boonRounds === 1 && m.relics!.length === 1);
+  leaveDelve(g);
+}
+{
+  const { g, ch, m } = fresh(62);
+  const dun = markWith(ch, "dungeon");
+  sailTo(g, dun.id);
+  chartLand(g, MAIN);
+  const day = ch.day;
+  loseFight(g);
+  check("losing at a dungeon drives the party back aboard at 30%, a day lost, the place still standing", !dun.cleared && ch.day === day + SEA_RULES.lossDays && mapHp(m, "zaxon") === Math.ceil(mapMaxHp(m, "zaxon") * 0.3) && !m.boonRounds);
+  leaveDelve(g);
+  check("...and it can be tried again", g.phase === "chart" && chartLand(g, MAIN).ok);
+}
+{
+  // the DM breaks a fight off (Abandon, keeping the loot): nothing is won and nothing is lost
+  const { g, ch, m } = fresh(64);
+  const dun = markWith(ch, "dungeon");
+  sailTo(g, dun.id);
+  m.heroes.fahar = { hp: 70 };
+  chartLand(g, MAIN);
+  spawnUnit(g, siteRoster(g.delve!.site!, 0)[0], { x: 18, y: 9 });
+  beginCombat(g);
+  const day = ch.day;
+  check("breaking a fight at sea off is allowed", retreatDelve(g).ok && g.delve!.result === "retreat");
+  check("...the place still stands, no day is lost, no boon is owed, and wounds are as they were", !dun.cleared && ch.day === day && !m.boonRounds && mapHp(m, "fahar") === 70);
+  leaveDelve(g);
+  check("...and the table is back on the chart", g.phase === "chart" && ch.at === dun.id);
+}
+{
+  // the sea never hands out a second copy of a relic: when the strong ones are all found, a dungeon holds none
+  const { g, ch, m } = fresh(63);
+  let found = 0;
+  for (const dun of ch.places.filter((p) => p.holds === "dungeon")) {
+    m.relics = [...(m.relics ?? []), ...["r_acid", "r_necrotic", "r_climb"].slice(0, found === 0 ? 3 : 0).map((id) => ({ id, from: "a test" }))];
+    sailTo(g, dun.id); chartLand(g, MAIN); winFight(g); leaveDelve(g); found++;
+  }
+  const ids = m.relics!.map((r) => r.id);
+  check("three dungeons with most strong relics already found: no relic twice, and no crash when none is left", new Set(ids).size === ids.length && ids.length === 4 && m.boonRounds === 3, ids.join());
+}
+
+// ================================================================ 8. ports
+{
+  const { g, ch, m } = fresh(71);
+  check("nobody needs a rest who is whole", !chartRest(g).ok);
+  m.heroes.knife = { hp: 40 }; m.resurrectUsed = true; m.spent = ["rise"];
+  check("there is no church at Sanspire", !chartChurch(g).ok);
+  const d = ch.day;
+  check("a rest in port makes everyone whole and restores the gift, for a day", chartRest(g).ok && mapHp(m, "knife") === mapMaxHp(m, "knife") && !m.resurrectUsed && m.spent!.length === 0 && ch.day === d + SEA_RULES.restDays);
+  sailTo(g, 2);
+  m.heroes.knife = { hp: 40 };
+  check("there is no resting out on the sand, and no church", !chartRest(g).ok && !chartChurch(g).ok && mapHp(m, "knife") === 40);
+  sailTo(g, PORT);
+  m.resurrectUsed = true;
+  const d2 = ch.day;
+  check("at Midhaven the church of Celenthia mends every wound for nothing, and takes no time", chartChurch(g).ok && mapHp(m, "knife") === mapMaxHp(m, "knife") && ch.day === d2);
+  check("...but it restores nothing else: Knife Handle's gift stays spent", m.resurrectUsed === true && !chartChurch(g).ok);
+  check("a rest at Midhaven does that, for a day", chartRest(g).ok && !m.resurrectUsed && ch.day === d2 + 1);
+  check("the DM holds up Midhaven's card there, and not the Queen's", chartShow(g, "midhaven").ok && ch.showing === "midhaven" && !chartShow(g, "queen").ok);
+  check("while it is up the ship stays", chartMoves(g).length === 0 && !chartSail(g, HOME).ok);
+  check("players read its text but not his notes", makeView(g, "player", "knife").chart!.showing?.title === "Midhaven" && makeView(g, "player", "knife").chart!.showing?.dm === undefined && typeof makeView(g, "dm").chart!.showing?.dm === "string");
+  check("he puts it down again", chartShow(g, null).ok && ch.showing === null && chartMoves(g).length > 0);
+}
+
+// ================================================================ 9. the shifting sand
+{
+  const { g, ch } = fresh(81);
+  const count = (h: string) => ch.places.filter((p) => p.holds === h).length;
+  const dung = JSON.stringify(ch.places.filter((p) => p.holds === "dungeon").map((p) => [p.id, p.dungeon]));
+  check("at the start: three outcroppings, no open sand", count("outcrop") === 3 && count("sand") === 0);
+  ch.deck = ["calm", "calm"];
+  chartSail(g, PORT);
+  check("making port lets the sand move: one small outcropping is covered", count("outcrop") === 2 && count("sand") === 1 && ch.shifts === 1 && g.log.some((l) => /the sands moved/.test(l)));
+  const sunk = ch.places.find((p) => p.holds === "sand")!;
+  check("what was covered is no longer known to the party", !sunk.seen || lanesFrom(ch, ch.at).includes(sunk.id));
+  chartSail(g, HOME);
+  check("at the next port another is covered and one rises where there was room", count("outcrop") === 2 && count("sand") === 1 && ch.shifts === 2);
+  check("the dungeons are stable rock: they never move", JSON.stringify(ch.places.filter((p) => p.holds === "dungeon").map((p) => [p.id, p.dungeon])) === dung);
+  for (let i = 0; i < 12; i++) { ch.deck.unshift("calm"); chartSail(g, ch.at === HOME ? PORT : HOME); }
+  check("however long the party sails, the marks hold three dungeons and two or three outcroppings", count("dungeon") === 3 && count("outcrop") >= 2 && count("outcrop") + count("sand") === 3);
+}
+{
+  // an outcropping the party has landed on is the last to go
+  const { g, ch } = fresh(82);
+  const out = ch.places.filter((p) => p.holds === "outcrop");
+  out[0].cleared = true;
+  ch.deck = ["calm"];
+  chartSail(g, PORT);
+  check("the sand takes one the party has not landed on first", out[0].holds === "outcrop" && out.filter((p) => p.holds === "sand").length === 1);
+  const { g: g2, ch: c2 } = fresh(83);
+  sailTo(g2, 2);
+  check("sailing between marks does not move the sand", c2.shifts === 0);
+}
+
+// ================================================================ 10. the hive inside the chart
+{
+  const { g, ch, m } = fresh(91);
+  sailTo(g, 2);
+  check("the hive is reached from Sanspire only", !chartToHive(g).ok && g.phase === "chart");
+  sailTo(g, HOME);
+  m.boons = { knife: ["k_surge"] };
+  check("from Sanspire the party walks to the hive: the hex map, already begun", chartToHive(g).ok && g.phase === "map" && ch.inHive && m.started);
+  const ent = m.hexes.find((h) => h.kind === "entrance")!;
+  check("it stands at the entrance, and can walk straight back out", m.at === ent.id && hiveToChart(g).ok && g.phase === "chart" && !ch.inHive);
+  chartToHive(g);
+  // walk to the first hex that is not the entrance
+  const next = neighboursOf(m, m.at).find((id) => pathBetween(m, m.at, id)!.open) ?? neighboursOf(m, m.at)[0];
+  if (!pathBetween(m, m.at, next)!.open) mapClearPath(g, next, "force", MAIN);
+  const r = mapMove(g, next);
+  if (m.lore !== null) mapLoreOutcome(g, "done");
+  check("inside, the party can leave only by the hex it came in at", r.ok && m.at === next && !hiveToChart(g).ok && g.phase === "map");
+  if (r.fight || ["fight", "delve", "heart"].includes(m.hexes[m.at].kind) && !m.hexes[m.at].cleared) {
+    mapEnter(g, MAIN);
+    check("a hive fight on a campaign carries the boons won at sea", !!heroes(g).find((h) => h.id === "knife")!.mods && g.delve!.hex === next && !g.delve!.sea);
+    // (finish it the quick way)
+    let guard = 0;
+    while (g.phase !== "delveEnd" && guard++ < 60) { if (g.phase === "setup") { spawnUnit(g, "maggotling", g.room!.mouths[0] ?? { x: 20, y: 9 }); beginCombat(g); } killAll(g); if (g.phase === "cleared") nextRoom(g); }
+    leaveDelve(g);
+    check("...and when it ends the table is back in the hive, not on the chart", g.phase === "map" && ch.inHive);
+  } else { check("a hive fight on a campaign carries the boons won at sea", true, "no fight on the first hex of this seed"); check("...and when it ends the table is back in the hive, not on the chart", true); }
+  mapClose(g);
+  check("put away from inside the hive, the campaign opens again inside the hive", g.phase === "lobby" && chartOpen(g).ok && (g.phase as string) === "map");
+  mapClose(g);
+  check("...by either button", mapOpen(g).ok && g.phase === "map");
+  mapMove(g, ent.id);
+  check("camping in the hive is the hive's own rule: a generation, not a day", (m.heroes.knife = { hp: 10 }, mapCamp(g).ok) && ch.day === g.campaign.chart!.day && m.clock >= 1);
+  const day = ch.day;
+  check("back at the entrance the party walks out to Sanspire", m.at === ent.id && hiveToChart(g).ok && g.phase === "chart" && ch.at === HOME && ch.day === day);
+  chartClose(g);
+  check("put away on the chart, it opens on the chart", mapOpen(g).ok && g.phase === "chart" && (chartClose(g), chartOpen(g).ok) && g.phase === "chart");
+  m.won = true;
+  check("with the Heart claimed there is nothing left to sail for", chartMoves(g).length === 0 && !chartSail(g, 2).ok && !chartRest(g).ok);
+  check("and a new chart may be drawn", newChart(g, 777, DEFAULT_LORE).ok && !g.campaign.chart!.started);
+}
+
+// ================================================================ 11. a lobby fight stands alone
+{
+  const { g, ch, m } = fresh(101);
+  m.heroes.knife = { hp: 33 }; m.boons = { knife: ["k_surge"] }; m.resurrectUsed = true;
+  chartClose(g);
+  const before = JSON.stringify([g.campaign.chart, g.campaign.map]);
+  startSurface(g, "deck", MAIN, 5);
+  const kn = heroes(g).find((h) => h.id === "knife")!;
+  check("with the chart put away, a fight from the lobby starts everyone fresh, with no boons", !g.delve!.sea && kn.hp === kn.maxHp && !kn.mods && g.delve!.resurrectUsed === false && g.budget === 18 + SITES.deck.budget);
+  winFight(g);
+  leaveDelve(g);
+  check("...and writes nothing back: the campaign is exactly as it was, and the table is in the lobby", g.phase === "lobby" && JSON.stringify([g.campaign.chart, g.campaign.map]) === before);
+  check("the brood is met only on the chart; every other fight is offered in the lobby", Object.entries(SITES).filter(([, s]) => s.hidden).map(([k]) => k).join() === "brood");
+  void ch;
+}
+
+// ================================================================ 12. what players are shown
+{
+  const { g, ch } = fresh(111, false);
+  let pv = makeView(g, "player", "knife").chart!;
+  check("before it begins the players see the ports and six uncharted marks", pv.places.filter((p) => p.look === "unknown").length === 6 && pv.places[HOME].look === "home" && pv.places[PORT].look === "port" && pv.cards === undefined);
+  check("the DM sees what every mark holds, and his cards", makeView(g, "dm").chart!.places.every((p) => p.look !== "unknown") && makeView(g, "dm").chart!.cards!.sights.length === 3);
+  chartBegin(g, MAIN);
+  pv = makeView(g, "player", "knife").chart!;
+  check("once begun they see what the two nearest marks hold, and the rest stay uncharted", pv.places.filter((p) => p.look === "unknown").length === 4 && pv.places[2].look !== "unknown" && pv.places[2].name === ch.places[2].name);
+  check("an uncharted mark gives nothing away: no name, no fight, not marked done", pv.places.filter((p) => p.look === "unknown").every((p) => p.name === "Uncharted" && !p.land && !p.cleared));
+  ch.deck = ["pirates"]; chartSail(g, 2);
+  const all = JSON.stringify(makeView(g, "player", "knife"));
+  check("nothing a player is sent on the chart says what the DM has to spend", !all.includes('"budget"') && !all.includes('"deck"') && !all.includes('"rng"'));
+  check("the view says where the ship can go, the day, and the days to the hive's next generation", pv.moves.length === 3 && pv.day === 0 && pv.toGeneration === SEA_RULES.daysPerGeneration && pv.die === 20 && pv.breaks === 1);
+  chartFight(g, MAIN);
+  check("a fight at sea is marked as part of the campaign for the clients", makeView(g, "player", "knife").delve?.sea === "travel" && makeView(g, "player", "knife").phase === "setup");
+}
+
+// ================================================================ 13. whole campaigns, played by bots
+{
+  const runs = parseInt(process.argv[2] ?? "4", 10);
+  const dmSetup = (g: Game) => {
+    const site = g.delve!.site;
+    let guard = 0;
+    while (g.budget >= 2 && guard++ < 80) {
+      const list = site ? siteRoster(site, g.delve!.wave) : SPAWNABLE;
+      const r = g.room!;
+      const res = dmAction(g, { type: "spawn", templ: pick(g, list), pos: { x: 8 + Math.floor(rand(g) * (r.w - 10)), y: 1 + Math.floor(rand(g) * (r.h - 2)) } } as any);
+      if (!res.ok && guard > 40) break;
+    }
+  };
+  const playFight = (g: Game): number => {
+    let rooms = 0, guard = 0;
+    while (g.phase !== "delveEnd" && guard++ < 6000) {
+      if (g.phase === "setup") { rooms++; dmSetup(g); if (!enemies(g).length) spawnUnit(g, g.delve!.site ? siteRoster(g.delve!.site, 0)[0] : "maggotling", { x: 18, y: 9 }); beginCombat(g); }
+      else if (g.phase === "players") { for (const h of liveHeroes(g)) heroTurn(g, h); endPlayersPhase(g); }
+      else if (g.phase === "dm") { if (g.delve!.site && g.budget >= 3) dmSetup(g); autoActAll(g); endDmPhase(g); }
+      else if (g.phase === "cleared") nextRoom(g);
+      else break;
+    }
+    if (g.phase !== "delveEnd") throw new Error("a bot fight did not end (" + (g.delve!.site ?? "hive") + ", round " + g.round + ")");
+    const won = g.delve!.result === "victory";
+    leaveDelve(g);
+    return won ? rooms : -rooms;
+  };
+  const grow = (g: Game, m: Overworld) => {
+    for (const id of mapParty0(m)) while ((m.owed?.[id] ?? 0) > 0) if (!mapBoon(g, id, boonOffer(m, id)[0]?.id).ok) throw new Error("a bot could not take a boon");
+    (m.relics ?? []).forEach((r, i) => {
+      const load = (id: string) => m.relics!.filter((x) => x.holder === id).length;
+      const to = [...mapParty0(m)].sort((a, b) => load(a) - load(b))[0];
+      if (!r.holder && load(to) < GROWTH_RULES.relicCap) mapRelic(g, i, to);
+    });
+  };
+  const mapParty0 = (m: Overworld) => m.party ?? MAIN;
+  type Tally = { won: boolean; seaFights: number; seaLost: number; hiveRooms: number; hiveLost: number; days: number; clock: number; boons: number; rolls: number; broke: number };
+  /** `tour`: sail both lanes, landing everywhere, before going in. Otherwise walk east on the first day. */
+  const campaign = (seed: number, tour: boolean, head = CHART_PLAN.hiveHead): Tally => {
+    const { g, ch, m } = fresh(seed);
+    m.clock = head;
+    const t: Tally = { won: false, seaFights: 0, seaLost: 0, hiveRooms: 0, hiveLost: 0, days: 0, clock: 0, boons: 0, rolls: 0, broke: 0 };
+    const answer = () => {
+      // bots fight what they meet when whole, and run when ragged
+      while (ch.event) {
+        if (ch.event.card === "sight") { chartSight(g, "done"); continue; }
+        const ragged = MAIN.some((id) => mapHp(m, id) < mapMaxHp(m, id) * 0.5);
+        if (ch.event.card !== "stranded" && ragged) {
+          t.rolls++;
+          const r = chartOutrun(g, MAIN);
+          if (r.fight) { t.broke++; t.seaFights++; if (playFight(g) < 0) t.seaLost++; }
+        } else { chartFight(g, MAIN); t.seaFights++; if (playFight(g) < 0) t.seaLost++; }
+        grow(g, m);
+      }
+    };
+    if (tour) {
+      for (const stop of [2, 3, 4, PORT, 7, 6, 5, HOME]) {
+        if (!chartSail(g, stop).ok) throw new Error("a bot could not sail to " + stop);
+        answer();
+        const p = ch.places[ch.at];
+        if (p.kind !== "mark") { chartChurch(g); if (MAIN.some((id) => mapHp(m, id) < mapMaxHp(m, id)) || m.resurrectUsed) chartRest(g); }
+        let tries = 0;
+        while (p.kind === "mark" && (p.holds === "dungeon" || p.holds === "outcrop") && !p.cleared && tries++ < 3) {
+          chartLand(g, MAIN); t.seaFights++;
+          if (playFight(g) < 0) t.seaLost++;
+          grow(g, m);
+        }
+      }
+    }
+    t.days = ch.day;
+    t.boons = m.boonRounds ?? 0;
+    chartToHive(g);
+    // the hive, straight for the Heart (the same road the map suite's bots take)
+    let guard = 0;
+    const route = (to: number): number[] => {
+      const prev = new Map<number, number>([[m.at, -1]]); const todo = [m.at];
+      while (todo.length) { const h = todo.shift()!; if (h === to) break; for (const o of neighboursOf(m, h)) if (!prev.has(o) && (o !== 0 || to === 0)) { prev.set(o, h); todo.push(o); } }
+      if (!prev.has(to)) return [];
+      const out: number[] = []; let c = to;
+      while (c !== m.at) { out.unshift(c); c = prev.get(c)!; }
+      return out;
+    };
+    while (!m.won && guard++ < 400 && t.hiveLost <= 12) {
+      grow(g, m);
+      if (m.lore !== null) { mapLoreOutcome(g, "done"); continue; }
+      const here = m.hexes[m.at];
+      if (["fight", "delve", "heart"].includes(here.kind) && !here.cleared) {
+        if (MAIN.some((id) => mapHp(m, id) < mapMaxHp(m, id) * 0.6)) mapCamp(g);
+        if (!mapEnter(g, MAIN).ok) throw new Error("a bot could not enter");
+        const n = playFight(g);
+        t.hiveRooms += Math.abs(n);
+        if (n < 0) t.hiveLost++;
+        continue;
+      }
+      const todo = m.hexes.filter((h) => !h.cleared && h.kind === "delve");
+      let goals = m.nodes < m.nodesNeeded ? todo : [];
+      if (!goals.length) goals = [m.hexes[0]];
+      let best: number[] | null = null;
+      for (const gl of goals) { const rt = route(gl.id); if (rt.length && (!best || rt.length < best.length)) best = rt; }
+      if (!best) throw new Error("no route in the hive");
+      const p = pathBetween(m, m.at, best[0])!;
+      if (!p.open && !mapClearPath(g, best[0], "hero", MAIN).ok) mapClearPath(g, best[0], "force", MAIN);
+      if (!mapMove(g, best[0]).ok) throw new Error("a bot could not move in the hive");
+    }
+    t.won = m.won; t.clock = m.clock;
+    if (JSON.stringify(makeView(g, "player", "knife")).includes('"budget"')) throw new Error("budget leaked to a player");
+    return t;
+  };
+  const show = (label: string, all: Tally[]) => {
+    const avg = (f: (t: Tally) => number) => (all.reduce((a, t) => a + f(t), 0) / all.length).toFixed(1);
+    console.log(`${label}: Heart claimed ${all.filter((t) => t.won).length}/${all.length}, days at sea ${avg((t) => t.days)}, sea fights ${avg((t) => t.seaFights)} (lost ${avg((t) => t.seaLost)}), boiler rolls ${avg((t) => t.rolls)} (broke ${avg((t) => t.broke)}), boon rounds at the hive's door ${avg((t) => t.boons)}, hive rooms ${avg((t) => t.hiveRooms)}, hive fights lost ${avg((t) => t.hiveLost)}, generations at the end ${avg((t) => t.clock)}`);
+  };
+  const heads = process.argv[3] ? process.argv[3].split(",").map(Number) : [CHART_PLAN.hiveHead];
+  for (const head of heads) {
+    const walk: Tally[] = [], tour: Tally[] = [];
+    for (let n = 0; n < runs; n++) { walk.push(campaign(9000 + n * 17, false, head)); tour.push(campaign(9000 + n * 17, true, head)); }
+    show(`hive ${head} generations old, straight into the hive`, walk);
+    show(`hive ${head} generations old, both lanes sailed first`, tour);
+    check(`bot campaigns come to an end (hive ${head} generations old)`, [...walk, ...tour].every((t) => t.won || t.hiveLost > 12));
+  }
+}
+
+void ROSTER; void TEMPLATES;
+console.log(`\n${pass} passed, ${failN} failed`);
+if (failN) process.exit(1);

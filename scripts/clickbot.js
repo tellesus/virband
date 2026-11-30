@@ -1738,3 +1738,218 @@ export async function runStranded() {
   rec("no script errors on the stranded ship", errs.length === 0, errs.slice(0, 3).join(" | "));
   return out;
 }
+
+// The chart of the Dune Sea, end to end from the DM's tab: charting it, arranging and naming, the DM's cards, the hive
+// seen from the chart, beginning, sailing a whole travel deck (a wreck, a sight, a fight on the deck, the boiler roll),
+// going ashore at a dungeon, a boon and a relic, resting, Midhaven, the walk to the hive and back, putting the chart
+// away, and throwing it away. Needs a fresh lobby with no map, and leaves one.
+export async function runChart() {
+  const V = window.__virband;
+  const w = (ms) => new Promise((r) => setTimeout(r, ms));
+  const out = [];
+  const errs = [];
+  window.addEventListener("error", (e) => errs.push(e.message));
+  const rec = (name, ok, note = "") => out.push({ name, ok: !!ok, note: String(note ?? "") });
+  const view = () => V.view;
+  const ch = () => view().chart;
+  const dm = async (a) => { V.send({ type: "dm", action: a }); await w(220); };
+  const byText = (txt, root = document) => [...root.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(txt));
+  const enemies = () => view().units.filter((u) => u.side === "enemy");
+  const click = async (el, ms = 450) => { if (el) el.click(); await w(ms); };
+  const q = (sel) => document.querySelector(sel);
+  const answer = async (label) => { await w(250); const b = byText(label, document.getElementById("ask")); if (b) b.click(); await w(500); return !!b; };
+  const sailTo = async (id) => { V.chartClick(id); await w(200); V.chartClick(id); await w(650); };
+  const shown = (id) => { const e = document.getElementById(id); return !!e && e.classList.contains("show"); };
+  /** Win whatever fight is on the board the quick way, and go back to the chart. */
+  const winFight = async () => {
+    await w(400);
+    await click(document.getElementById("splash"), 300);
+    if (view().phase === "setup") {
+      const first = q("#right .pal[data-spawn]");
+      const templ = first && first.dataset.spawn;
+      const r = view().room;
+      let placed = false;
+      for (let x = r.w - 6; x > 6 && !placed; x--) for (let y = 3; y < r.h - 3 && !placed; y++) {
+        const n0 = enemies().length;
+        V.send({ type: "dm", action: { type: "spawn", templ, pos: { x, y } } }); await w(160);
+        if (enemies().length > n0) placed = true;
+      }
+      if (!enemies().length) return "nothing could be placed";
+      await click(byText("Begin combat"), 800);
+    }
+    for (let i = 0; i < 30 && view().phase !== "delveEnd"; i++) {
+      for (const e of enemies()) await dm({ type: "setHp", id: e.id, hp: 0 });
+      await w(350);
+      if (view().phase === "players" && !enemies().length) await click(byText("Force end of hero phase"), 600);
+      if (view().phase === "dm") await click(byText("End hive phase"), 700);
+    }
+    return view().phase === "delveEnd" && view().delve.result === "victory" ? "" : "not won: " + view().phase;
+  };
+
+  if (view().phase !== "lobby") return [{ name: "start", ok: false, note: "Needs a fresh lobby (phase is " + view().phase + ")." }];
+  if (view().map || view().chart) return [{ name: "start", ok: false, note: "Needs a lobby with no map and no chart." }];
+  for (const el of document.querySelectorAll(".hcard")) { if (!el.classList.contains("mine") && document.querySelectorAll(".hcard.mine").length < 4) { el.click(); await w(200); } }
+  const done0 = view().delvesCompleted;
+
+  // ---- charting
+  const cn = document.getElementById("chartNew");
+  rec("the lobby offers the campaign beside the hive map alone", !!cn && !cn.disabled && cn.textContent === "Chart the Dune Sea" && !!document.getElementById("mapNew"), cn && cn.textContent);
+  rec("the brood is not offered as a lobby fight", document.querySelectorAll("[data-site]").length === 4 && !q('[data-site="brood"]'));
+  await click(cn, 1200);
+  rec("Chart the Dune Sea opens the chart for the DM to arrange", view().phase === "chart" && shown("chartScreen") && !ch().started && /Arrange the chart/.test(document.getElementById("cBanner").textContent));
+  rec("it shows two ports, six marks, the hive, and no ship yet", document.querySelectorAll("#cSvg [data-place]").length === 8 && !!q("#cSvg [data-hive]") && !q("#cShip").innerHTML);
+  rec("the DM sees three dungeons and three outcroppings by name", ch().places.filter((p) => p.look === "dungeon").length === 3 && ch().places.filter((p) => p.look === "outcrop").length === 3);
+  rec("the painted chart is behind it", !!q("#cBack image"), "no art/chart.jpg: the drawn fallback is in use");
+  // put a dungeon on the first mark of the northern lane, by the panel's own swap
+  const dun = ch().places.find((p) => p.look === "dungeon");
+  if (dun.id !== 2) {
+    const was = ch().places[2].name;
+    V.chartClick(dun.id); await w(300);
+    await click(q("#cSwap"), 300);
+    rec("Swap arms and says what to do next", /Now click the mark/.test(q("#cSwap").textContent));
+    V.chartClick(2); await w(600);
+    rec("the two marks have traded what they hold", ch().places[2].look === "dungeon" && ch().places[dun.id].name === was, ch().places[2].name);
+  } else { rec("Swap arms and says what to do next", true, "the dungeon was already there"); rec("the two marks have traded what they hold", true); }
+  V.chartClick(2); await w(300);
+  const nm = q("#cName");
+  nm.value = "Bot's Rock"; await click(q("#cRename"), 500);
+  rec("a place can be renamed from the panel", ch().places[2].name === "Bot's Rock" && /Bot's Rock/.test(q("#cPlaces").textContent));
+  const cx = q("#cCX");
+  rec("the DM's card editor starts on the Queen's audience, blank", !!cx && q("#cCard").value === "queen" && cx.value === "");
+  cx.value = "She does not rise."; await click(q("#cCSave"), 500);
+  rec("the card is saved", ch().cards.queen.text === "She does not rise.");
+  // ---- the hive, seen from the chart before anything begins
+  await click(q("#cArrHive"), 800);
+  rec("Arrange the hive shows the hex map, not begun", view().phase === "map" && shown("mapScreen") && !view().map.started && !shown("chartScreen"));
+  rec("there the hive cannot be begun or thrown away on its own, and boons are fixed on", !document.getElementById("mBegin") && !document.getElementById("mGrowth") && !document.getElementById("mDiscard") && !!document.getElementById("mReroll") && !!view().map.growth);
+  await click(document.getElementById("mOut2"), 800);
+  rec("Back to the chart", view().phase === "chart" && shown("chartScreen"));
+  // ---- begin
+  await click(q("#cBegin"), 300);
+  rec("Begin asks first, naming the party", shown("ask") && /Knife Handle/.test(document.getElementById("ask").textContent));
+  await answer("Begin the expedition");
+  rec("the expedition begins: the party is fixed and the ship lies at Sanspire", ch().started && view().map.started && view().map.party.length === 4 && ch().at === 0 && !!q("#cShip").innerHTML);
+  rec("the top bar counts the day and the days to the hive's next generation", /Day\s*0/.test(q("#cDay").textContent) && /next in\s*3\s*days/.test(q("#cGen").textContent), q("#cGen").textContent);
+  rec("three places glow: the first mark of each lane and Midhaven by the river", ch().moves.slice().sort().join() === "1,2,5" && document.querySelectorAll("#cSvg .cplace.can").length === 3);
+  rec("no arranging any more", !q("#cSwap") && !q("#cBegin") && !q("#cReroll"));
+
+  // ---- sail a whole travel deck out and home again, answering whatever it turns up
+  let sawWreck = false, sawSight = false, fought = false, ran = false, rolled = 0, stranded = false, trouble = "";
+  for (let leg = 0; leg < 12 && !trouble; leg++) {
+    const to = ch().at === 0 ? 2 : 0;
+    const gold = view().inventory.gold, day = ch().day;
+    await sailTo(to);
+    if (ch().at !== to) { trouble = "could not sail on leg " + leg + ": " + (V.toast() || ""); break; }
+    if (leg === 0) rec("a lane sailed is a day, and the ship is at the mark", ch().day === day + 1 && ch().at === 2);
+    const e = ch().event;
+    if (!e) { if (view().inventory.gold > gold) sawWreck = true; continue; }
+    if (e.card === "sight") {
+      if (!sawSight) rec("a strange sight is held up as a card for everyone, with the DM's buttons", shown("cLore") && !!q("#cLore [data-out='done']") && ch().moves.length === 0, q("#cLore h1") && q("#cLore h1").textContent);
+      sawSight = true;
+      await click(q("#cLore [data-out='gem']"), 400);
+      await click(q("#cLore [data-out='done']"), 500);
+      continue;
+    }
+    if (!fought) {
+      rec("something met on the lane stops the ship and offers a fight or the throttle", !!q("#cFight") && !!q("#cOutrun") && ch().moves.length === 0 && /breaks the boiler/.test(q("#cOutrun").textContent), e.card);
+      await click(q("#cFight"), 1200);
+      rec("Fight starts a fight at sea that belongs to the campaign", view().phase === "setup" && view().delve.sea === "travel" && !!view().delve.site, view().delve && view().delve.site);
+      await dm({ type: "setHp", id: "knife", hp: 60 });
+      const err = await winFight();
+      const h1 = q("#overlay h1");
+      rec("winning it ends on that fight's own screen, with the way back to the chart", !err && !!h1 && q("#finish") && q("#finish").textContent === "Back to the chart", err || (q("#finish") && q("#finish").textContent));
+      await click(q("#finish"), 900);
+      rec("back on the chart, the same day, with the wound carried and a breather", view().phase === "chart" && ch().day === day + 1 && view().map.heroes.knife.hp > 60 && view().map.heroes.knife.hp < view().map.heroes.knife.maxHp, view().map.heroes.knife.hp);
+      fought = true;
+      continue;
+    }
+    // every later one: open the throttle
+    await click(q("#cOutrun"), 600);
+    rolled++;
+    const n = ch().lastRoll && ch().lastRoll.n;
+    if (!ran) rec("Outrun rolls a d20 that everyone is shown, and the top bar keeps it", shown("cRoll") && Number(q("#cRoll .die").textContent) === n && n >= 1 && n <= 20 && !!q("#cLast"), "rolled " + n);
+    ran = true;
+    if (n === 1) {
+      stranded = true;
+      rec("a 1 breaks the boiler: the three waves begin", view().phase === "setup" && view().delve.site === "stranded" && view().delve.sea === "stranded");
+      const err = await winFight();
+      if (err) trouble = "the stranded fight: " + err;
+      await click(q("#finish"), 900);
+    } else if (ch().event) trouble = "outran on " + n + " but the event stayed";
+  }
+  rec("twelve lanes sailed without getting stuck", !trouble && ch().at === 0, trouble);
+  rec("the whole deck came up: a wreck looted, a sight told, a fight fought, and the throttle opened", sawWreck && sawSight && fought && ran, JSON.stringify({ sawWreck, sawSight, fought, ran, rolled, stranded }));
+  rec("the days fed the hive: a generation every three", view().map.clock >= 6 + Math.floor(12 / 3), "clock " + view().map.clock + " on day " + ch().day);
+  rec("the sand moved each time the ship made port, and the dungeons stayed where they were", ch().shifts >= 5 && ch().places.filter((p) => p.look === "dungeon").length === 3 && ch().places[2].look === "dungeon", "shifts " + ch().shifts);
+
+  // ---- a rest at Sanspire
+  const dayR = ch().day;
+  V.chartClick(0); await w(300);
+  rec("in port the wounded party can rest, and Sanspire has the walk to the hive", !!q("#cRest") && !q("#cRest").disabled && !!q("#cHive") && !q("#cChurch"));
+  await click(q("#cRest"), 600);
+  rec("a day ashore makes everyone whole, for a day", ch().day === dayR + 1 && view().map.heroes.knife.hp === view().map.heroes.knife.maxHp);
+
+  // ---- the dungeon on the first mark
+  await sailTo(2);
+  if (ch().event) { if (ch().event.card === "sight") await click(q("#cLore [data-out='done']"), 500); else { await click(q("#cFight"), 1200); await winFight(); await click(q("#finish"), 900); } }
+  V.chartClick(2); await w(300);
+  rec("at the dungeon the panel offers to go ashore", !!q("#cLand") && /dungeon/.test(q("#cLand").textContent));
+  const dayD = ch().day;
+  await click(q("#cLand"), 1200);
+  rec("going ashore starts the dungeon's fight", view().phase === "setup" && view().delve.sea === "dungeon", view().delve && view().delve.site);
+  const err2 = await winFight();
+  rec("winning it says a boon is owed and names a relic", !err2 && /boon/.test(q("#overlay").textContent) && /relic/.test(q("#overlay").textContent), err2);
+  await click(q("#finish"), 900);
+  rec("back on the chart the dungeon is won and the day is gone", view().phase === "chart" && ch().places[2].cleared && ch().day === dayD + 1 && !q("#cLand"));
+  const pick = q("#cPanel [data-boon]");
+  rec("each hero has a boon to choose, in the party list", document.querySelectorAll("#cPanel .mboon").length === 4 && !!pick && /boon to choose/.test(document.getElementById("cBanner").textContent));
+  const hero = pick.dataset.hero;
+  await click(pick, 300);
+  await answer("Take");
+  rec("a boon is taken from the chart", (view().map.growth.boons[hero] || []).length === 1 && !view().map.growth.owed[hero], hero);
+  const give = q("#cPanel .mrelic [data-give]");
+  await click(give, 500);
+  rec("the relic found there is handed to a hero from the chart", !!give && view().map.growth.relics.length === 1 && !!view().map.growth.relics[0].holder);
+
+  // ---- Midhaven, by the river
+  await sailTo(0);
+  if (ch().event) { if (ch().event.card === "sight") await click(q("#cLore [data-out='done']"), 500); else { await click(q("#cFight"), 1200); await winFight(); await click(q("#finish"), 900); } }
+  const dayM = ch().day;
+  await sailTo(1);
+  if (ch().event) { if (ch().event.card === "sight") await click(q("#cLore [data-out='done']"), 500); else { await click(q("#cFight"), 1200); await winFight(); await click(q("#finish"), 900); } }
+  V.chartClick(1); await w(300);
+  rec("the river run to Midhaven is two days", ch().at === 1 && ch().day === dayM + 2);
+  rec("Midhaven has the church of Celenthia and a day's rest, and no way to the hive", !!q("#cChurch") && !!q("#cRest") && !q("#cHive"));
+  await click(q("#cShow"), 600);
+  rec("the DM holds Midhaven's card up for everyone", shown("cLore") && q("#cLore h1").textContent === "Midhaven" && ch().moves.length === 0);
+  await click(q("#cLore [data-put]"), 500);
+  rec("and puts it down again", !shown("cLore") && ch().moves.length > 0);
+
+  // ---- home, and the walk to the hive
+  await sailTo(0);
+  if (ch().event) { if (ch().event.card === "sight") await click(q("#cLore [data-out='done']"), 500); else { await click(q("#cFight"), 1200); await winFight(); await click(q("#finish"), 900); } }
+  V.chartClick(0); await w(300);
+  await click(q("#cHive"), 900);
+  rec("Walk to the hive opens the hex map, begun, with the party at its entrance", view().phase === "map" && shown("mapScreen") && view().map.started && view().map.hexes[view().map.at].kind === "entrance");
+  rec("the hive's generations are the head start and the days away", view().map.clock >= 6 + Math.floor(ch().day / 3), "clock " + view().map.clock);
+  const mo = document.getElementById("mOut");
+  rec("at the entrance the party can walk back to Sanspire", !!mo && !mo.disabled);
+  await click(document.getElementById("mAway"), 800);
+  const co = document.getElementById("chartOpen");
+  rec("put away from inside the hive, the lobby offers the way back into it, and no second map", view().phase === "lobby" && !!co && co.textContent === "Return to the hive" && !document.getElementById("mapNew") && !document.getElementById("mapOpen") && !document.getElementById("chartNew"), co && co.textContent);
+  await click(co, 800);
+  rec("...and it opens in the hive", view().phase === "map");
+  await click(document.getElementById("mOut"), 800);
+  rec("walking out puts the table back on the chart at Sanspire", view().phase === "chart" && ch().at === 0 && !ch().inHive);
+  await click(q("#cAway"), 800);
+  rec("put away on the chart, the lobby offers the chart", view().phase === "lobby" && document.getElementById("chartOpen").textContent === "Return to the chart");
+  await click(document.getElementById("chartOpen"), 800);
+  // ---- throw it away
+  await click(q("#cDiscard"), 300);
+  await answer("Throw it away");
+  rec("throwing the chart away leaves a lobby with no chart and no hive map", view().phase === "lobby" && !view().chart && !view().map && !!document.getElementById("chartNew") && !!document.getElementById("mapNew"));
+  rec("nothing at sea was counted as a delve into the hive", view().delvesCompleted === done0);
+  V.send({ type: "clearSeats" }); await w(400);
+  rec("no script errors on the chart", errs.length === 0, errs.slice(0, 3).join(" | "));
+  return out;
+}

@@ -10,6 +10,7 @@ import type { Layout, Ui } from "./render";
 import { sfx, setMuted, muted, loadSounds, sfxLog, soundNames, soundInfo, outputPeak, ignoredFiles } from "./sfx";
 import { loadMusic, setMusic, setMusicOn, musicOn, musicState } from "./music";
 import { initMap, renderMap, playMapEvents, setLoreLibrary, mapClick, mapState } from "./mapui";
+import { renderChart, playChartEvents, chartClick, chartState } from "./chartui";
 
 // ============================================================== connection
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -114,7 +115,7 @@ function freeSeat(id: string, by: string, gone: boolean) {
 function pickSeat(id: string, takenBy?: string) {
   const name = TEMPLATES[id]?.name ?? id;
   // An expedition that has begun keeps its seats: a stray click must not send the party into a fight a hero short.
-  const underWay = view?.phase === "map" && !!view.map?.started && !view.map.won;
+  const underWay = (view?.phase === "map" || view?.phase === "chart") && !!view.map?.started && !view.map.won;
   if (mine.includes(id)) {
     if (underWay) return toast(`The expedition is under way, so ${name} stays yours. If you have to leave, the DM can free the seat.`);
     return send({ type: "pickHero", hero: id, drop: true });
@@ -158,7 +159,7 @@ function askAbandon() {
   const site = !!v.delve.site; // a fight on the surface is not a delve: say so
   ask(site ? "Break off the fight?" : "Abandon the delve?", site ? "Choose how it ends." : `Room ${v.delve.index + 1} of ${v.delve.rooms}. Choose how it ends.`, [
     { label: site ? "Break away with the loot" : "Retreat with the loot", cls: "go", hint: site ? "The fight ends now on the summary screen. Loot and stats so far are kept. It is not a win, and nothing is lost." : "The delve ends now on the summary screen. Loot and stats so far are kept. It is not a win, and nothing is lost.", fn: () => send({ type: "abandon", keep: true }) },
-    { label: site ? "Erase this fight" : "Erase this delve", cls: "danger", hint: `Back to the ${v.mapHex ? "map" : "lobby"} as if it never started. Loot, spent gems and tonics, and stats from this ${site ? "fight" : "delve"} are rolled back.`, fn: () => send({ type: "abandon", keep: false }) },
+    { label: site ? "Erase this fight" : "Erase this delve", cls: "danger", hint: `Back to the ${v.mapHex ? "map" : v.delve.sea ? "chart" : "lobby"} as if it never started. Loot, spent gems and tonics, and stats from this ${site ? "fight" : "delve"} are rolled back.`, fn: () => send({ type: "abandon", keep: false }) },
     { label: "Cancel", hint: "Keep playing." },
   ]);
 }
@@ -188,7 +189,7 @@ let tabOpen: Record<string, boolean> = { spawn: true, hazards: true, treasure: f
 /** Which music fits what this player can see right now: [names to try in order, play once?]. */
 function musicFor(v: View | null): [string[], boolean] {
   if (!v || v.phase === "lobby") return [["lobby"], false];
-  if (v.phase === "map") return [v.map?.won ? ["mapwon", "lobby"] : ["map", "explore", "lobby"], false];
+  if (v.phase === "map" || v.phase === "chart") return [v.map?.won ? ["mapwon", "lobby"] : ["map", "explore", "lobby"], false];
   if (v.phase === "delveEnd") {
     const r = v.delve?.result;
     if (r === "victory" && v.mapHex === "heart") return [["heartwon", "victory"], true];
@@ -211,14 +212,14 @@ function onView(v: View, events: any[]) {
   mine = v.mine?.length ? v.mine : v.heroId && v.role === "player" ? [v.heroId] : [];
   // Animation must never be able to stop the panels from updating.
   try {
-    const board = events.filter((e) => e.t !== "map");
+    const board = events.filter((e) => e.t !== "map" && e.t !== "chart");
     if (board.length) playEvents(board, v.units);
-    if (board.length !== events.length) playMapEvents(events);
+    if (board.length !== events.length) { playMapEvents(events); playChartEvents(events); }
   } catch (e) { console.error("playEvents failed", e); }
   R.prevUnits = new Map(v.units.map((u) => [u.id, u]));
   if (prev && prev.phase !== v.phase) {
     armed = null; placing = null;
-    if (["lobby", "map", "delveEnd", "cleared"].includes(v.phase)) closeAsk(); // the question no longer applies
+    if (["lobby", "map", "chart", "delveEnd", "cleared"].includes(v.phase)) closeAsk(); // the question no longer applies
   }
   // default selection
   if (me.role === "player" && mine.length) {
@@ -670,7 +671,7 @@ window.addEventListener("keydown", (e) => {
     if (!armed && !placing && !echoSel && !pingMode && me.role === "dm" && sel) { select(null); renderAll(); return; }
     armed = null; placing = null; echoSel = false; if (pingMode) setPing(false); renderBottom(); renderRight(); return;
   }
-  if (e.key.toLowerCase() === "p" && !e.ctrlKey && !e.metaKey && view && (view.phase === "map" || view.room) && me.role !== "spectator") { setPing(!pingMode); return; }
+  if (e.key.toLowerCase() === "p" && !e.ctrlKey && !e.metaKey && view && (view.phase === "map" || view.phase === "chart" || view.room) && me.role !== "spectator") { setPing(!pingMode); return; }
   const u = selUnit();
   if (!u || !view) return;
   if (e.key.toLowerCase() === "e" && controllable(u)) endTurn(u);
@@ -864,9 +865,9 @@ function renderTop() {
   html += `<span class="pill" style="color:${connected ? "#8fd14f" : "#e06050"}">${connected ? "online" : "reconnecting…"}</span>`;
   $("top").innerHTML = html;
   // The sound buttons live outside the bar, above the lobby and end-of-delve windows, so music can always be switched off.
-  const canPing = !!v && (v.phase === "map" || !!v.room) && me.role !== "spectator";
+  const canPing = !!v && (v.phase === "map" || v.phase === "chart" || !!v.room) && me.role !== "spectator";
   $("audioCtl").innerHTML =
-    (canPing ? `<button class="btn small ${pingMode ? "armed" : ""}" id="pingBtn" title="Ping: click this (or press P), then click a ${v!.phase === "map" ? "hex" : "tile"}. Everyone sees a marker there with your name for a few seconds. Alt+click does it in one go.">📍</button>` : "") +
+    (canPing ? `<button class="btn small ${pingMode ? "armed" : ""}" id="pingBtn" title="Ping: click this (or press P), then click a ${v!.phase === "map" ? "hex" : v!.phase === "chart" ? "place" : "tile"}. Everyone sees a marker there with your name for a few seconds. Alt+click does it in one go.">📍</button>` : "") +
     `<button class="btn small" id="musicBtn" title="Music ${musicOn ? "on" : "off"} (click to switch)" style="${musicOn ? "" : "opacity:.45;text-decoration:line-through"}">♪</button>` +
     `<button class="btn small" id="mute" title="All sound ${muted ? "off" : "on"} (click to switch)">${muted ? "🔇" : "🔊"}</button>`;
   const m = document.getElementById("mute");
@@ -883,7 +884,7 @@ let pingMode = false;
 function setPing(on: boolean) {
   pingMode = on;
   document.body.classList.toggle("pinging", on);
-  if (on) toast(`Ping: click a ${view?.phase === "map" ? "hex" : "tile"} to mark it for everyone. Esc cancels.`);
+  if (on) toast(`Ping: click a ${view?.phase === "map" ? "hex" : view?.phase === "chart" ? "place" : "tile"} to mark it for everyone. Esc cancels.`);
   renderTop();
 }
 function pingTile(p: Pos) {
@@ -1162,7 +1163,7 @@ function renderOverlay() {
   let key = v.phase + "|" + (v.delve?.index ?? "") + "|" + (v.delve?.result ?? "") + "|" + me.role + "|" + (me.heroId ?? "") + "|" + mine.join();
   if (v.phase === "lobby") key += JSON.stringify(v.lobby) + v.delvesCompleted + v.adaptations.length + "|" + (v.map ? `${v.map.started}${v.map.won}${v.map.nodes}${v.map.clock}` : "nomap");
   if (v.phase === "delveEnd") key += "|" + (v.mapHex ?? "");
-  const seatless = v.phase !== "lobby" && v.phase !== "map" && me.role === "player" && !me.heroId;
+  const seatless = v.phase !== "lobby" && v.phase !== "map" && v.phase !== "chart" && me.role === "player" && !me.heroId;
   if (seatless) key += "|seatless" + JSON.stringify(v.lobby?.taken);
   if (v.phase === "delveEnd") key += v.pendingAdaptations.length;
   if (key === lastOverlayKey) return;
@@ -1219,11 +1220,22 @@ function renderOverlay() {
         (Object.keys(taken).length ? ` <button class="btn small" id="clearSeats" title="Empties every seat, yours included. Everyone is back at “Choose your hero”. Nothing else changes.">Reset all seats</button>` : "") + `</div>`;
       // The campaign map: several nights of play, from the rim of the hive in to the Primordium Heart.
       const mp = v.map;
-      h += `<h2>The hive map</h2>`;
-      if (!mp) h += `<div><button class="btn go" id="mapNew">Chart the hive</button> <span class="sub">A map of hexes joined by tunnels, two or three nights long. The party starts at the rim and works in to the Primordium Heart.</span></div>`;
+      const cht = v.chart;
+      h += `<h2>The campaign: the Dune Sea and the hive</h2>`;
+      if (cht && mp) {
+        const won3 = cht.places.filter((x) => x.look === "dungeon" && x.cleared).length;
+        h += `<div><button class="btn go" id="chartOpen">${mp.won ? "Look at the chart" : cht.started ? "Return to the " + (cht.inHive ? "hive" : "chart") : "Go on arranging the chart"}</button> <span class="sub">${mp.won ? "The Heart is claimed. The campaign is won." : cht.started ? `Day ${cht.day}. ${won3} of 3 dungeons won, ${mp.nodes} of ${mp.nodesNeeded} nodes claimed, hive generation ${mp.clock}.` : "Not begun yet."}</span>${mp.won ? ` <button class="btn small" id="chartNew">Chart a new campaign</button>` : ""}</div>`;
+      } else if (mp && mp.started && !mp.won) {
+        h += `<div><button class="btn" id="chartNew" disabled>Chart the Dune Sea</button> <span class="sub">An expedition into the hive is under way, and there is one expedition at a time. Finish it, or throw that map away yourself (on the map screen), and then the Dune Sea can be charted.</span></div>`;
+      } else {
+        h += `<div><button class="btn go" id="chartNew">Chart the Dune Sea</button> <span class="sub">Five or six nights. The Felis Margarita sails from Sanspire to Midhaven past dungeons and outcroppings, and the hive lies a short walk from home. Boons and relics are on.</span></div>`;
+      }
+      h += `<h2>Or the hive map alone</h2>`;
+      if (cht && mp && !mp.won) h += `<div class="sub">The hive of the campaign is reached from the chart, at Sanspire.</div>`;
+      else if (!mp || cht) h += `<div><button class="btn go" id="mapNew">Chart the hive</button> <span class="sub">A map of hexes joined by tunnels, two or three nights long. The party starts at the rim and works in to the Primordium Heart.</span></div>`;
       else h += `<div><button class="btn go" id="mapOpen">${mp.won ? "Look at the dead hive" : mp.started ? "Return to the map" : "Go on charting the map"}</button> <span class="sub">${mp.won ? "The Heart is claimed." : mp.started ? `${mp.nodes} of ${mp.nodesNeeded} nodes claimed, ${mp.hexes.filter((x) => x.cleared).length - 1} of ${mp.hexes.length - 1} hexes dealt with, hive generation ${mp.clock}.` : "Not begun yet."}</span>${mp.won ? ` <button class="btn small" id="mapNew">Chart a new hive</button>` : ""}</div>`;
       h += `<h2>Or a single delve</h2><div>Rooms: <select id="rooms">${[4, 5, 6, 7].map((n) => `<option ${n === 5 ? "selected" : ""}>${n}</option>`).join("")}</select> <button class="btn go" id="startDelve">Descend into the hive</button> <span class="sub">${Object.keys(taken).length} hero(es) seated</span></div>`;
-      h += `<h2>Or a fight on the Dune Sea</h2>` + Object.entries(SITES).map(([k, s]) => `<div style="margin-bottom:6px"><button class="btn go" data-site="${k}"${k === "deck" ? ` id="startDeck"` : ""}>${s.button}</button> <span class="sub">${s.blurb}</span></div>`).join("")
+      h += `<h2>Or a fight on the Dune Sea</h2>` + Object.entries(SITES).filter(([, s]) => !s.hidden).map(([k, s]) => `<div style="margin-bottom:6px"><button class="btn go" data-site="${k}"${k === "deck" ? ` id="startDeck"` : ""}>${s.button}</button> <span class="sub">${s.blurb}</span></div>`).join("")
         + `<div class="sub">Each is one fight on its own: not part of any hive map, and the hive learns nothing from it. Gold and tonics are the party's real ones.</div>`;
       if (v.delvesCompleted || v.adaptations.length) h += `<h2>The Hive Remembers</h2>` + (v.adaptations.length ? v.adaptations.map((a) => `<div class="adapt"><b>${a.name}</b>: ${a.desc}</div>`).join("") : `<div class="sub">No adaptations yet.</div>`);
       h += `<div style="margin-top:14px"><button class="btn small danger" id="resetCamp">Reset campaign</button></div>`;
@@ -1263,6 +1275,8 @@ function renderOverlay() {
     if (sd) sd.onclick = () => send({ type: "startDelve", rooms: parseInt((document.getElementById("rooms") as HTMLSelectElement).value, 10) });
     const mn = document.getElementById("mapNew"); if (mn) mn.onclick = () => send({ type: "mapNew" });
     const mo = document.getElementById("mapOpen"); if (mo) mo.onclick = () => send({ type: "mapOpen" });
+    const cn = document.getElementById("chartNew"); if (cn) cn.onclick = () => send({ type: "chartNew" });
+    const co = document.getElementById("chartOpen"); if (co) co.onclick = () => send({ type: "chartOpen" });
     const rc = document.getElementById("resetCamp");
     if (rc) rc.onclick = () => ask("Erase the whole campaign?", "Stats, loot and the hive's memory are wiped. This can't be undone.", [
       { label: "Erase campaign", cls: "danger", fn: () => send({ type: "resetCampaign" }) },
@@ -1302,7 +1316,10 @@ function renderOverlay() {
     const site = v.delve?.site;
     const sdef = site ? SITES[site] : undefined;
     const how = win ? "won" : retreat ? "fled" : "lost";
-    const siteNote = sdef?.notes[how] ?? "";
+    const sea = v.delve?.sea; // a fight on the chart: its result goes back to the campaign
+    const seaNote = !sea ? "" : win ? (sea === "dungeon" ? " Back on the chart every hero has a boon to choose, and the rest of the day is gone." : sea === "stranded" ? " The boiler is mended, at the cost of a day." : " The party catches its breath.")
+      : retreat ? "" : " The party is left at a third of its strength, and a day is lost.";
+    const siteNote = (sdef?.notes[how] ?? "") + seaNote;
     const title = site ? sdef?.titles[how] ?? "THE FIGHT IS OVER"
       : heart ? "THE HEART IS CLAIMED"
       : onMap ? (win ? (onMap === "delve" ? "A NODE IS CLAIMED" : "THE NEST IS CLEARED") : retreat ? "THE PARTY FALLS BACK" : "DRIVEN BACK")
@@ -1324,7 +1341,7 @@ function renderOverlay() {
         h += `<h2>The hive adapts</h2><div class="sub">Time runs fast in the hive. Based on how the party fought, the Vir propose these adaptations. Approve any you like.</div>`;
         h += v.pendingAdaptations.length ? v.pendingAdaptations.map((a) => `<div class="adapt"><label class="chk"><input type="checkbox" data-ad="${a.id}" checked /><span><b>${a.name}</b>: ${a.desc}<br/><i class="sub">${a.why}</i></span></label></div>`).join("") : `<div class="sub">The party gave the hive nothing new to learn from.</div>`;
       }
-      h += `<div style="margin-top:14px;display:flex;gap:8px"><button class="btn" id="copy">Copy tabletop summary</button><button class="btn go" id="finish">${onMap ? "Return to the map" : "Return to lobby"}</button></div>`;
+      h += `<div style="margin-top:14px;display:flex;gap:8px"><button class="btn" id="copy">Copy tabletop summary</button><button class="btn go" id="finish">${onMap ? "Return to the map" : sea ? "Back to the chart" : "Return to lobby"}</button></div>`;
     } else h += `<div class="sub" style="margin-top:14px">Waiting for the DM…</div>`;
     h += `</div>`;
     ov.innerHTML = h; ov.className = "show";
@@ -1466,7 +1483,7 @@ document.addEventListener("mouseleave", () => { uiMouse = null; updateUiTip(); }
 window.addEventListener("blur", () => { uiMouse = null; updateUiTip(); });
 
 function renderAll() {
-  renderTop(); renderLeft(); renderRight(); renderBottom(); renderOverlay(); renderMap(view, me); updateHint();
+  renderTop(); renderLeft(); renderRight(); renderBottom(); renderOverlay(); renderMap(view, me); renderChart(view, me); updateHint();
   // a hover card left over from the board must not sit on top of a window
   if (hoverTile && $("overlay").classList.contains("show")) { hoverTile = null; updateTip(); }
 }
@@ -1475,7 +1492,7 @@ function renderAll() {
 let lastHint = "", lastHintH = -1;
 function hintText(): { html: string; tone: "act" | "wait" | "" } {
   const v = view;
-  if (!v || v.phase === "lobby" || v.phase === "map" || v.phase === "delveEnd") return { html: "", tone: "" };
+  if (!v || v.phase === "lobby" || v.phase === "map" || v.phase === "chart" || v.phase === "delveEnd") return { html: "", tone: "" };
   if (me.role === "spectator") return { html: "Spectating.", tone: "wait" };
   const u = selUnit();
   if (placing) return { html: `<b>Placing: ${placing.label}</b> — click a tile on the map. Right-click or Esc to cancel.`, tone: "act" };
@@ -1723,6 +1740,6 @@ requestAnimationFrame(frame);
     return true;
   },
   toast() { const el = $("toast"); return el.style.display === "none" ? "" : el.textContent; },
-  ABILITIES, TEMPLATES, drawToken, R, playEvents, mapClick, get mapState() { return mapState(); },
+  ABILITIES, TEMPLATES, drawToken, R, playEvents, mapClick, get mapState() { return mapState(); }, chartClick, get chartState() { return chartState(); },
   sfx, sfxLog, get sounds() { return soundNames(); }, soundInfo, outputPeak, musicState, setMusicOn, setMuted, setMusic, ignoredFiles,
 };
