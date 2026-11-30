@@ -219,6 +219,39 @@ try {
     c?.close();
     await stop();
   }
+  // ================================================================ 7. the lore library after a bad hand-edit
+  for (const [what, text] of [["has a mistake in it", '[{"title":"The Drowned Bell","text":"mine, written by hand" "dm":""}]'], ["is not a list of cards", '{"title":"just one"}']]) {
+    wipe();
+    fs.mkdirSync(DIR, { recursive: true });
+    fs.writeFileSync(path.join(DIR, "lore.json"), text);
+    await start();
+    const d = await client("dmlore", true);
+    await wait(300);
+    const aside = () => fs.readdirSync(DIR).filter((f) => /^lore.unreadable-/.test(f));
+    check(`a lore.json that ${what}: the DM is told, and the file is kept aside as it was`, alive() && d.errors.some((e) => /lore.json could not be read/.test(e)) && aside().length === 1 && fs.readFileSync(path.join(DIR, aside()[0]), "utf8") === text, d.errors.slice(-1).join("") + " aside " + aside().length);
+    d.send({ type: "loreSave", card: { title: "A new card", text: "saved from the map screen", dm: "" } });
+    await wait(300);
+    let lib = null;
+    try { lib = JSON.parse(fs.readFileSync(path.join(DIR, "lore.json"), "utf8")); } catch {}
+    check("...and saving a card afterwards writes a good library without touching the kept file", Array.isArray(lib) && lib.some((c) => c.title === "A new card") && aside().length === 1 && fs.readFileSync(path.join(DIR, aside()[0]), "utf8") === text, Array.isArray(lib) ? lib.length + " cards" : "unreadable");
+    d.close();
+    await stop();
+  }
+  // a hand-edit that does read is used as it is
+  wipe();
+  fs.mkdirSync(DIR, { recursive: true });
+  fs.writeFileSync(path.join(DIR, "lore.json"), JSON.stringify([{ id: "bell", title: "The Drowned Bell", text: "mine", dm: "secret" }]));
+  await start();
+  {
+    const d = await client("dmlore2", true);
+    let cards = null;
+    d.ws.on("message", (raw) => { const m = JSON.parse(String(raw)); if (m.type === "lore") cards = m.cards; });
+    d.send({ type: "loreList" });
+    await wait(300);
+    check("a lore.json edited by hand that does read is used as it is, and nothing is set aside", Array.isArray(cards) && cards.length === 1 && cards[0].title === "The Drowned Bell" && !fs.readdirSync(DIR).some((f) => /unreadable/.test(f)) && !d.errors.some((e) => /lore.json/.test(e)), JSON.stringify(cards)?.slice(0, 120));
+    d.close();
+  }
+  await stop();
   // a good save with a byte-order mark (Notepad writes one) still loads
   wipe();
   fs.mkdirSync(DIR, { recursive: true });

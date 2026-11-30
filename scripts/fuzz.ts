@@ -40,7 +40,8 @@ let trail: string[] = [];
 const okd: Record<string, number> = {}, tried: Record<string, number> = {};
 let fights = 0, wonN = 0;
 const why: Record<string, number> = {};
-let stale = 0;
+let stale = 0, habits = 0;
+const goodsUsed: Record<string, number> = {};
 function finding(kind: string, detail: string, seed: number) {
   const k = kind + ": " + detail;
   const f = found.get(k);
@@ -175,7 +176,9 @@ function campaign(seed: number) {
   if (seed % 4 === 1) {
     // some parties start with a habit: doses taken through the real rule until one takes hold
     g.campaign.inventory.jelly = (g.campaign.inventory.jelly ?? 0) + 8;
-    for (let i = 0; i < 8 && !m.jelly?.addicted; i++) shareJelly(g);
+    // (a dose is refused while nobody needs it, so somebody is hurt before each)
+    for (let i = 0; i < 8 && !m.jelly?.addicted; i++) { m.heroes[party[0]] = { hp: 5 }; shareJelly(g); }
+    if (m.jelly?.addicted) habits++;
     g.campaign.inventory.jelly = ri(3);
     invariants(g, seed, "dosing");
   }
@@ -290,6 +293,7 @@ function fight(g: Game, seed: number, party: string[]) {
       try { res = applyAction(g, h.id, a); } catch (e: any) { finding("threw", "ability " + id + ": " + String(e?.stack ?? e).split("\n").slice(0, 3).join(" | "), seed); continue; }
       say("      -> " + JSON.stringify(res && { ok: res.ok, error: res.error }));
       if (res && !res.ok && JSON.stringify([g.units, g.campaign.inventory, g.budget]) !== before) finding("refused but changed", "ability " + id + ": " + res.error, seed);
+      if (res?.ok && (id === "grapple" || id === "frostFlask" || id === "swivelGun")) goodsUsed[id] = (goodsUsed[id] ?? 0) + 1;
       invariants(g, seed, "ability " + id + (res?.ok ? " ok" : " refused"));
       if (h.down || h.hp <= 0 || g.phase !== "players") return;
     }
@@ -338,5 +342,6 @@ console.log(`${CAMPAIGNS} campaigns of up to ${STEPS} steps in ${((Date.now() - 
 console.log("moves accepted / tried: " + Object.keys(tried).sort().map((k) => `${k} ${okd[k] ?? 0}/${tried[k]}`).join(", "));
 console.log(`fights ${fights}, won ${wonN}, thrown after 120 rounds of bots circling ${stale}`);
 console.log("waiting refused: " + JSON.stringify(why));
+console.log(`parties that began with a habit ${habits}; shop goods used in fights: ${JSON.stringify(goodsUsed)}`);
 if (!found.size) console.log("nothing found");
 for (const [k, f] of [...found].sort((a, b) => b[1].n - a[1].n)) console.log(`\n[${f.n}x] ${k}\n      first: ${f.first}`);

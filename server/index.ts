@@ -76,6 +76,8 @@ const history: string[] = []; // JSON snapshots for undo
 // edit it by hand as well as from the map screen. It is read again whenever it has changed on disk.
 const LORE_FILE = path.join(ROOT, arg("lore") ?? "lore.json");
 let loreCache: { at: number; cards: LoreCard[] } | null = null;
+/** Set when lore.json would not read: said to the DM's page once it is there to hear it. */
+let loreProblem: string | null = null;
 function loreCards(): LoreCard[] {
   let at = 0;
   try { at = fs.statSync(LORE_FILE).mtimeMs; } catch {
@@ -85,13 +87,19 @@ function loreCards(): LoreCard[] {
   let cards: LoreCard[] = DEFAULT_LORE;
   try {
     const raw = JSON.parse(fs.readFileSync(LORE_FILE, "utf8").replace(/^﻿/, ""));
-    if (Array.isArray(raw)) {
-      cards = raw.filter((c) => c && typeof c.title === "string").map((c, i) => ({
-        id: String(c.id ?? "card-" + i).slice(0, 60), title: String(c.title).slice(0, 80), text: String(c.text ?? "").slice(0, 2000), dm: String(c.dm ?? "").slice(0, 2000),
-      }));
-    }
+    if (!Array.isArray(raw)) throw new Error("it is not a list of cards");
+    cards = raw.filter((c) => c && typeof c.title === "string").map((c, i) => ({
+      id: String(c.id ?? "card-" + i).slice(0, 60), title: String(c.title).slice(0, 80), text: String(c.text ?? "").slice(0, 2000), dm: String(c.dm ?? "").slice(0, 2000),
+    }));
   } catch (e) {
-    console.error("lore.json could not be read, using the built-in cards.", (e as Error)?.message ?? e);
+    // A hand-edit that will not read is never written over: it is kept aside, the built-in cards go in its place, and
+    // the DM is told. (Before 2026-11-30 the next card saved from the map screen replaced his file with the built-ins.)
+    const aside = LORE_FILE.replace(/.json$/, `.unreadable-${Date.now()}.json`);
+    let kept = false;
+    try { fs.renameSync(LORE_FILE, aside); kept = true; } catch {}
+    try { fs.writeFileSync(LORE_FILE, JSON.stringify(DEFAULT_LORE, null, 2)); at = fs.statSync(LORE_FILE).mtimeMs; } catch {}
+    loreProblem = `lore.json could not be read (${(e as Error)?.message ?? e}). ${kept ? "Your file is kept as " + path.basename(aside) + "; the" : "The"} built-in cards are in use.`;
+    console.error(loreProblem);
   }
   loreCache = { at, cards };
   return cards;
@@ -879,6 +887,7 @@ function startMapEncounter(c: Client, events: GameEvent[]) {
 function sendLore() {
   const cards = loreCards();
   for (const cl of clients.values()) if (cl.role === "dm") send(cl, { type: "lore", cards });
+  if (loreProblem) { let told = false; for (const cl of clients.values()) if (cl.role === "dm") { send(cl, { type: "error", error: loreProblem }); told = true; } if (told) loreProblem = null; }
 }
 
 function autoAdvance(events: GameEvent[]) {
@@ -957,7 +966,7 @@ const server = http.createServer((req, res) => {
 
 // (messages are small: the largest is a lore card of a few thousand letters)
 const wss = new WebSocketServer({ server, path: "/ws", maxPayload: 256 * 1024 });
-wss.on("error", (e) => console.error("websocket server error", e));
+wss.on("error", (e: any) => { if (e?.code !== "EADDRINUSE") console.error("websocket server error", e); }); // (a taken port is reported by the web server below)
 wss.on("connection", (ws, req) => {
   const u = new URL(req.url ?? "", "http://x");
   const clientId = (u.searchParams.get("cid") ?? crypto.randomBytes(6).toString("hex")).slice(0, 32);
@@ -982,7 +991,10 @@ wss.on("connection", (ws, req) => {
   const via = req.headers["cf-connecting-ip"] || req.headers["cf-ray"] ? "tunnel" : "direct";
   netLog(`joined: ${client.role} "${client.name}" (${via}), ${clients.size} connected`);
   send(client, { type: "hello", role: client.role, id: client.id, heroId: client.heroId });
-  if (role === "dm") send(client, { type: "lore", cards: loreCards() });
+  if (role === "dm") {
+    send(client, { type: "lore", cards: loreCards() });
+    if (loreProblem) { send(client, { type: "error", error: loreProblem }); loreProblem = null; }
+  }
   safeBroadcast();
   ws.on("message", (raw) => {
     let msg: any;
@@ -1029,6 +1041,13 @@ function lanAddresses() {
 process.on("uncaughtException", (e) => console.error("uncaught error (the server carries on)", e));
 process.on("unhandledRejection", (e) => console.error("unhandled rejection (the server carries on)", e));
 
+server.on("error", (e: any) => {
+  if (e?.code === "EADDRINUSE") console.error(`
+Port ${PORT} is already in use: a Virband server is probably running already (close it, or the Claude app's preview, first).
+`);
+  else console.error("the web server could not start", e);
+  process.exit(1);
+});
 server.listen(PORT, () => {
   console.log("\n=========== VIRBAND SERVER ===========");
   console.log(`Players:  http://localhost:${PORT}/`);
