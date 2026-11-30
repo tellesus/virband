@@ -253,8 +253,8 @@ const markWith = (ch: Chart, holds: string) => ch.places.find((p) => p.kind === 
   check("a card was drawn for each lane", ch.deck.length === 1);
   ch.deck = [];
   chartSail(g, PORT);
-  check("when the deck runs out it is shuffled again", ch.deck.length === Object.values(CHART_PLAN.deck).reduce((a, b) => a + b, 0) - 1 && ch.at === PORT);
-  ch.event = null; // (whatever the fresh deck dealt on the way in is not what this is about)
+  check("when the deck runs out it is shuffled again", ch.deck.length === Object.values(CHART_PLAN.deck).reduce((a, b) => a + b, 0) - 1 && (ch.at === PORT || ch.voyage?.to === PORT));
+  while (ch.event) { ch.event = null; chartSail(g, PORT); } // (whatever the fresh deck dealt on the way in is not what this is about: she sails the voyage out)
   ch.deck.unshift("calm");
   const d0 = ch.day;
   chartSail(g, HOME);
@@ -310,35 +310,46 @@ const markWith = (ch: Chart, holds: string) => ch.places.find((p) => p.kind === 
   check("the river run is the quiet road: two days, one card", ch.day === d + 2 && ch.deck.length === 1);
 }
 {
-  // more than one thing met on one voyage: answered one at a time, in order
-  const { g, ch } = fresh(35);
+  // a voyage is sailed a day at a time: what a day holds is answered before the next day begins (2026-11-30)
+  const { g, ch, m } = fresh(35);
   ch.deck = ["pirates", "wreck", "sight"];
-  const gold0 = g.campaign.inventory.gold;
+  const gold0 = g.campaign.inventory.gold, c0 = m.clock;
+  const seen0 = ch.places.filter((p) => p.seen).map((p) => p.id).join();
   ch.rng = 7 * 7919;
   let s = 7;
   do { ch.rng = s++ * 7919; const c: Game = JSON.parse(JSON.stringify(g)); chartSail(c, 4); chartOutrun(c, MAIN); if (c.campaign.chart!.lastRoll!.n > 1) break; } while (s < 80);
-  check("three days out: the first card stops the ship, the wreck is looted in passing, the sight waits", chartSail(g, 4).ok && ch.event?.card === "pirates" && ch.event.day === 1 && ch.pending?.length === 1 && ch.pending[0].card === "sight" && g.campaign.inventory.gold > gold0);
+  check("three days out with pirates on the first: the ship stops there, one day gone of the three", chartSail(g, 4).ok && ch.event?.card === "pirates" && ch.event.day === 1 && ch.day === 1 && ch.voyage?.gone === 1 && ch.voyage.days === 3, `day ${ch.day}`);
+  check("...the hive has not bred on days that have not passed", m.clock === c0);
+  check("...the second day's wreck is not looted and its card not drawn", g.campaign.inventory.gold === gold0 && ch.deck.length === 2 && !ch.pending);
+  check("...and she has not arrived: she lies where she left, with the mark she makes for and its neighbours unsighted", ch.at === HOME && !ch.places[4].seen && ch.places.filter((p) => p.seen).map((p) => p.id).join() === seen0 && !g.log.some((l) => /lies off the bow/.test(l)));
+  check("nothing ashore can be done from the middle of a voyage", !chartRest(g).ok && !chartToHive(g).ok && !chartLand(g, MAIN).ok && !chartShow(g, "queen").ok && !chartSail(g, 2).ok && chartMoves(g).length === 0);
   let pv = makeView(g, "player", "knife").chart!;
-  check("the ship is shown where she was met: a sixth of the way along", !!pv.voyage && pv.voyage.from === HOME && pv.voyage.to === 4 && Math.abs(pv.voyage.f - 1 / 6) < 0.001 && pv.moves.length === 0);
+  check("the ship is shown where she was met: a sixth of the way along, on day 1 of 3", !!pv.voyage && pv.voyage.from === HOME && pv.voyage.to === 4 && Math.abs(pv.voyage.f - 1 / 6) < 0.001 && pv.voyage.day === 1 && pv.voyage.days === 3 && pv.at === HOME && pv.moves.length === 0);
   check("a player is not told what else the voyage holds", !JSON.stringify(makeView(g, "player", "knife")).includes('"pending"'));
-  check("outrunning the first brings up the next", chartOutrun(g, MAIN).ok && g.phase === "chart" && (ch.event as any)?.card === "sight" && (ch.event as any).day === 3 && !ch.pending && chartMoves(g).length === 0);
+  check("outrunning them, the voyage goes on: the second day's wreck is looted in passing and the third day's sight stops her", chartOutrun(g, MAIN).ok && g.phase === "chart" && (ch.event as any)?.card === "sight" && (ch.event as any).day === 3 && ch.day === 3 && g.campaign.inventory.gold > gold0 && ch.at === HOME && chartMoves(g).length === 0);
+  check("...and the hive has bred on the third day, as it would on any", m.clock === c0 + 1);
   pv = makeView(g, "player", "knife").chart!;
-  check("...further along the same course", Math.abs(pv.voyage!.f - 5 / 6) < 0.001 && !!pv.event?.sight);
-  check("closing the sight ends the voyage: she lies at the place she made for", chartSight(g, "done").ok && ch.event === null && !ch.voyage && !ch.pending && ch.at === 4 && chartMoves(g).length === 7 && !makeView(g, "dm").chart!.voyage);
+  check("...further along the same course", Math.abs(pv.voyage!.f - 5 / 6) < 0.001 && !!pv.event?.sight && pv.voyage!.day === 3);
+  check("the journal says on which day each thing was met", g.log.some((l) => /^The first day out\. Sails astern\./.test(l)) && g.log.some((l) => /^The second day out\. A wreck\./.test(l)) && g.log.some((l) => /^The third day out\. On the way: /.test(l)), g.log.slice(-6).join(" | "));
+  check("closing the sight, she arrives: at the place she made for, sighted, with no course left", chartSight(g, "done").ok && ch.event === null && !ch.voyage && !ch.pending && ch.at === 4 && !!ch.places[4].seen && !!ch.places[3].seen && ch.day === 3 && chartMoves(g).length === 7 && !makeView(g, "dm").chart!.voyage && g.log.some((l) => /lies off the bow|open sand/.test(l)));
+  check("a voyage that met anything is not called a quiet run", !g.log.some((l) => /A quiet run/.test(l)));
 }
 {
-  // every way out of a fight brings up what the voyage still holds
+  // every way out of a fight sails the voyage on
   const { g, ch } = fresh(36);
   ch.deck = ["pirates", "brood", "pirates"];
   chartSail(g, 7);
-  check("three days, three things to meet", ch.event?.card === "pirates" && ch.pending?.length === 2 && ch.day === 3);
-  chartFight(g, MAIN); winFight(g);
+  check("three days with something on each: only the first has happened", ch.event?.card === "pirates" && ch.day === 1 && ch.deck.length === 2 && !ch.pending);
+  chartFight(g, MAIN);
+  check("(while the fight is on, the voyage waits where it was)", g.phase !== "chart" && ch.voyage?.gone === 1 && ch.at === HOME && ch.day === 1);
+  winFight(g);
   const r1 = leaveDelve(g);
-  check("a fight won: back on the chart the brood is next, and the table is told", g.phase === "chart" && (ch.event as any)?.card === "brood" && r1.events.some((e: any) => e.t === "chart" && e.what === "card" && e.card === "brood") && g.log.some((l) => /The sand boils/.test(l)));
+  check("a fight won: the second day passes, the brood is next, and the table is told", g.phase === "chart" && (ch.event as any)?.card === "brood" && ch.day === 2 && r1.events.some((e: any) => e.t === "chart" && e.what === "card" && e.card === "brood") && g.log.some((l) => /The sand boils/.test(l)));
   chartFight(g, MAIN); loseFight(g); leaveDelve(g);
-  check("a fight lost: a day gone, and the last sail is still coming", g.phase === "chart" && (ch.event as any)?.card === "pirates" && ch.day === 4 && !ch.pending);
-  chartFight(g, MAIN); spawnUnit(g, siteRoster(g.delve!.site!, 0)[0], { x: 18, y: 9 }); beginCombat(g); retreatDelve(g); leaveDelve(g);
-  check("a fight broken off: nothing more to meet, and she sails on", g.phase === "chart" && ch.event === null && !ch.voyage && ch.at === 7 && chartMoves(g).length > 0);
+  check("a fight lost: a day gone licking wounds, then the third day and the last sail", g.phase === "chart" && (ch.event as any)?.card === "pirates" && (ch.event as any).day === 3 && ch.day === 4 && ch.at === HOME);
+  chartFight(g, MAIN); spawnUnit(g, siteRoster(g.delve!.site!, 0)[0], { x: 18, y: 9 }); beginCombat(g); retreatDelve(g);
+  const r3 = leaveDelve(g);
+  check("a fight broken off on the last day: she arrives, four days after she left (three of sailing and the one lost)", g.phase === "chart" && ch.event === null && !ch.voyage && ch.at === 7 && ch.day === 4 && !!ch.places[7].seen && chartMoves(g).length > 0 && r3.events.some((e: any) => e.t === "chart" && e.what === "arrive"));
 }
 {
   // a 1 on the boiler in the middle of a long voyage
@@ -349,19 +360,59 @@ const markWith = (ch: Chart, holds: string) => ch.places.find((p) => p.kind === 
   chartSail(g, 3);
   ch.rng = broke;
   chartOutrun(g, MAIN);
-  check("the boiler breaks on the first day of two: the three waves, with the sight still to come", g.delve?.site === "stranded" && ch.pending?.length === 1);
+  check("the boiler breaks on the first day of two: the three waves, with the second day still ahead", g.delve?.site === "stranded" && ch.day === 1 && ch.deck[0] === "sight" && ch.voyage?.gone === 1 && ch.at === HOME);
   winFight(g); leaveDelve(g);
-  check("mended, she sails on into what the second day holds", g.phase === "chart" && ch.event?.card === "sight" && ch.event.day === 2);
+  check("mended (a day), she sails on into what the second day holds", g.phase === "chart" && ch.event?.card === "sight" && ch.event.day === 2 && ch.day === 3 && ch.at === HOME);
 }
 {
-  // a chart saved before this rule has no voyage and no day on its card: it plays on
+  // the river run, stopped: one card, met on the first of its two days; the port's business waits for her to come in
+  const { g, ch } = fresh(38);
+  ch.shop = { bought: [], gambled: true, flasksSold: 2 };
+  ch.deck = ["pirates"];
+  const shifts0 = ch.shifts;
+  chartSail(g, PORT);
+  const pv = makeView(g, "dm").chart!;
+  check("sails astern on the river: the first day of two, half-way down, and Midhaven not reached", ch.event?.card === "pirates" && ch.day === 1 && ch.at === HOME && Math.abs(pv.voyage!.f - 0.5) < 0.001 && pv.voyage!.day === 1 && pv.voyage!.days === 2);
+  check("...the sand has not shifted and the port has not seen her: that is for when she comes in", ch.shifts === shifts0 && ch.shop.gambled === true && ch.shop.flasksSold === 2);
+  chartFight(g, MAIN); winFight(g); leaveDelve(g);
+  check("the fight won, the second day passes and she makes port: the sand shifts and the tables take the party again", ch.at === PORT && ch.day === 2 && !ch.voyage && ch.shifts === shifts0 + 1 && !ch.shop.gambled && !ch.shop.flasksSold && g.log.some((l) => /makes port at Midhaven/.test(l)));
+}
+{
+  // a voyage cannot be left half sailed: if a save ever holds one with nothing on the table, she sails it out
+  const a = fresh(39);
+  a.ch.deck = ["pirates", "calm", "calm"];
+  chartSail(a.g, 4);
+  a.ch.event = null; // (as if the fight's own file were lost)
+  check("a half-sailed voyage with nothing on the table is finished before any new course: its days are not dropped", chartSail(a.g, 2).ok && a.ch.at === 4 && a.ch.day === 3 && !a.ch.voyage);
+  const b = fresh(39);
+  b.ch.deck = ["pirates", "calm", "calm"];
+  chartSail(b.g, 4);
+  b.ch.event = null;
+  chartClose(b.g);
+  check("...and so does bringing the chart back out", chartOpen(b.g).ok && b.ch.at === 4 && b.ch.day === 3 && !b.ch.voyage);
+}
+{
+  // a chart saved before any of this has no voyage and no day on its card: it plays on
   const { g, ch } = fresh(38);
   ch.deck = ["pirates"];
   chartSail(g, 2);
-  ch.event = { card: "pirates" }; delete ch.voyage; delete ch.pending;
+  ch.at = 2; ch.event = { card: "pirates" }; delete ch.voyage; delete ch.pending;
   const saved: Game = JSON.parse(JSON.stringify(g));
   const sc = saved.campaign.chart!;
-  check("an older save with sails astern shows the ship at her place and can be answered", !makeView(saved, "dm").chart!.voyage && chartFight(saved, MAIN).ok && (winFight(saved), leaveDelve(saved).ok) && saved.phase === "chart" && sc.event === null && chartSail(saved, 6).ok);
+  check("an older save with sails astern shows the ship at her place and can be answered", !makeView(saved, "dm").chart!.voyage && chartFight(saved, MAIN).ok && (winFight(saved), leaveDelve(saved).ok) && saved.phase === "chart" && sc.event === null && sc.at === 2 && chartSail(saved, 6).ok);
+}
+{
+  // a save caught part-way through a voyage under the rule before 2026-11-30 (every day paid and the ship arrived as she
+  // set out, the cards queued) is finished under that rule: no day is paid twice and she does not arrive twice
+  const { g, ch } = fresh(39);
+  ch.at = 4; ch.day = 3; ch.places[4].seen = true;
+  ch.event = { card: "pirates", day: 1 }; ch.pending = [{ card: "sight", sight: 0, day: 3 }]; ch.voyage = { from: HOME, to: 4, n: 3 };
+  const deck0 = ch.deck.length, shifts0 = ch.shifts;
+  const pv = makeView(g, "dm").chart!;
+  check("a voyage saved under the old rule is still drawn where she was met", !!pv.voyage && Math.abs(pv.voyage.f - 1 / 6) < 0.001 && pv.voyage.day === undefined);
+  chartFight(g, MAIN); winFight(g); leaveDelve(g);
+  check("...its queued sight comes up next, with no more days paid and no more cards drawn", g.phase === "chart" && (ch.event as any)?.card === "sight" && ch.day === 3 && ch.deck.length === deck0 && !ch.pending);
+  check("...and closing it ends the voyage where she already lies", chartSight(g, "done").ok && !ch.voyage && ch.at === 4 && ch.day === 3 && ch.shifts === shifts0 && chartMoves(g).length === 7);
 }
 
 // ================================================================ 5. travel cards

@@ -199,8 +199,27 @@ try {
       d2.send({ type: "abandon", keep: false });
       await wait(300);
       check("...or erased, back to the chart as it stood", shot(d2.view) === was, d2.view?.phase);
-    }
-    d2.close();
+      // stopped and started again in the middle of that fight: the voyage it interrupted still goes on afterwards
+      const c0 = d2.view.chart, to = c0.voyage?.to ?? c0.at, day0 = c0.day, vday = c0.voyage?.day ?? 0;
+      d2.send({ type: "chartFight" });
+      await wait(400);
+      d2.close();
+      await wait(200);
+      await stop();
+      await start();
+      const d3 = await client("dmpage", true);
+      await wait(300);
+      check("stopped and started in the middle of a fight at sea, the fight is still on", ["setup", "players", "dm"].includes(d3.view?.phase) && d3.view.units.filter((u) => u.side === "hero").length === 4, d3.view?.phase);
+      d3.send({ type: "abandon", keep: true });
+      await wait(300);
+      d3.send({ type: "endDelve" });
+      await wait(400);
+      const c1 = d3.view?.chart;
+      const later = !!c1?.event && c1.voyage?.to === to && (c1.voyage.day ?? 99) > vday, arrived = !!c1 && !c1.event && c1.at === to && !c1.voyage;
+      check("...and broken off, the voyage goes on from where it was: the next day's encounter, or her arrival", d3.view?.phase === "chart" && (later || arrived) && c1.day >= day0, `phase ${d3.view?.phase}, at ${c1?.at} for ${to}, day ${day0} to ${c1?.day}, event ${c1?.event?.card ?? "none"}`);
+      d3.close();
+      await wait(150);
+    } else d2.close();
     await wait(150);
   }
   await stop();

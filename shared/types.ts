@@ -244,10 +244,14 @@ export interface Chart {
   deck: string[]; // travel cards still to be drawn (reshuffled when it runs out)
   /** Something met on the way that the table has to answer before anything else happens. */
   event: null | SeaCard;
-  /** What else this voyage meets, in order, once `event` is answered: a long voyage draws a card for every day. */
+  /** Only in a save from before 2026-11-30, when a voyage's cards were all drawn as she set out: those still to answer. */
   pending?: SeaCard[];
-  /** The voyage those cards belong to (`n` cards drawn), so the ship is drawn where she was met. Gone once all are answered. */
-  voyage?: { from: number; to: number; n: number };
+  /**
+   * The voyage under way, gone once she arrives. She sails it a day at a time: `gone` of its `days` have passed, each
+   * of the first `n` draws a travel card, and `at` stays the place she left until the last day is done. `met` once
+   * anything has been met on it. (A save from before 2026-11-30 has no `days`: its days were all paid as she set out.)
+   */
+  voyage?: { from: number; to: number; n: number; days?: number; gone?: number; met?: boolean };
   /** A port's card held up for everyone to read (the DM opens and closes it). */
   showing: null | "queen" | "midhaven";
   inHive: boolean; // the table is looking at the hive map, not the chart

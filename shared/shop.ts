@@ -12,7 +12,7 @@
 import type { Chart, Game, GameEvent, Overworld } from "./types";
 import { SEA_RULES, log, seaDays } from "./engine";
 import type { Result } from "./engine";
-import { chartDice, lookOut } from "./chart";
+import { atSea, chartDice, lookOut } from "./chart";
 import { mapMaxHp, relicById } from "./growth";
 import { mapHp, mapParty } from "./overworld";
 import { JELLY, addicted, dosesToday, jellyDosed, jellyNights, withdrawalLeft } from "./jelly";
@@ -67,7 +67,7 @@ function inPort(g: Game): { ch: Chart; m: Overworld } | string {
   const ch = g.campaign.chart, m = g.campaign.map;
   if (g.phase !== "chart" || !ch || !m) return "No chart is open.";
   if (!ch.started) return "The expedition has not begun.";
-  if (m.won || ch.event || ch.showing) return "Not now.";
+  if (m.won || atSea(ch) || ch.showing) return "Not now.";
   return { ch, m };
 }
 export const flasksLeft = (ch: Chart) => Math.max(0, SHOP_RULES.flaskStock - (ch.shop?.flasksSold ?? 0));
@@ -164,7 +164,7 @@ export function shareJelly(g: Game): Result {
   EV = [];
   const m = g.campaign.map, ch = g.campaign.chart;
   if (!m || !m.started || (g.phase !== "map" && !(g.phase === "chart" && ch))) return fail("The party is not on an expedition.");
-  if (g.phase === "chart" && (ch!.event || ch!.showing)) return fail("Not now.");
+  if (g.phase === "chart" && (atSea(ch!) || ch!.showing)) return fail("Not now.");
   if (g.phase === "map" && m.lore !== null) return fail("Not now.");
   const inv = g.campaign.inventory;
   if (!inv.jelly) return fail("The party has no royal jelly.");
@@ -203,7 +203,7 @@ export function waitBlocked(g: Game): string | null {
   if (!m || !m.started || m.won) return "The party is not on an expedition.";
   if (!addicted(m)) return "The party is not addicted to anything.";
   if (g.phase === "chart" && ch) {
-    if (ch.event || ch.showing) return "Not now.";
+    if (atSea(ch) || ch.showing) return "Not now.";
     if (ch.places[ch.at].kind === "mark") return "There is nowhere to lie up out on the sand. Make port first.";
     return null;
   }

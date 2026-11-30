@@ -21,7 +21,7 @@ let sel: number | null = null; // the place the panel is about
 let swapFrom: number | null = null; // DM, before the expedition: the first mark of a swap
 let downAt: number | null = null; // for drag-to-swap
 let cardKey = "queen"; // DM: which of his cards the editor shows
-let floats: { place: number; text: string; color: string; until: number; ping?: number }[] = [];
+let floats: { place: number; text: string; color: string; until: number; ping?: number; ship?: boolean }[] = [];
 let roll: { n: number; die: number; broke: boolean; until: number; house?: number; stake?: number; won?: boolean; crave?: number } | null = null;
 let lastSvg = "", lastPanel = "", lastHead = "", lastLore = "", lastRoll = "";
 let built = false;
@@ -53,15 +53,15 @@ const DUNGEON_ART: Record<string, string> = { anchorage: "captain", hydra: "hydr
 // ------------------------------------------------------------ events (sound and small effects)
 export function playChartEvents(events: any[]) {
   const now = performance.now();
-  let wrecks = 0;
+  let wrecks = 0, sailed = false;
   for (const e of events) {
     if (e.t !== "chart") continue;
     switch (e.what) {
-      case "sail": [0, 300, 600].forEach((d) => setTimeout(() => sfx("step", "map-move"), d)); wrecks = 0; break;
+      case "sail": [0, 300, 600].forEach((d) => setTimeout(() => sfx("step", "map-move"), d)); wrecks = 0; sailed = true; break;
       case "card":
         if (e.card === "wreck") {
           // (a long voyage can pass more than one: each is heard in its turn)
-          floats.push({ place: view?.chart?.at ?? 0, text: `a wreck: +${Number(e.gold ?? 0).toLocaleString("en-US")} gold${e.gem ? ", a " + e.gem : ""}`, color: "#ffd98a", until: now + 4200 + wrecks * 700 });
+          floats.push({ place: view?.chart?.at ?? 0, text: `a wreck: +${Number(e.gold ?? 0).toLocaleString("en-US")} gold${e.gem ? ", a " + e.gem : ""}`, color: "#ffd98a", until: now + 4200 + wrecks * 700, ship: true });
           setTimeout(() => sfx("loot", "map-loot"), 900 + wrecks++ * 700);
         } else if (e.card === "pirates" || e.card === "brood") setTimeout(() => sfx("spawn", "map-stir"), 900);
         else if (e.card === "sight") setTimeout(() => sfx("pages", "map-lore"), 900);
@@ -88,10 +88,11 @@ export function playChartEvents(events: any[]) {
         if (e.gold) bits.push(`+${Number(e.gold).toLocaleString("en-US")} gold`);
         if (e.reagents) bits.push(`+${e.reagents} reagents`);
         if (e.gem) bits.push(`a ${e.gem}`);
-        floats.push({ place: view?.chart?.at ?? 0, text: bits.join(", "), color: "#ffd98a", until: now + 3200 });
+        floats.push({ place: view?.chart?.at ?? 0, text: bits.join(", "), color: "#ffd98a", until: now + 3200, ship: true });
         sfx("loot", "map-loot");
         break;
       }
+      case "arrive": if (!sailed) setTimeout(() => sfx("step", "map-move"), 500); break; // (she was stopped on the way, and has now come in)
       case "shift": setTimeout(() => sfx("collapse", "map-force"), 1200); break;
       case "rest": case "church": case "mend": sfx("heal", "map-camp"); break;
       case "show": sfx("pages", "map-lore"); break;
@@ -246,7 +247,7 @@ function drawSvg(v: View, ch: ViewChart) {
   $("cShip").innerHTML = ch.started
     ? `<g transform="translate(${sx} ${sy})"><g class="cship"><path d="M-17 0 L13 0 L20 -5 L13 -5 L11 -11 L4 -11 L4 -16 L0 -16 L0 -11 L-9 -11 L-11 -5 L-17 -5 Z" fill="#c9923a" stroke="#1a0f08" stroke-width="1.6"/><circle cx="-3" cy="1" r="5.5" fill="#3a2414" stroke="#c9923a" stroke-width="1.4"/><text y="-22" class="cname small">Felis Margarita</text></g></g>`
     : "";
-  $("cFloat").innerHTML = floats.map((f, i) => { const p = P[f.place]; return p ? `<text x="${p.x}" y="${p.y - 62 - i * 18}" class="cfloat" fill="${f.color}">${esc(f.text)}</text>` : ""; }).join("");
+  $("cFloat").innerHTML = floats.map((f, i) => { const p = f.ship && vy ? { x: sx, y: sy + 46 } : P[f.place]; return p ? `<text x="${p.x}" y="${p.y - 62 - i * 18}" class="cfloat" fill="${f.color}">${esc(f.text)}</text>` : ""; }).join("");
 }
 
 function drawHead(v: View, ch: ViewChart, m: ViewMap) {
@@ -275,7 +276,10 @@ function bannerText(ch: ViewChart, m: ViewMap): string {
   if (!ch.started) return me.role === "dm"
     ? "<b>Arrange the chart.</b> Drag one mark onto another to swap what they hold. The players see only uncharted marks. You can look over the hive too. Begin when it looks right."
     : "The DM is drawing the chart… <b>Pick your hero on the right.</b> Whoever is seated when the expedition begins is the party for the whole campaign.";
-  if (ch.event) return ch.event.card === "sight" ? "Something is out there. Listen." : `<b>${esc(ch.event.name)}.</b> ${esc(ch.event.text)}`;
+  if (ch.event) {
+    const day = ch.voyage?.days && ch.voyage.days > 1 ? `<span id="cVoyDay">Day ${ch.voyage.day} of ${ch.voyage.days} out.</span> ` : "";
+    return day + (ch.event.card === "sight" ? "Something is out there. Listen." : `<b>${esc(ch.event.name)}.</b> ${esc(ch.event.text)}`);
+  }
   if (ch.showing) return "Listen.";
   const owed = Object.keys(m.growth?.owed ?? {});
   if (owed.length) return `<b>${owed.map((id) => TEMPLATES[id].name).join(", ")} ${owed.length > 1 ? "have" : "has"} a boon to choose.</b> Pick one on the right, under the hero.`;
@@ -342,7 +346,7 @@ function drawPanel(v: View, ch: ViewChart, m: ViewMap) {
       // what the voyage risks, before anyone clicks
       const notes: string[] = [];
       if (trip.river) notes.push("The river is the quiet road: one travel card for both days.");
-      else if (trip.cards > 1) notes.push(`A longer voyage meets more: ${trip.cards} travel cards, one for each day.`);
+      else if (trip.cards > 1) notes.push(`A longer voyage meets more: ${trip.cards} travel cards, one each day, each answered before the next day begins.`);
       if (trip.breeds) notes.push(`The hive breeds ${trip.breeds > 1 ? trip.breeds + " more generations" : "another generation"} before she arrives.`);
       if (notes.length) s += `<div class="sub" id="cTrip" style="margin-top:5px">${notes.join(" ")}</div>`;
     }

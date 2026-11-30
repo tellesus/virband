@@ -74,6 +74,7 @@ function invariants(g: Game, seed: number, what: string) {
     if (ch.shop && !whole(ch.shop.flasksSold)) finding("chart", "flasksSold = " + ch.shop.flasksSold, seed);
     if (g.phase === "chart" && (ch.pending?.length ?? 0) && !ch.event) finding("chart", "cards queued with none on the table after " + what, seed);
     if (g.phase === "chart" && ch.voyage && !ch.event) finding("chart", "a voyage is still marked with nothing to answer after " + what, seed);
+    if (ch.voyage?.days !== undefined && (ch.at !== ch.voyage.from || !((ch.voyage.gone ?? 0) >= 1 && (ch.voyage.gone ?? 0) <= ch.voyage.days))) finding("chart", `a voyage under way is out of step: at ${ch.at}, ${JSON.stringify(ch.voyage)} after ${what}`, seed);
     if (ch.places[HOME].name !== "Sanspire" || ch.places[PORT].name !== "Midhaven") finding("chart", "a city was renamed by " + what, seed);
     if (ch.places.filter((p) => p.holds === "dungeon").length !== 3 || ch.places.filter((p) => p.holds === "outcrop").length + ch.places.filter((p) => p.holds === "sand").length !== 3) finding("chart", "the marks no longer hold three dungeons and three small things after " + what, seed);
   }

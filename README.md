@@ -170,7 +170,12 @@ and says so, and the game never throws a map away for you.
   blind for one it has not sighted. Every chart has something in sight of each port.
 - **Travel cards.** The game draws one card for **each day** of a voyage (the two-day river run is the quiet road and
   draws one), so a longer voyage meets more. Wrecks are looted in passing; whatever stops the ship is answered one
-  at a time, in order, with the ship shown part-way along her course. The deck is twelve cards, reshuffled when it
+  at a time, in order, with the ship shown part-way along her course. A voyage is sailed **a day at a time**: each
+  day passes and then its card is drawn, so a fight on the first day of three is fought on the first day (the hive
+  has not bred on the days still to come, a withdrawal has not run down on them, and their wrecks are not yet
+  looted), and the ship has not arrived until the last day is done: nothing is sighted, the sand does not shift and
+  nothing ashore can be done before then. The journal and the banner say which day of the voyage it is. (The river's
+  one card is met on the first of its two days.) The deck is twelve cards, reshuffled when it
   runs out: 5 quiet runs, 2 wrecks (gold, sometimes a gem, taken at once), 2 strange sights (one of your cards, held up for
   everyone; you hand out gold, a gem, reagents, mending or a lost day, then **Sail on**), 2 **sails astern** (sand
   pirates) and 1 **brood** (hydra young).

@@ -84,7 +84,7 @@ function seaDeck(g: Game, site = "deck"): void {
   ch.deck = ["pirates"];
   chartSail(g, PORT);
   check("nothing is bought while sails are astern", ch.event?.card === "pirates" && !chartBuy(g, "glass").ok);
-  ch.event = null;
+  ch.event = null; chartSail(g, PORT); // (the sails fall astern, and she sails the voyage out)
   check("in port again, the glass is bought and fitted to the ship, not put in the pack", chartBuy(g, "glass").ok && ch.ship?.glass === true && m.relics!.length === 1 && g.campaign.inventory.gold === 8000);
   quiet(g, 4);
   check("out on the sand there is nobody to buy from", !chartBuy(g, "lifeline").ok && !chartGamble(g, 100).ok && !chartJelly(g).ok);

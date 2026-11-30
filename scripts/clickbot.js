@@ -1854,8 +1854,10 @@ export async function runChart() {
     const to = ch().at === 0 ? N : 0;
     const gold = view().inventory.gold, day = ch().day;
     await sailTo(to);
-    if (ch().at !== to) { trouble = "could not sail on leg " + leg + ": " + (V.toast() || ""); break; }
-    if (leg === 0) rec("a day's sail is a day, and the ship is at the mark", ch().day === day + 1 && ch().at === N);
+    // (stopped on the way she has not arrived yet: she is making for the place, and gets there once it is answered)
+    const going = ch().voyage ? ch().voyage.to : ch().at;
+    if (going !== to) { trouble = "could not sail on leg " + leg + ": " + (V.toast() || ""); break; }
+    if (leg === 0) rec("a day's sail is a day, and the ship is at the mark or stopped on her way to it", ch().day === day + 1 && going === N && (ch().at === N) === !ch().event);
     const e = ch().event;
     if (!e) { if (view().inventory.gold > gold) sawWreck = true; continue; }
     if (e.card === "sight") {
@@ -1966,17 +1968,20 @@ export async function runChart() {
     const need = ch().trips[far.id].days;
     const day0 = ch().day;
     await sailTo(far.id);
-    let met = 0, mid = true, stuck = "";
+    let met = 0, mid = true, byDay = true, stuck = "";
     for (let i = 0; i < 6 && ch().event && !stuck; i++) {
       met++;
       const vy = ch().voyage;
       if (!vy || vy.to !== far.id || !(vy.f > 0 && vy.f < 1) || !q("#cSvg .clane.course")) mid = false;
+      // each day is its own: she has not arrived, only the days so far have passed, and the banner says which day it is
+      if (ch().at === far.id || !vy || vy.days !== need || !(vy.day >= 1 && vy.day <= need) || ch().day < day0 + vy.day || !q("#cVoyDay") || q("#cVoyDay").textContent !== "Day " + vy.day + " of " + need + " out.") byDay = false;
       if (ch().event.card === "sight") { await click(q("#cLore [data-out='done']"), 500); continue; }
       await click(q("#cOutrun"), 600);
       if (view().phase !== "chart") { const err = await winFight(); if (err) stuck = err; await click(q("#finish"), 900); }
     }
     rec("a straight course of two days or more is sailed in one go", need >= 2 && !stuck && ch().at === far.id && !ch().event && ch().day >= day0 + need && view().phase === "chart", stuck || need + " days: day " + day0 + " to " + ch().day);
     rec("whatever was met on the way showed the ship part-way along her course", mid, met ? met + " met" : "nothing met on this voyage");
+    rec("...on its own day of the voyage, before she had arrived", byDay, met ? met + " met" : "nothing met on this voyage");
     rec("arrived, she lies at the place with no course left on the chart", !ch().voyage && !q("#cSvg .clane.course") && !!q("#cShip").innerHTML);
   }
   // ---- throw it away
