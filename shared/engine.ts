@@ -4,7 +4,7 @@ import type {
 } from "./types";
 import { GEM_TYPES } from "./types";
 import {
-  ABILITIES, ADAPTATIONS, BOSSES, GEM_INFO, HYDRA, headsOf, MAIN_HEROES, PARTY_MAX, ROSTER, SITES, siteRoster, SPAWNABLE, SURFACE_UNITS, TEMPLATES, TERRAIN_COSTS, TRAP_COSTS,
+  ABILITIES, ADAPTATIONS, BOSSES, GEM_INFO, HYDRA, headCount, headsOf, regrowOf, MAIN_HEROES, PARTY_MAX, ROSTER, SITES, siteRoster, SPAWNABLE, SURFACE_UNITS, TEMPLATES, TERRAIN_COSTS, TRAP_COSTS,
   TREASURE, TREASURE_COSTS, ZONES, allAbilities, kitOf, treasureGold,
 } from "./data";
 import { d20, pick, rand, randInt, rollDice } from "./rng";
@@ -523,6 +523,7 @@ function enterTile(g: Game, u: Unit): boolean {
     if (tile.t === "acid" || r.fx.some((f) => f.kind === "acidpool" && samePos(f.pos, u.pos))) {
       damage(g, null, u, rollDice(g, "2d6"), "acid", { label: "acid" });
     }
+    if (tile.t === "magma" && !magmaProof(u)) damage(g, null, u, rollDice(g, MAGMA.dmg), "fire", { label: "magma" });
     if (tile.t === "quicksand" && !isClimber(u)) {
       u.moveLeft = 0;
       u.status.sunk = 2;
@@ -577,6 +578,7 @@ function triggerTrap(g: Game, u: Unit, kind: TrapKind, at: Pos) {
 function pickUp(g: Game, u: Unit, it: Item) {
   const r = g.room!;
   r.items = r.items.filter((i) => i !== it);
+  if (g.delve?.sites && it.kind !== "remains") g.delve.lootTaken = true; // (a dungeon at sea remembers its stash and gems are gone)
   if (it.kind === "gem") {
     g.campaign.inventory.gems[it.gem!]++;
     g.ledger.gems[it.gem!]++;
@@ -601,6 +603,98 @@ export const rollGold = (g: Game, kind: "carried" | "hoard", cr: number) => trea
 function gainGold(g: Game, n: number) {
   g.campaign.inventory.gold += n;
   g.ledger.gold += n;
+}
+
+// ================================================================ the Dune Sea's dungeons: guns and magma
+/** Magma (the efreet's Rising Heat): what it does, and how much rock it takes each time his turn begins. */
+export const MAGMA = { dmg: "2d10", spread: 3 };
+/** Things of fire walk magma freely; so does what flies over it. */
+const magmaProof = (u: Unit) => hasTag(u, "fireborn") || isFlyer(u) || (u.resist.fire ?? 1) === 0;
+/** Turn magma back to rock where `where` says; true if any did. */
+function coolMagma(g: Game, where: (p: Pos) => boolean): boolean {
+  const r = g.room;
+  if (!r) return false;
+  let any = false;
+  for (let i = 0; i < r.tiles.length; i++) {
+    const p = { x: i % r.w, y: Math.floor(i / r.w) };
+    if (r.tiles[i].t === "magma" && where(p)) { r.tiles[i].t = "sand"; any = true; }
+  }
+  if (any) emit({ t: "terrain" });
+  return any;
+}
+/** The efreet's turn begins: while he lives, a few more tiles of rock beside a fissure or the magma turn to magma. */
+function risingHeat(g: Game) {
+  const r = g.room!;
+  if (!r.site || !SITES[r.site]?.heat || !g.units.some((u) => u.side === "enemy" && alive(u) && hasTag(u, "heatbringer"))) return;
+  const hot = (p: Pos) => { const t = tileAt(g, p)?.t; return t === "mouth" || t === "magma"; };
+  const cand: Pos[] = [];
+  for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) {
+    const p = { x, y };
+    if (tileAt(g, p)?.t !== "sand" || r.start.some((s) => samePos(s, p))) continue;
+    let near = false;
+    for (let dy = -1; dy <= 1 && !near; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy) && hot({ x: x + dx, y: y + dy })) { near = true; break; }
+    if (near) cand.push(p);
+  }
+  const got: Pos[] = [];
+  for (let i = 0; i < MAGMA.spread && cand.length; i++) {
+    const p = cand.splice(Math.floor(rand(g) * cand.length), 1)[0];
+    tileAt(g, p)!.t = "magma";
+    got.push(p);
+  }
+  if (!got.length) return;
+  emit({ t: "terrain" });
+  for (const p of got) emit({ t: "burst", pos: p, color: "#ff6a1a", radius: 0 });
+  emit({ t: "sfx", name: "erupt", special: "risingHeat", pos: got[0] });
+  log(g, `The rock runs: ${got.length} more tile${got.length === 1 ? "" : "s"} of magma round the fissures (${MAGMA.dmg} fire to whoever steps in or is standing there as the round ends).`);
+}
+/** The tiles a gun laid on `at` will sweep: a line across the deck (north to south), centred where it was laid. */
+export function gunLine(g: Game, at: Pos, len: number): Pos[] {
+  const r = g.room!;
+  const out: Pos[] = [];
+  const y0 = Math.max(0, Math.min(r.h - len, at.y - Math.floor(len / 2)));
+  for (let y = y0; y < y0 + len; y++) {
+    const t = tileAt(g, { x: at.x, y })?.t;
+    if (t && t !== "wall" && t !== "climb") out.push({ x: at.x, y });
+  }
+  return out;
+}
+/** The pirates' turn begins: each gun crew still standing fires along the line it laid. Everyone on it is hit, pirates too. */
+function fireGuns(g: Game) {
+  for (const c of g.units.filter((u) => u.side === "enemy" && alive(u) && hasTag(u, "gunner") && u.program?.length)) {
+    const ins = c.program![0];
+    c.program = [];
+    const def = ABILITIES[ins.id];
+    if (!def) continue;
+    const p = def.param;
+    emit({ t: "zap", id: c.id, tiles: ins.tiles, from: { ...c.pos }, op: "gun", color: "#ffb040", big: true });
+    const roll = rollDice(g, p.dmg);
+    const hit = g.units.filter((v) => v !== c && alive(v) && !v.burrowed && v.templ !== "echo" && !v.isObject && ins.tiles.some((q) => samePos(q, v.pos)));
+    log(g, `The ${c.name}'s gun fires along its line${hit.length ? "" : ", and hits nothing"}.`);
+    for (const v of hit) {
+      const saved = saveRoll(g, v, p.dc);
+      damage(g, c, v, saved ? Math.floor(roll / 2) : roll, p.type, { via: "The broadside" });
+    }
+    checkEnd(g);
+  }
+}
+/** Where a gun crew lays its gun by itself: the line across the deck with the most heroes on it and the fewest pirates. */
+export function bestGunLine(g: Game, c: Unit): Pos | null {
+  const def = ABILITIES.broadside;
+  let best: { at: Pos; score: number } | null = null;
+  for (const h of liveHeroes(g)) {
+    if (dist(c.pos, h.pos) > def.range) continue;
+    const tiles = gunLine(g, h.pos, def.param.len);
+    let score = 0;
+    for (const v of g.units) if (alive(v) && !v.isObject && tiles.some((q) => samePos(q, v.pos))) score += v.side === "hero" ? (v.down ? 0 : 3) : -2;
+    if (!best || score > best.score) best = { at: { ...h.pos }, score };
+  }
+  return best && best.score > 0 ? best.at : null;
+}
+function autoLay(g: Game, c: Unit) {
+  const at = bestGunLine(g, c);
+  if (!at) return;
+  c.program = [{ id: "broadside", tiles: gunLine(g, at, ABILITIES.broadside.param.len) }];
+  log(g, `The ${c.name} lays its gun across the deck. It fires when the pirates' next turn begins.`);
 }
 
 // ================================================================ damage
@@ -630,12 +724,14 @@ export function damage(
     const hs = g.ledger.heroStats[tgt.templ] ?? (g.ledger.heroStats[tgt.templ] = emptyStats());
     hs.damageTaken += dealt;
   }
+  // Hydra's Blood (a relic): cold stops it mending its wearer when their next turn begins.
+  if (type === "cold" && dealt > 0 && tgt.mods?.regen && tgt.hp > 0) tgt.status.frostbitten = 2;
   // The hydra: a head for every part of its health, and cold on the stumps stops them growing back this round.
   if (headsWere && tgt.hp > 0 && dealt > 0) {
     const now = headsOf(tgt);
     if (now < headsWere) {
       emit({ t: "text", pos: tgt.pos, msg: now === 1 ? "One head left!" : `A head falls! ${now} left`, color: "#ffb070" });
-      log(g, `A head comes off the ${tgt.name}: ${now} of ${HYDRA.heads} left, so ${now} bite${now === 1 ? "" : "s"} a turn.`);
+      log(g, `A head comes off the ${tgt.name}: ${now} of ${headCount(tgt.templ)} left, so ${now} bite${now === 1 ? "" : "s"} a turn.`);
       tgt.actions = Math.min(tgt.actions, now);
     }
     if (type === "cold") {
@@ -724,6 +820,7 @@ function kill(g: Game, src: Unit | null, u: Unit) {
   // Enemy death.
   g.units = g.units.filter((x) => x !== u);
   emit({ t: "death", id: u.id, pos: u.pos, templ: u.templ, big: hasTag(u, "boss") });
+  if (hasTag(u, "heatbringer") && !g.units.some((x) => x !== u && alive(x) && hasTag(x, "heatbringer")) && coolMagma(g, () => true)) log(g, "The magma dulls and sets: the rock is cooling.");
   // Carried treasure: what the DM placed (and any boss) has coin on it, by its challenge rating. What the hive hatches,
   // bleeds or summons in the middle of a fight carries nothing, so gold cannot be farmed from the brood.
   const cr = TEMPLATES[u.templ].cr;
@@ -1019,6 +1116,7 @@ export function hitBonus(g: Game, u: Unit, target: Unit): number {
   if (onHighGround(g, u)) b += HIGH_GROUND.atk;
   if (u.status.blessed) b += 3;
   if (u.status.rallied) b += 2;
+  if (target.status.bounty && hasTag(u, "pirate")) b += ABILITIES.priceOnHead.param.atk; // (the Commodore has named them)
   if (u.status.frightened) b -= 4;
   if (u.status.blinded) b -= 4; // (grit in the eyes: a dust mephit's last breath)
   if (u.status.withdrawal) b -= JELLY.toHit; // (royal jelly withdrawal: "considered poisoned")
@@ -1235,11 +1333,11 @@ function regrowHeads(g: Game) {
       continue;
     }
     const before = headsOf(h);
-    const got = heal(g, null, h, HYDRA.regrow);
+    const got = heal(g, null, h, regrowOf(h.templ));
     const now = headsOf(h);
     if (now > before) emit({ t: "text", pos: h.pos, msg: "A head grows back!", color: "#ffb070" });
     log(g, now > before
-      ? `A head grows back on the ${h.name} (+${got}): ${now} of ${HYDRA.heads}. Cold damage would have stopped it.`
+      ? `A head grows back on the ${h.name} (+${got}): ${now} of ${headCount(h.templ)}. Cold damage would have stopped it.`
       : `The ${h.name}'s wounds close (+${got}). Cold damage would have stopped it.`);
   }
 }
@@ -1751,10 +1849,12 @@ function spend(u: Unit, def: AbilityDef): string | null {
 function commit(u: Unit, def: AbilityDef) {
   const key = def.param?.group ?? def.id;
   if (def.uses) u.uses[key]--;
+  // (never below nothing: a hero can fall in the middle of their own attack, burned by what they struck, which
+  // already left them nothing; found by the fuzzer 2026-12-01 on the Burning Rock's fire elementals)
   if (def.cost === "action" && def.param?.allActions) u.actions = 0; // Dash: every attack that is left
-  else if (def.cost === "action") u.actions--;
-  else if (def.cost === "bonus") u.bonus--;
-  else if (def.cost === "free") u.free--;
+  else if (def.cost === "action") u.actions = Math.max(0, u.actions - 1);
+  else if (def.cost === "bonus") u.bonus = Math.max(0, u.bonus - 1);
+  else if (def.cost === "free") u.free = Math.max(0, u.free - 1);
 }
 
 function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, byDm: boolean): string | null {
@@ -1818,6 +1918,7 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
             if (tl && tl.t === "rubble" && inCircle(center, { x, y }, radius)) tl.t = "sand";
           }
       }
+      if (p.type === "cold") coolMagma(g, (q) => inCircle(center, q, radius)); // (a frost flask: the rock it covers sets hard)
       const roll = rollDice(g, p.dmg);
       const victims = g.units.filter((x) => x !== u && x.hp > 0 && !x.down && !x.burrowed && inCircle(center, x.pos, radius));
       for (const v of victims) {
@@ -2063,6 +2164,31 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
       }
       for (const t of g.room!.traps) if (dist(t.pos, u.pos) <= (def.param?.trapRange ?? 6)) t.revealed = true;
       log(g, `${u.name} reads the hive: ${n} foe${n === 1 ? "" : "s"} laid bare.`);
+      break;
+    }
+    case "bounty": {
+      // The Commodore names a hero: every pirate is better to hit them for a few rounds.
+      const t = a.targetUnit ? unitById(g, a.targetUnit) : undefined;
+      if (!t || !alive(t) || t.side === u.side) return "Pick an enemy.";
+      if (dist(u.pos, t.pos) > def.range) return "Out of range.";
+      if (def.needsLos && !los(g, u.pos, t.pos)) return "No line of sight.";
+      t.status.bounty = def.param.turns;
+      emit({ t: "cast", id: u.id, ability: def.id, from: { ...u.pos }, to: { ...t.pos }, books: 0 });
+      emit({ t: "text", pos: t.pos, msg: "A price on your head!", color: "#ffcf7a" });
+      log(g, `${u.name} puts a price on ${t.name}'s head: every pirate is ${def.param.atk} better to hit them for ${def.param.turns} rounds.`);
+      break;
+    }
+    case "layGun": {
+      // A gun crew lays its gun on a line across the deck. It fires when the pirates' next turn begins (fireGuns).
+      if (!a.target) return "Pick a tile.";
+      if (dist(u.pos, a.target) > def.range) return "Out of range.";
+      if (u.program?.length) return "The gun is already laid. It fires when this side's next turn begins.";
+      const tiles = gunLine(g, a.target, def.param.len);
+      if (!tiles.length) return "Nothing to lay the gun on there.";
+      u.program = [{ id: def.id, tiles }];
+      emit({ t: "text", pos: u.pos, msg: "Gun laid", color: "#ffd27a" });
+      emit({ t: "sfx", name: "click", special: "layGun", pos: u.pos, id: u.id }); // (the gun run out and trained: its own recording)
+      log(g, `The ${u.name} lays its gun across the deck. It fires when the pirates' next turn begins.`);
       break;
     }
     case "rally": {
@@ -2543,7 +2669,7 @@ function roomCleared(g: Game) {
   r.items = [];
   // Behind a boss lies its hoard, by the boss's challenge rating.
   if (r.kind === "boss" && anyHero) {
-    const boss = TEMPLATES[bossRoomBoss(g)];
+    const boss = TEMPLATES[g.delve!.site ? SITES[g.delve!.site]?.boss ?? "" : bossRoomBoss(g)];
     const hoard = rollGold(g, "hoard", boss?.cr ?? 11);
     gainGold(g, hoard);
     g.ledger.lines.push(`The ${boss?.name ?? "guardian"}'s hoard: ${hoard.toLocaleString("en-US")} gold.`);
@@ -2553,6 +2679,7 @@ function roomCleared(g: Game) {
   g.ledger.roomsCleared++;
   g.phase = "cleared";
   if (!g.delve!.site) log(g, `Room ${g.delve!.index + 1}/${g.delve!.rooms} cleared!`);
+  else if (g.delve!.index + 1 < g.delve!.rooms) log(g, `${SITES[g.delve!.site]?.won ?? "The fight is won."} (Room ${g.delve!.index + 1} of ${g.delve!.rooms}.)`);
   emit({ t: "cleared" });
   if (g.delve!.index + 1 >= g.delve!.rooms) {
     g.delve!.result = "victory";
@@ -2665,10 +2792,13 @@ function finishSeaEncounter(g: Game) {
   if (!m || !ch) return;
   writeWounds(g, m);
   const place = sea.place !== undefined ? ch.places[sea.place] : undefined;
+  if (place && d.lootTaken) place.looted = true; // (won, lost or fled: what was carried off is not laid out again)
   if (d.result === "victory") {
     if (place) place.cleared = true;
     if (sea.kind === "dungeon") {
-      const rel = growthOn(m) ? unfoundRelic(m, "strong", (m.relics ?? []).length) : undefined;
+      // the boss's own relic if it has one the party has not found, else a strong one (as a node boss's hoard in the hive)
+      const boss = SITES[d.sites?.[d.sites.length - 1] ?? d.site ?? ""]?.boss;
+      const rel = !growthOn(m) ? undefined : boss ? hoardRelic(m, boss, (m.relics ?? []).length) : unfoundRelic(m, "strong", (m.relics ?? []).length);
       if (rel) {
         m.relics = [...(m.relics ?? []), { id: rel.id, from: place?.name ?? "the Dune Sea" }];
         const line = `Among what was left there lies a relic: ${rel.name}. ${rel.text}`;
@@ -2887,13 +3017,16 @@ export function startDelve(g: Game, rooms: number, heroIds: string[], seed?: num
  * rules. It is not a delve: the hive learns nothing from it and it is not counted as one. Started from the lobby for
  * now; the campaign chart will start these on a sailing leg.
  */
-export function startSurface(g: Game, site: string, heroIds: string[], seed?: number, sea?: { kind: SeaKind; place?: number; bonus?: number }): Result {
+export function startSurface(g: Game, site: string, heroIds: string[], seed?: number, sea?: { kind: SeaKind; place?: number; bonus?: number; rooms?: { site: string; kind: RoomKind; budget: number }[] }): Result {
   EV = [];
+  const rooms = sea?.rooms?.length ? sea.rooms : undefined; // a dungeon of several rooms, fought one after another
+  if (rooms) site = rooms[0].site;
   const s = SITES[site];
-  if (!s) return { ok: false, error: "No such place.", events: [] };
+  if (!s || rooms?.some((r) => !SITES[r.site])) return { ok: false, error: "No such place.", events: [] };
   g.ledger = emptyLedger();
   const map = sea ? g.campaign.map : null; // a fight on the chart is part of the expedition; one from the lobby is not
   g.delve = { rooms: 1, index: 0, kinds: ["elite"], seed: seed ?? Math.floor(rand(g) * 1e9), resurrectUsed: !!map?.resurrectUsed, pending: [], site };
+  if (rooms) Object.assign(g.delve, { rooms: rooms.length, kinds: rooms.map((r) => r.kind), sites: rooms.map((r) => r.site), budgets: rooms.map((r) => r.budget) });
   if (sea && map) {
     g.delve.sea = { kind: sea.kind, ...(sea.place !== undefined ? { place: sea.place } : {}) };
     g.delve.bonus = sea.bonus ?? 0;
@@ -2970,10 +3103,36 @@ function seedGems(g: Game, n: number) {
   }
 }
 
+/** Where a place's boss stands when the place has no lair drawn for it (a rock): beside the fissure furthest from the party. */
+function farLair(g: Game): Pos {
+  const r = g.room!;
+  const far = [...r.mouths].sort((a, b) => dist(b, r.start[0]) - dist(a, r.start[0]))[0];
+  if (!far) return { x: r.w - 4, y: Math.floor(r.h / 2) };
+  return freeAdjacent(g, far, 3).find((p) => tileAt(g, p)?.t === "sand") ?? far;
+}
+
+/** A pirates' stash, or salvage on a wreck: piles of coin lying about, each a small hoard (TREASURE.stashCr), well apart. */
+function seedStash(g: Game, n: number) {
+  const r = g.room!;
+  const open: Pos[] = [];
+  for (let y = 1; y < r.h - 1; y++)
+    for (let x = 1; x < r.w - 1; x++) {
+      const p = { x, y };
+      if (tileAt(g, p)?.t !== "sand" || r.start.some((s) => dist(s, p) < 7) || r.mouths.some((m) => dist(m, p) < 1) || (r.lair && dist(r.lair, p) < 2)) continue;
+      open.push(p);
+    }
+  for (let i = 0; i < n && open.length; i++) {
+    let pos: Pos | undefined;
+    for (let tries = 0; tries < 30 && !pos; tries++) { const c = open[Math.floor(rand(g) * open.length)]; if (!r.items.some((it) => dist(it.pos, c) < 5)) pos = c; }
+    if (!pos) break;
+    r.items.push({ id: newId(g, "it"), pos, kind: "gold", amount: rollGold(g, "hoard", TREASURE.stashCr) });
+  }
+}
+
 function buildRoom(g: Game, fresh: boolean) {
   const d = g.delve!;
   const kind = d.kinds[d.index];
-  const room = d.site ? generateSite(d.site, d.seed, kind, { gun: !!(d.sea && g.campaign.chart?.ship?.gun) }) : generateRoom(d.seed + d.index * 1013, kind, d.index);
+  const room = d.site ? generateSite(d.site, d.seed + d.index * 1013, kind, { gun: !!(d.sea && g.campaign.chart?.ship?.gun) }) : generateRoom(d.seed + d.index * 1013, kind, d.index);
   g.room = room;
   ensureHeroes(g);
   g.units = g.units.filter((u) => u.side !== "enemy");
@@ -3001,6 +3160,7 @@ function buildRoom(g: Game, fresh: boolean) {
   // More to work with in the first rooms, a gentler climb after that, and a flat trickle per round. (It was
   // 10 + 3 per room with +6 in a boss room and +3 a round late on, which starved room one and flooded the last.)
   g.budget = 14 + 2 * d.index + (kind === "ambush" ? 3 : kind === "elite" ? 4 : kind === "boss" ? 2 : 0) + (d.site ? SITES[d.site]?.budget ?? 0 : ad.budget) + (d.bonus ?? 0);
+  if (d.budgets?.[d.index] !== undefined) g.budget = d.budgets[d.index] + (d.bonus ?? 0); // a room of a dungeon at sea: its own number
   g.income = 2;
   const waves = d.site ? SITES[d.site]?.waves : undefined;
   if (waves) {
@@ -3012,7 +3172,7 @@ function buildRoom(g: Game, fresh: boolean) {
     delete d.waveFresh;
   }
   if (!d.site) seedTreasure(g); // (nothing is lying about on the party's own deck)
-  if (kind === "boss") {
+  if (kind === "boss" && !d.site) { // (a dungeon at sea has its own boss: see the site's below, never one of the hive's)
     const bossT = bossRoomBoss(g);
     const spot = room.mouths.length ? room.mouths[room.mouths.length - 1] : { x: room.w - 4, y: 9 };
     const place = freeAdjacent(g, spot, 4);
@@ -3024,16 +3184,30 @@ function buildRoom(g: Game, fresh: boolean) {
     log(g, mapHex(g)?.kind === "heart" ? `${b.name} guards the Primordium Heart.` : `${b.name} guards a primordium node here.`);
     if (mapHex(g)?.kind === "heart") placeDevice(g);
   }
-  if (d.site && SITES[d.site]?.gems) seedGems(g, SITES[d.site].gems!);
+  // what lies about in a place: gems in an outcropping's rock, a stash, salvage. A dungeon the party has already
+  // carried something out of does not lay it out again for a second try.
+  const looted = d.sites && d.sea?.place !== undefined && g.campaign.chart?.places[d.sea.place]?.looted;
+  if (d.site && SITES[d.site]?.gems && !looted) seedGems(g, SITES[d.site].gems!);
+  if (d.site && SITES[d.site]?.stash && !looted) seedStash(g, SITES[d.site].stash!);
   const siteBoss = d.site ? SITES[d.site]?.boss : undefined;
   if (siteBoss) {
     // a surface place with a boss of its own: it is there when the room is built, free, and the only one
-    const b = createUnit(g, siteBoss, room.lair ?? { x: room.w - 4, y: 9 });
+    const b = createUnit(g, siteBoss, room.lair ?? farLair(g));
     b.purse = true;
     g.units.push(b);
   }
+  // and its guards, at their posts (the Commodore's gun crews at their guns): free, and carrying their pay
+  (d.site ? SITES[d.site]?.guards ?? [] : []).forEach((templ, i) => {
+    const at = room.posts?.[i];
+    const spot = at && !unitAt(g, at) ? at : freeAdjacent(g, at ?? farLair(g), 3)[0];
+    if (!spot) return;
+    const gd = createUnit(g, templ, spot);
+    gd.purse = true;
+    g.units.push(gd);
+  });
   markExplored(g);
-  log(g, d.site ? `${room.name}.` : `Room ${d.index + 1}/${d.rooms}: ${room.name}.`);
+  log(g, d.site && d.rooms === 1 ? `${room.name}.` : `Room ${d.index + 1}/${d.rooms}: ${room.name}.`);
+  if (d.site && d.index > 0 && SITES[d.site]?.intro) log(g, SITES[d.site].intro); // (the first room's is logged as the fight starts)
 }
 
 /** Heal and refresh heroes between rooms, then build the next room. */
@@ -3055,6 +3229,7 @@ export function nextRoom(g: Game): Result {
     carry[hu.id] = { hp, keepUses };
   }
   d.index++;
+  if (d.sites) { d.site = d.sites[d.index]; delete d.wave; delete d.waveRound; delete d.waveFresh; } // (a dungeon at sea: its next place)
   (g as any)._carry = carry;
   buildRoom(g, false);
   return { ok: true, events: EV };
@@ -3080,6 +3255,11 @@ function startPlayersPhase(g: Game) {
   for (const u of g.units.filter((x) => x.side === "hero")) {
     if (u.down) continue;
     resetTurn(u);
+    if (u.mods?.regen && g.round > 1) {
+      // Hydra's Blood (a relic): the wearer mends a little as their turn begins, unless cold reached them
+      if (u.status.frostbitten) { delete u.status.frostbitten; emit({ t: "text", pos: u.pos, msg: "Cold: no mending", color: "#9bdcff" }); }
+      else if (u.hp < u.maxHp) heal(g, null, u, u.mods.regen);
+    }
   }
   markExplored(g);
 }
@@ -3095,6 +3275,8 @@ export function endPlayersPhase(g: Game): Result {
   reformLiches(g); // a collapsed lich whose time has come pours back together beside his phylactery
   regrowHeads(g); // the hydra mends, unless cold reached it
   for (const w of g.units.filter((u) => u.side === "enemy" && hasTag(u, "program") && alive(u))) runProgram(g, w); // what the Warden announced last round
+  fireGuns(g); // the Commodore's gun crews fire where they laid their guns
+  risingHeat(g); // the efreet's rock runs molten round its fissures
   for (const e of g.units.filter((u) => u.side === "enemy")) {
     resetTurn(e);
     if (e.status.challenged && !e.taunt) delete e.status.challenged;
@@ -3108,6 +3290,7 @@ export function endDmPhase(g: Game): Result {
   EV = [];
   if (g.phase !== "dm") return { ok: false, error: "Not the DM's phase.", events: [] };
   for (const w of enemies(g).filter((u) => hasTag(u, "program"))) { autoProgram(g, w); announce(g, w); } // slots the DM left empty fill themselves
+  for (const c of enemies(g).filter((u) => hasTag(u, "gunner") && !u.program?.length)) autoLay(g, c); // (a gun the DM did not lay lays itself)
   if (g.delve?.waveFresh) { g.delve.waveFresh--; if (!g.delve.waveFresh) delete g.delve.waveFresh; } // he has had a turn with the wave that came
   tickRound(g);
   if (g.phase === "dm") {
@@ -3148,6 +3331,7 @@ function tickRound(g: Game) {
     if (u.hp <= 0 || u.down) continue;
     const t = tileAt(g, u.pos);
     if (t?.t === "acid" && !isFlyer(u)) damage(g, null, u, rollDice(g, "2d6"), "acid", { label: "acid" });
+    if (t?.t === "magma" && !isFlyer(u) && !magmaProof(u)) damage(g, null, u, rollDice(g, MAGMA.dmg), "fire", { label: "magma" });
   }
   hotsTick(g); // Rejuvenation and Regrowth mend a little, after the hive has done its worst
   // Decay fx, items, statuses.

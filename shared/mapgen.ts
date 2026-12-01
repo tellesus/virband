@@ -50,6 +50,10 @@ function flood(tiles: Tile[], w: number, h: number, sx: number, sy: number): Set
  * room's "mouths": the only places anything can arrive once the fight has begun. The seed picks which side the pirates
  * lie on and where the planks land.
  * "hydra": she lies alone. The hydra's lair is the sand off her bow; there are no mouths (what swims comes up anywhere).
+ * "flagship": as "deck", but the ship alongside is the Commodore's: she stands amidships on it (the lair), and her
+ * two gun crews at their guns on its near rail (the posts).
+ * "wrecks": a wrecked sandship lies where the pirates' would, broken and half under, joined to her by what is left of
+ * its rigging; no hatches (what swims comes up anywhere). The yearling's lair is the sand off her bow.
  */
 export function generateSite(site: string, seed: number, kind: RoomKind, opts: { gun?: boolean } = {}): Room {
   if (SITES[site]?.look === "rock") {
@@ -73,30 +77,43 @@ export function generateSite(site: string, seed: number, kind: RoomKind, opts: {
   for (let x = 5; x <= 6; x++) set(x, 9, "wall");
   for (let x = 10; x <= 11; x++) for (let y = 8; y <= 10; y++) set(x, y, "wall");
   for (let x = 8; x <= 10; x++) { set(x, 5, "wall"); set(x, 13, "wall"); }
-  const alone = site !== "deck"; // no second ship
+  const pirates = site === "deck" || site === "flagship", wreck = site === "wrecks";
+  const alone = !pirates && !wreck; // no second ship
   if (!alone) {
-    // the pirates' ship, three tiles in the beam, lying two tiles off
+    // the pirates' ship (or the wreck), three tiles in the beam, lying two tiles off
     for (let x = 7; x <= 27; x++) for (let y = 1; y <= 3; y++) set(x, y, "sand");
     set(7, 1, "dune"); set(7, 3, "dune"); set(27, 1, "dune"); set(27, 3, "dune");
     set(22, 2, "wall"); // her mast
     // two boarding planks, two tiles wide
     const a = 13 + Math.floor(rnd() * 2), b = 18 + Math.floor(rnd() * 3);
     for (const px of [a, a + 1, b, b + 1]) { set(px, 4, "sand"); set(px, 5, "sand"); }
+    if (wreck) {
+      // broken: her stern gone under, holes stove in her deck, her mast down across it as wreckage
+      for (let x = 7; x <= 10; x++) for (let y = 1; y <= 3; y++) set(x, y, "dune");
+      for (let i = 0; i < 4; i++) { const x = 11 + Math.floor(rnd() * 15), y = 1 + Math.floor(rnd() * 3); if (x !== a && x !== a + 1 && x !== b && x !== b + 1) set(x, y, "dune"); }
+      set(22, 2, "rubble");
+      for (let i = 0; i < 4; i++) set(11 + Math.floor(rnd() * 16), 1 + Math.floor(rnd() * 3), "rubble");
+      for (const px of [a, a + 1, b, b + 1]) set(px, 3, "sand"); // (the planks still land on deck)
+    }
   }
   // a little cargo lashed to her deck (costs 2 to cross, like rubble)
   const cargo: Pos[] = [{ x: 14, y: 11 }, { x: 16, y: 7 }, { x: 18, y: 10 }, { x: 8, y: 7 }, { x: 13, y: 9 }];
   for (const c of cargo) if (rnd() < 0.6) set(c.x, c.y, "rubble");
   // hatches on the pirates' deck
-  const mouths: Pos[] = alone ? [] : [{ x: 9, y: 2 }, { x: 17, y: 2 }, { x: 25, y: 2 }].map((p) => ({ x: p.x, y: fy(p.y) }));
+  const mouths: Pos[] = !pirates ? [] : [{ x: 9, y: 2 }, { x: 17, y: 2 }, { x: 25, y: 2 }].map((p) => ({ x: p.x, y: fy(p.y) }));
   for (const m of mouths) tiles[m.y * W + m.x].t = "mouth";
-  const lair: Pos | undefined = SITES[site]?.boss ? { x: 26, y: fy(6) } : undefined; // off her bow, to one side or the other
+  // the boss: the Commodore amidships on her own deck; anything that swims, in the sand off the Felis Margarita's bow
+  const lair: Pos | undefined = !SITES[site]?.boss ? undefined : site === "flagship" ? { x: 20, y: fy(2) } : { x: 26, y: fy(6) };
+  // the flagship's two guns, on her near rail, either side of the planks
+  const posts: Pos[] | undefined = site === "flagship" ? [{ x: 11, y: fy(3) }, { x: 24, y: fy(3) }] : undefined;
+  if (posts) for (const p of posts) tiles[p.y * W + p.x].t = "sand";
   const start: Pos[] = [{ x: 3, y: 9 }, { x: 2, y: 8 }, { x: 2, y: 10 }, { x: 3, y: 7 }].map((p) => ({ x: p.x, y: fy(p.y) }));
   return {
     w: W, h: H, tiles,
     explored: new Array(W * H).fill(true),
     items: [], traps: [], fx: [], start, mouths, kind,
     name: SITES[site]?.room ?? "The Dune Sea",
-    seed, open: true, site, ...(lair ? { lair } : {}),
+    seed, open: true, site, ...(lair ? { lair } : {}), ...(posts ? { posts } : {}),
     // her swivel gun, when she carries one: at the rail on the side the trouble comes from
     ...(opts.gun ? { gun: { x: 12, y: fy(6) } } : {}),
   };

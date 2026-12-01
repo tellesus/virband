@@ -514,6 +514,50 @@ const A: AbilityDef[] = [
     id: "hatchlingBite", name: "Snap", icon: "", cost: "action", target: "enemy", range: 1, kind: "attack",
     desc: "", param: { hits: 1, dmg: "1d10+4", type: "piercing", atk: 0, melee: true, bonusDmg: "1d4", bonusType: "fire" },
   },
+  {
+    id: "yearlingBite", name: "Bite", icon: "🐍", cost: "action", target: "enemy", range: 1, kind: "attack", needsLos: true,
+    desc: "One head strikes whoever is beside it: 2d6+4 piercing and 1d6 fire. One bite a turn for each head it still has.",
+    param: { hits: 1, dmg: "2d6+4", type: "piercing", atk: 0, melee: true, bonusDmg: "1d6", bonusType: "fire" },
+  },
+  // ---- the three dungeons of the Dune Sea (2026-12-01): the Commodore of the pirates and her guns, and the efreet
+  {
+    id: "boardingSabre", name: "Boarding Sabre", icon: "⚔", cost: "action", target: "enemy", range: 1, kind: "attack",
+    desc: "", param: { hits: 2, dmg: "2d10+8", type: "slashing", atk: 0, melee: true },
+  },
+  {
+    id: "priceOnHead", name: "Price on Your Head", icon: "💰", cost: "bonus", target: "enemy", range: 12, uses: 2, kind: "bounty", needsLos: true,
+    desc: "A bonus action, twice a fight: she names one hero she can see. For 3 rounds every pirate is 3 better to hit that hero.",
+    param: { atk: 3, turns: 3 },
+  },
+  {
+    id: "broadside", name: "Broadside", icon: "💥", cost: "action", target: "tile", range: 16, kind: "layGun",
+    desc: "The crew lays its gun on a line of 5 tiles across the deck, which everyone sees. When the pirates' next turn begins the gun fires along it: 6d10 bludgeoning to everyone standing on those tiles, pirates too (DC 16 for half). Kill the crew and its gun is silent.",
+    param: { len: 5, dmg: "6d10", type: "bludgeoning", dc: 16, op: "broadside" },
+  },
+  {
+    id: "efreetScimitar", name: "Scimitar", icon: "⚔", cost: "action", target: "enemy", range: 1, kind: "attack",
+    desc: "", param: { hits: 2, dmg: "2d6+7", type: "slashing", atk: 0, melee: true, bonusDmg: "2d6", bonusType: "fire" },
+  },
+  {
+    id: "hurlFlame", name: "Hurl Flame", icon: "🔥", cost: "action", target: "enemy", range: 12, kind: "attack", needsLos: true,
+    desc: "", param: { hits: 1, dmg: "5d6", type: "fire", atk: 0, ranged: true },
+  },
+  {
+    id: "pillarOfFire", name: "Pillar of Fire", icon: "🔥", cost: "action", target: "tile", range: 12, radius: 1, uses: 2, kind: "aoe", needsLos: true,
+    desc: "Twice a fight: a column of fire comes down on one spot. 8d6 fire to everyone within 1 tile of it (DC 17 for half).",
+    param: { dmg: "8d6", type: "fire", dc: 17, color: "#ff6a2a" },
+  },
+  // ---- relics of the Dune Sea's bosses (growth.ts)
+  {
+    id: "relicFlag", name: "The Commodore's Flag", icon: "🏴", cost: "bonus", target: "none", range: 5, uses: 1, kind: "rally",
+    desc: "Once a room, a bonus action: you and every ally within 5 tiles are 2 better to hit for 2 rounds.",
+    param: { atk: 2, turns: 2 },
+  },
+  {
+    id: "relicHurlFlame", name: "Hurl Flame", icon: "🔥", cost: "action", target: "enemy", range: 12, uses: 1, kind: "attack", needsLos: true,
+    desc: "Once a room: the bangle's fire, thrown at one enemy you can see within 12. 5d6 fire.",
+    param: { hits: 1, dmg: "5d6", type: "fire", atk: 0, ranged: true },
+  },
   // ---- the Dune Sea: things of earth and fire, met on an outcropping (2026-11-29)
   {
     id: "mephitClaws", name: "Claws", icon: "", cost: "action", target: "enemy", range: 1, kind: "attack",
@@ -739,7 +783,7 @@ const T: UnitTemplate[] = [
   // BOSSES, so the hive never deals it into a boss room. Its heads are its health: see HYDRA below.
   {
     templ: "hydra", cr: 14, name: "Fire Hydra", side: "enemy", hp: 450, def: 18, speed: 7, save: 11, atk: 12, cost: 0,
-    abilities: ["hydraBite", "fireBreath", "sandDive"], tags: ["boss", "beast", "sandswim", "heads"], resist: { fire: 0.5 },
+    abilities: ["hydraBite", "fireBreath", "sandDive"], tags: ["boss", "beast", "sandswim", "heads"], heads: 5, regrow: 25, resist: { fire: 0.5 },
     ai: "hydra", actions: 5, manual: true,
     desc: "Five heads on one body, and it swims in the open sand as if it were water. Every 90 health is a head, and it bites once a turn for each head it still has. When its turn begins it grows back 25 health, a head with it whenever that crosses a line: unless it took cold damage since its last turn, which freezes the stumps. Fire only half hurts it. It can haul itself onto a deck, and going over the rail does it no harm.",
   },
@@ -782,6 +826,29 @@ const T: UnitTemplate[] = [
     templ: "salamander", cr: 6, name: "Salamander", side: "enemy", hp: 95, def: 16, speed: 6, save: 6, atk: 10, cost: 5,
     abilities: ["hotSpear", "tailCoil"], tags: ["fireborn"], resist: { fire: 0, cold: 1.5 }, ai: "bruiser",
     desc: "A serpent of the fire plane with a man's arms and a spear kept red hot (reach 2). Twice a fight its tail coils round a hero and holds them fast.",
+  },
+  // The three dungeons of the Dune Sea (2026-12-01). None of these is in BOSSES or SPAWNABLE: each is met in one
+  // room of one dungeon, placed by the place itself (SITES below), and nowhere in the hive.
+  {
+    templ: "commodore", cr: 14, name: "The Commodore", side: "enemy", hp: 320, def: 19, speed: 6, save: 10, atk: 13, cost: 0,
+    abilities: ["boardingSabre", "priceOnHead"], tags: ["pirate", "boss", "heavy"], ai: "commodore", actions: 2, manual: true,
+    desc: "The sand pirates' own commodore, on the deck of her flagship. Two sabre cuts a turn. Twice a fight she puts a price on one hero's head, and every pirate goes for them. Her two gun crews lay their guns on the Felis Margarita's deck: kill the crews and the guns fall silent.",
+  },
+  {
+    templ: "gunCrew", cr: 3, name: "Gun Crew", side: "enemy", hp: 50, def: 14, speed: 0, save: 3, atk: 0, cost: 0,
+    abilities: ["broadside"], tags: ["pirate", "gunner"], ai: "gunner",
+    desc: "A gun on the flagship's rail and the hands that serve it. It does not leave its gun. Each turn it lays the gun on a line across the deck, which everyone sees, and fires along it when the pirates' next turn begins: 6d10, pirates too. Kill it and its gun is silent.",
+  },
+  {
+    templ: "yearling", cr: 6, name: "Hydra Yearling", side: "enemy", hp: 150, def: 16, speed: 7, save: 5, atk: 10, cost: 0,
+    abilities: ["yearlingBite"], tags: ["beast", "sandswim", "heads"], heads: 2, regrow: 15, resist: { fire: 0.5 }, ai: "hydra",
+    desc: "A hydra half grown: two heads, each 75 of its health, and a bite for each it still has. When its turn begins it grows back 15 health, and a head with it, unless it took cold damage since its last turn. Fire only half hurts it.",
+  },
+  {
+    templ: "efreet", cr: 15, name: "The Efreet", side: "enemy", hp: 380, def: 19, speed: 6, save: 11, atk: 13, cost: 0,
+    abilities: ["efreetScimitar", "hurlFlame", "pillarOfFire"], tags: ["fireborn", "boss", "flying", "heatbringer"], resist: { fire: 0, cold: 1.5 },
+    ai: "boss", actions: 2, manual: true,
+    desc: "A genie of the plane of fire, bound in the heart of the rock. He flies. Two scimitar cuts a turn, each with fire on it, or flame hurled from afar; twice a fight a pillar of fire. Fire does nothing to him and cold hurts him half as much again. While he lives the rock heats: when his turn begins, three tiles beside a fissure or the magma turn to magma (2d10 fire to whoever steps in or stands there as a round ends; things of fire walk it freely). A frost flask cools what it covers, and all of it cools when he dies.",
   },
   // Bosses
   {
@@ -876,10 +943,16 @@ export interface SiteDef {
   look: "deck" | "rock"; // which ground the client paints: ships' decks, or bare rock
   /** This many gemstones lie about when the fight is built (an outcropping is worth landing on). */
   gems?: number;
+  /** This many piles of coin lie about when the fight is built (a pirates' stash, salvage on a wreck): TREASURE.stashCr. */
+  stash?: number;
   rosterName: string;
   roster: string[]; // what the DM can buy here
   /** Stands in the room when it is built: free, never bought, one only. Not in the roster. */
   boss?: string;
+  /** Also stand in the room when it is built, free, at the room's posts (the Commodore's two gun crews). */
+  guards?: string[];
+  /** While a creature tagged "heatbringer" lives, the rock turns to magma round its fissures (the efreet's Rising Heat). */
+  heat?: boolean;
   intro: string; // the first line of the journal
   budget: number; // on top of an elite room's 18
   place: string; // the DM's hint in setup: where things may be put
@@ -1040,9 +1113,151 @@ export const SITES: Record<string, SiteDef> = {
     button: "Go ashore",
     blurb: "One fight on a rocky outcropping in the Dune Sea, against things of earth and fire that come up out of it. Gems lie in the stone for whoever is left to pick them up, and pools of open sand lie in it too.",
   },
+  // ---- the rooms of the three dungeons (2026-12-01). Only ever met inside a dungeon on the chart (DUNGEONS in chart.ts).
+  anchorRock: {
+    room: "The Anchorage",
+    look: "rock",
+    hidden: true,
+    rosterName: "Sand pirates",
+    roster: ["pirate", "musketeer", "harpooner", "grenadier", "captain"],
+    stash: 2,
+    intro: "The picket ship is beaten, and the Felis Margarita runs in to the rock where the pirates lie up. Their stash is ashore, and so are they.",
+    budget: 0, // (a dungeon's rooms carry their own budgets: DUNGEONS in chart.ts)
+    place: "Place on the rock.",
+    boarding: "a cleft in the rock, where their boats are drawn up",
+    banner: "THE ANCHORAGE WAKES", turn: "The Pirates' Turn", moving: "The pirates come on…",
+    won: "The anchorage is quiet. What is left of them has run for the flagship.",
+    lost: "The party has fallen on the pirates' rock.",
+    titles: { won: "THE ANCHORAGE IS TAKEN", fled: "BACK TO THE SHIP", lost: "LEFT ON THE ROCK" },
+    notes: {
+      won: "The stash is the party's. Out past the rock the flagship is making sail.",
+      fled: "Up the gangway and away. The party keeps what it took.",
+      lost: "The party is beaten on the pirates' own rock. Half the coin from this fight is lost with it.",
+    },
+    button: "The Anchorage",
+    blurb: "The second room of the Pirates' Anchorage: their rock, their stash, and the crew that lives on it.",
+  },
+  flagship: {
+    room: "Alongside the Flagship",
+    look: "deck",
+    hidden: true,
+    rosterName: "Sand pirates",
+    roster: ["pirate", "musketeer", "harpooner", "grenadier", "captain"],
+    boss: "commodore",
+    guards: ["gunCrew", "gunCrew"],
+    intro: "The flagship comes alongside with her guns run out, and the Commodore herself stands at her rail.",
+    budget: 0,
+    place: "Place on any deck.",
+    boarding: "a hatch on the flagship's deck",
+    banner: "THE COMMODORE COMES ON", turn: "The Commodore's Turn", moving: "The flagship's crew come on…",
+    won: "The Commodore is down. Her crew cut the grapnels and the flagship drifts away empty-handed.",
+    lost: "The party has fallen. The Commodore has the Felis Margarita.",
+    titles: { won: "THE COMMODORE FALLS", fled: "THE FELIS MARGARITA BREAKS AWAY", lost: "THE SHIP IS TAKEN" },
+    notes: {
+      won: "The pirates of this stretch of sand have no commodore now. Her cabin had a hoard in it, and something of hers is worth keeping.",
+      fled: "She is a blockade runner: she runs. The party keeps what it took.",
+      lost: "The party is beaten on its own deck. Half the coin from this fight is lost with it.",
+    },
+    button: "The Flagship",
+    blurb: "The last room of the Pirates' Anchorage: the Commodore, her flagship, and two gun crews laying their guns on the deck.",
+  },
+  wrecks: {
+    room: "Among the Wrecks",
+    look: "deck",
+    hidden: true,
+    rosterName: "Out of the sand",
+    roster: ["hatchling"],
+    boss: "yearling",
+    stash: 2,
+    surfacing: true,
+    intro: "A wrecked sandship lies across the Felis Margarita's bow, half under, her hold burst open. Something has been feeding here, and it is not grown yet.",
+    budget: 0,
+    place: "Place on the deck, or in the open sand for what swims in it.",
+    boarding: "a tile of open sand, where what swims in it comes up",
+    banner: "THE SAND MOVES", turn: "The Young's Turn", moving: "The sand moves…",
+    won: "The yearling goes still in the sand. The wreck's hold is the party's to pick over.",
+    lost: "The party has fallen among the wrecks.",
+    titles: { won: "THE YEARLING IS DEAD", fled: "THE FELIS MARGARITA PULLS CLEAR", lost: "THE DECK IS LOST" },
+    notes: {
+      won: "Salvage from the wreck, and further in, the sand heaving where something much larger lies.",
+      fled: "The wheels bite and she pulls clear. The party keeps what it took.",
+      lost: "The party is beaten on its own deck. Half the coin from this fight is lost with it.",
+    },
+    button: "Among the Wrecks",
+    blurb: "The second room of the Hydra's Ground: a wreck to pick over, hatchlings, and a hydra yearling that teaches what cold does to its kind.",
+  },
+  shore: {
+    room: "The Burning Rock: the Shore",
+    look: "rock",
+    hidden: true,
+    rosterName: "Out of the rock",
+    roster: ["dustmephit", "xorn", "earthel"],
+    intro: "The Felis Margarita ties up to rock that is warm underfoot. The stone shifts, and the things that live in it stand up.",
+    budget: 0,
+    place: "Place on the rock. The open sand takes whatever cannot fly or wade it.",
+    boarding: "a fissure in the rock",
+    banner: "THE ROCK WAKES", turn: "The Rock's Turn", moving: "The rock wakes…",
+    won: "The last of them is rubble. Further in, the cracks glow red.",
+    lost: "The party has fallen on the Burning Rock.",
+    titles: { won: "THE SHORE IS TAKEN", fled: "BACK TO THE SHIP", lost: "LEFT ON THE ROCK" },
+    notes: {
+      won: "The shore is quiet. Further in, the rock is hotter.",
+      fled: "Up the gangway and away. The party keeps what it took.",
+      lost: "The party is beaten on bare rock. Half the coin from this fight is lost with it.",
+    },
+    button: "The Shore",
+    blurb: "The first room of the Burning Rock: things of the plane of earth.",
+  },
+  fissures: {
+    room: "The Burning Rock: the Fissures",
+    look: "rock",
+    hidden: true,
+    rosterName: "Out of the fire",
+    roster: ["magmin", "salamander", "fireel"],
+    gems: 3,
+    intro: "Further in the rock glows through its cracks, and there are gems in the stone. Things of fire come up out of the fissures.",
+    budget: 0,
+    place: "Place on the rock. The open sand smothers what cannot fly.",
+    boarding: "a fissure in the rock",
+    banner: "THE FIRE RISES", turn: "The Fire's Turn", moving: "The fire rises…",
+    won: "The last of them gutters out. The gems are the party's, and the heat ahead is worse.",
+    lost: "The party has fallen among the fissures.",
+    titles: { won: "THE FISSURES ARE TAKEN", fled: "BACK TO THE SHIP", lost: "LEFT ON THE ROCK" },
+    notes: {
+      won: "The gems are prised out of the stone. At the heart of the rock something is waiting, and it is not cooling down.",
+      fled: "Up the gangway and away. The party keeps what it took.",
+      lost: "The party is beaten on bare rock. Half the coin from this fight is lost with it.",
+    },
+    button: "The Fissures",
+    blurb: "The second room of the Burning Rock: things of the plane of fire, and gems in the stone.",
+  },
+  burningHeart: {
+    room: "The Burning Rock: the Heart",
+    look: "rock",
+    hidden: true,
+    rosterName: "Out of the fire",
+    roster: ["magmin", "salamander", "fireel"],
+    boss: "efreet",
+    heat: true,
+    intro: "At the heart of the rock the air shakes with heat. A genie of fire rises out of the deepest fissure, and the stone round it begins to run.",
+    budget: 0,
+    place: "Place on the rock.",
+    boarding: "a fissure in the rock",
+    banner: "THE ROCK RUNS", turn: "The Efreet's Turn", moving: "The heat rises…",
+    won: "The efreet comes apart in a gust of sparks, and the magma dulls to black rock.",
+    lost: "The party has fallen at the heart of the rock.",
+    titles: { won: "THE EFREET IS BANISHED", fled: "BACK TO THE SHIP", lost: "LEFT ON THE ROCK" },
+    notes: {
+      won: "The rock is cooling. Where the efreet rose there is a hoard, and something of his that still burns.",
+      fled: "Up the gangway and away. The party keeps what it took.",
+      lost: "The party is beaten on burning rock. Half the coin from this fight is lost with it.",
+    },
+    button: "The Heart of the Rock",
+    blurb: "The last room of the Burning Rock: the efreet, and the rock turning to magma round its fissures while he lives.",
+  },
 };
 /** Everything that lives on the surface only: what the rosters hold, and the places' own bosses. */
-export const SURFACE_UNITS: string[] = [...new Set(Object.values(SITES).flatMap((s) => [...s.roster, ...(s.boss ? [s.boss] : [])]))];
+export const SURFACE_UNITS: string[] = [...new Set(Object.values(SITES).flatMap((s) => [...s.roster, ...(s.boss ? [s.boss] : []), ...(s.guards ?? [])]))];
 export const SITE_ROOM_NAMES: string[] = Object.values(SITES).map((s) => s.room);
 /** The look of a place on the surface, from its room's name. */
 export const siteOfRoom = (roomName: string): string | undefined => Object.keys(SITES).find((k) => SITES[k].room === roomName);
@@ -1051,10 +1266,15 @@ export const siteOfRoom = (roomName: string): string | undefined => Object.keys(
  * The fire hydra's heads. Its health is cut into `heads` equal parts and it has one head (one bite a turn) for each
  * part it still has any of. When its turn begins it mends `regrow`, unless it took cold damage since its last turn.
  */
-export const HYDRA = { heads: 5, regrow: 25 };
-export function headsOf(u: { hp: number; maxHp: number; tags: string[] }): number {
+export const HYDRA = { heads: 5, regrow: 25 }; // (the fire hydra's; each creature with heads has its own: headCount, regrowOf)
+/** How many heads a creature with heads has when whole (the hydra five, its yearling two). */
+export const headCount = (templ: string) => TEMPLATES[templ]?.heads ?? HYDRA.heads;
+/** What it grows back when its turn begins, unless cold reached it. */
+export const regrowOf = (templ: string) => TEMPLATES[templ]?.regrow ?? HYDRA.regrow;
+export function headsOf(u: { templ: string; hp: number; maxHp: number; tags: string[] }): number {
   if (!u.tags.includes("heads") || u.hp <= 0) return 0;
-  return Math.max(1, Math.min(HYDRA.heads, Math.ceil(u.hp / (u.maxHp / HYDRA.heads))));
+  const n = headCount(u.templ);
+  return Math.max(1, Math.min(n, Math.ceil(u.hp / (u.maxHp / n))));
 }
 
 // ---------------------------------------------------------------- plant zones (a hero's spells on the ground)
@@ -1107,6 +1327,7 @@ export const TREASURE = {
   hoard: [{ cr: 4, n: 2, d: 4, x: 100 }, { cr: 10, n: 8, d: 10, x: 100 }, { cr: 16, n: 8, d: 8, x: 1000 }, { cr: 99, n: 6, d: 10, x: 10000 }],
   pouchCr: 5, // a pouch on the floor (seeded, or placed by the DM): what a dead delver was carrying, the CR 5-10 individual row
   cacheCr: [10, 10, 4], // a cache on the hive map is a small hoard, by ring: (the Heart), the inner ring, the rim. Lore gifts of gold use the same row.
+  stashCr: 4, // a pile of a pirates' stash, or salvage on a wreck (a sea dungeon's middle room): a small hoard, 2d4 × 100 gp
 };
 const treasureRow = (kind: "carried" | "hoard", cr: number) => TREASURE[kind].find((r) => cr <= r.cr) ?? TREASURE[kind][TREASURE[kind].length - 1];
 /** Roll a row of a treasure table. `die(sides)` rolls one die, so the caller chooses the source of randomness. */

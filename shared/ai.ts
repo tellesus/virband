@@ -1,7 +1,7 @@
 import type { Game, GameEvent, Pos, Unit } from "./types";
 import { ABILITIES, TEMPLATES } from "./data";
 import {
-  adaptationBonus, alive, applyAction, autoProgram, canEndAt, dist, enemies, hasTag, liveHeroes, los, phylacteryOf, reachable, stepCost, tileAt,
+  adaptationBonus, alive, applyAction, autoProgram, bestGunLine, canEndAt, dist, enemies, hasTag, liveHeroes, los, phylacteryOf, reachable, stepCost, tileAt,
 } from "./engine";
 import { GLITCH_ACT } from "./program";
 
@@ -82,7 +82,7 @@ function approach(run: Runner, target: Unit, wantRange: number, needLos: boolean
   const map = reachable(g, u);
   const r = g.room!;
   const field = distField(g, u, target.pos);
-  const hazardTile = (p: Pos) => { const tt = tileAt(g, p)!.t; return tt === "acid" || tt === "quicksand"; };
+  const hazardTile = (p: Pos) => { const tt = tileAt(g, p)!.t; return tt === "acid" || tt === "quicksand" || (tt === "magma" && !u.tags.includes("fireborn") && !u.tags.includes("flying")); };
   // Hazards are worth avoiding only while there is safe ground that gets the minion closer. When the one way on runs
   // through quicksand or acid (a band across the whole passage), it wades in instead of waiting on the bank for ever.
   const hereField = field[u.pos.y * r.w + u.pos.x];
@@ -160,6 +160,12 @@ export function autoActUnit(g: Game, u: Unit, force = false): GameEvent[] {
     u.actions = 0; u.moveLeft = 0;
     return run.events;
   }
+  if (ai === "gunner") {
+    // a gun crew does not leave its gun: it lays it on the line across the deck with the most of the party on it
+    if (!u.program?.length && u.actions > 0) { const at = bestGunLine(g, u); if (at) run.act({ type: "ability", ability: "broadside", target: at }); }
+    u.actions = 0; u.moveLeft = 0;
+    return run.events;
+  }
   const turns = ai === "hydra" ? 14 : 6; // (a hydra has a bite for every head, and moves between them)
   while (guard++ < turns) {
     if (!alive(u)) break;
@@ -190,8 +196,13 @@ export function autoActUnit(g: Game, u: Unit, force = false): GameEvent[] {
       if (near >= 2 && dist(u.pos, target.pos) <= 10) run.act({ type: "ability", ability: "rally" });
     }
 
+    // --- the Commodore puts a price on the head of whoever she is after
+    if (ai === "commodore" && u.bonus > 0 && (u.uses.priceOnHead ?? 0) > 0 && !target.status.bounty && inRangeLos(g, u, target, "priceOnHead")) {
+      run.act({ type: "ability", ability: "priceOnHead", targetUnit: target.id });
+    }
+
     // --- a captain closes with the sabre whenever she can get there; the pistols are for whoever she cannot reach
-    if (ai === "captain" && u.actions > 0 && u.moveLeft > 0 && dist(u.pos, target.pos) > 1 && !u.status.restrained) approach(run, target, 1, false);
+    if ((ai === "captain" || ai === "commodore") && u.actions > 0 && u.moveLeft > 0 && dist(u.pos, target.pos) > 1 && !u.status.restrained) approach(run, target, 1, false);
 
     // --- support: heal wounded ally
     if (ai === "support" && u.actions > 0) {
@@ -271,7 +282,7 @@ export function autoActUnit(g: Game, u: Unit, force = false): GameEvent[] {
     // --- move toward
     if (u.moveLeft > 0 && u.actions > 0) {
       // (a captain closes to use the sabre; the pistols are for whoever she cannot reach this turn)
-      const wantId = ai === "captain" ? attacks[0] : attacks.length ? attacks.reduce((a, b) => (ABILITIES[b].range > ABILITIES[a].range ? b : a)) : null;
+      const wantId = ai === "captain" || ai === "commodore" ? attacks[0] : attacks.length ? attacks.reduce((a, b) => (ABILITIES[b].range > ABILITIES[a].range ? b : a)) : null;
       const want = wantId ? ABILITIES[wantId].range : 1;
       const wantRange = ranged ? Math.max(1, want - 1) : want;
       const before = `${u.pos.x},${u.pos.y}`;

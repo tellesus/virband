@@ -55,7 +55,11 @@ $map = [ordered]@{
   '^Pirate_rally' = 'rally'; '^Huge_reptile' = 'hydraBite'; '^Monster_fire' = 'fireBreath'; '^Giant_serpent' = 'sandDive';
   '^Stone_fist' = 'stoneSlam'; '^Earthquake' = 'tremor'; '^Fiery_touch' = 'flameTouch';
   '^Mechanical_grap' = 'grapple'; '^Frost_flask' = 'frostFlask'; '^Small_deck' = 'swivelGun';
-  '^Steam_paddle' = 'map-sail'; '^Steam_boiler' = 'map-boiler'; '^Power_awakening' = 'map-boon'; '^Ancient_relic' = 'map-relic'
+  '^Steam_paddle' = 'map-sail'; '^Steam_boiler' = 'map-boiler'; '^Power_awakening' = 'map-boon'; '^Ancient_relic' = 'map-relic';
+  # ninth round (2026-12-01): the three dungeons' bosses, the Commodore's guns, the efreet's fire and magma
+  '^Commodore_arriving' = 'spawn-commodore'; '^Commodore_falling' = 'death-commodore'; '^Efreet_rising' = 'spawn-efreet'; '^Efreet_banished' = 'death-efreet';
+  '^Cannon_broadside' = 'broadside'; '^Running_out' = 'layGun'; '^Bounty_called' = 'priceOnHead'; '^Flaming_scimitar' = 'efreetScimitar';
+  '^Genie_flame' = 'hurlFlame'; '^Pillar_of_fire' = 'pillarOfFire'; '^Lava_rising' = 'risingHeat'
 }
 $dl = Join-Path $env:USERPROFILE "Downloads"
 $files = Get-ChildItem $dl -Filter *.mp3 | Where-Object { $_.Name -match '_#(\d)-\d+( \(\d+\))?\.mp3$' }

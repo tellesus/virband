@@ -11,6 +11,7 @@ export type Terrain =
   | "acid" // damages on entry / start of turn
   | "pit" // impassable; shoved units fall
   | "dune" // the open Dune Sea (surface fights only): its sand holds nothing up. A monster that goes in is gone; a hero is hauled back
+  | "magma" // the Burning Rock's heart: rock run molten round the efreet's fissures. Fire damage on entry and as a round ends
   | "mouth"; // Vir tunnel mouth (teleport network + free spawn point)
 
 export interface Tile {
@@ -69,6 +70,8 @@ export interface Room {
   gun?: Pos;
   /** Where a surface place's own boss stands when the room is built (see SITES in data.ts). */
   lair?: Pos;
+  /** Where a place's guards stand when the room is built (SITES[site].guards: the Commodore's gun crews at their guns). */
+  posts?: Pos[];
   site?: string;
   /** The Heart's last room only: the device that beams stolen time. `last` is the round of the latest surge. */
   device?: { every: number; last?: number; silent?: boolean };
@@ -226,6 +229,8 @@ export interface ChartPlace {
   seed: number;
   cleared?: boolean; // won (a dungeon) or picked clean (an outcropping)
   seen?: boolean; // the party has sighted it and knows what it holds
+  /** A three-room dungeon whose stash or gems the party has already carried off: a second try does not lay them out again. */
+  looted?: boolean;
 }
 export interface ChartLane { a: number; b: number; days: number; river?: boolean }
 /** What kind of fight at sea a delve is: at a place, on a lane, or on the stranded ship. */
@@ -263,6 +268,9 @@ export interface Chart {
   /** What the party has bought on this chart. `flasksSold` and `gambled` start again each time the ship makes port. */
   shop?: { bought: string[]; flasksSold?: number; gambled?: boolean };
   shifts: number; // how many times the sand has moved
+  /** The dungeons are three rooms each (DUNGEONS in chart.ts). Missing on a chart drawn before 2026-12-01, whose
+   *  dungeons stay the one fight each they were when it was drawn. */
+  deep?: boolean;
 }
 
 export interface HeroStats {
@@ -316,6 +324,12 @@ export interface Delve {
   waveFresh?: number;
   bonus?: number; // extra DM budget in every room (deeper hexes, hive generations)
   boss?: string; // a fixed boss for the last room
+  /** A dungeon on the Dune Sea: the surface place each room is (`site` above is the one being fought), and the DM's
+   *  budget in each, before `bonus`. Missing for a fight of one room. */
+  sites?: string[];
+  budgets?: number[];
+  /** Something lying in one of a dungeon's rooms (its stash, its gems) has been picked up: the place remembers it. */
+  lootTaken?: boolean;
   rooms: number;
   index: number; // 0-based
   kinds: RoomKind[];
@@ -398,6 +412,9 @@ export interface UnitTemplate {
   /** What happens to the heroes near it when it dies: a burst of `dmg` (save for half), and/or blinded on a failed save. */
   deathBurst?: { radius: number; dc: number; dmg?: string; type?: string; blind?: boolean; what: string };
   cr?: number; // challenge rating, for the treasure it carries (see TREASURE in data.ts)
+  /** A creature with heads (the "heads" tag): how many it has when whole, and what it grows back each turn. */
+  heads?: number;
+  regrow?: number;
 }
 
 export interface UnitForm {

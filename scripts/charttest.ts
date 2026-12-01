@@ -42,13 +42,22 @@ function fresh(seed = 11, begin = true, ring = true): { g: Game; ch: Chart; m: O
   g.rngState = seed;
   const r = newChart(g, seed, DEFAULT_LORE);
   if (!r.ok) throw new Error(r.error);
-  if (ring) { const old = generateRingChart(seed); g.campaign.chart!.places = old.places; g.campaign.chart!.lanes = old.lanes; }
+  // (a chart drawn before 2026-11-30 is also from before the dungeons were three rooms each: 2026-12-01)
+  if (ring) { const old = generateRingChart(seed); g.campaign.chart!.places = old.places; g.campaign.chart!.lanes = old.lanes; delete g.campaign.chart!.deep; }
   if (begin) chartBegin(g, MAIN);
   return { g, ch: g.campaign.chart!, m: g.campaign.map! };
 }
 const killAll = (g: Game) => { for (const e of [...enemies(g)]) damage(g, null, e, 99999, "force"); checkEnd(g); };
 /** Win the running sea fight at once (a wave fight needs its waves walked through). */
 function winFight(g: Game) {
+  let guard = 0;
+  for (let room = 0; room < 3 && g.phase === "setup"; room++) { // (a dungeon of a chart drawn today: room after room)
+    winRoom(g);
+    if ((g.phase as string) === "cleared") nextRoom(g);
+  }
+  if (g.phase !== "delveEnd" || g.delve!.result !== "victory") throw new Error("the fight was not won: " + g.phase);
+}
+function winRoom(g: Game) {
   let guard = 0;
   if (g.phase === "setup") {
     const t = siteRoster(g.delve!.site!, g.delve!.wave)[0];
@@ -61,12 +70,11 @@ function winFight(g: Game) {
     if (!enemies(g).length) throw new Error("could not place anything to fight");
     beginCombat(g);
   }
-  while (g.phase !== "delveEnd" && guard++ < 40) {
+  while (g.phase !== "delveEnd" && g.phase !== "cleared" && guard++ < 40) {
     killAll(g);
     if (g.phase === "players") endPlayersPhase(g);
     if (g.phase === "dm") endDmPhase(g);
   }
-  if (g.phase !== "delveEnd" || g.delve!.result !== "victory") throw new Error("the fight was not won: " + g.phase);
 }
 function loseFight(g: Game) {
   if (g.phase === "setup") { const e = spawnUnit(g, siteRoster(g.delve!.site!, 0)[0], { x: 18, y: 9 }); if (!e && !enemies(g).length) throw new Error("no enemy"); beginCombat(g); }
@@ -590,7 +598,8 @@ const markWith = (ch: Chart, holds: string) => ch.places.find((p) => p.kind === 
     sailTo(g, dun.id); chartLand(g, MAIN); winFight(g); leaveDelve(g); found++;
   }
   const ids = m.relics!.map((r) => r.id);
-  check("three dungeons with most strong relics already found: no relic twice, and no crash when none is left", new Set(ids).size === ids.length && ids.length === 4 && m.boonRounds === 3, ids.join());
+  // (the Hydra's Ground holds the hydra's own relic since 2026-12-01; the other two dungeons of an old chart have no boss of their own)
+  check("three dungeons with most strong relics already found: no relic twice, the hydra's own from its ground, and no crash when none is left", new Set(ids).size === ids.length && ids.length === 5 && ids.includes("r_hydra") && m.boonRounds === 3, ids.join());
 }
 
 // ================================================================ 8. ports
@@ -699,7 +708,7 @@ const markWith = (ch: Chart, holds: string) => ch.places.find((p) => p.kind === 
   winFight(g);
   leaveDelve(g);
   check("...and writes nothing back: the campaign is exactly as it was, and the table is in the lobby", g.phase === "lobby" && JSON.stringify([g.campaign.chart, g.campaign.map]) === before);
-  check("the brood is met only on the chart; every other fight is offered in the lobby", Object.entries(SITES).filter(([, s]) => s.hidden).map(([k]) => k).join() === "brood");
+  check("the brood and the rooms of the three dungeons are met only on the chart; every other fight is offered in the lobby", Object.entries(SITES).filter(([, s]) => s.hidden).map(([k]) => k).sort().join() === ["brood", ...Object.values(DUNGEONS).flatMap((d) => d.rooms.map((r) => r.site)).filter((x) => SITES[x].hidden)].filter((x, i, a) => a.indexOf(x) === i).sort().join());
   void ch;
 }
 

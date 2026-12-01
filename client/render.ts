@@ -1,6 +1,6 @@
 import type { Pos } from "../shared/types";
 import type { View, ViewUnit } from "../shared/view";
-import { GEM_INFO, DAMAGE_COLORS, TEMPLATES, BOSS_ROOM_NAMES, SITE_ROOM_NAMES, SITES, siteOfRoom, ROSTER, HYDRA, heroColor } from "../shared/data";
+import { GEM_INFO, DAMAGE_COLORS, TEMPLATES, BOSS_ROOM_NAMES, SITE_ROOM_NAMES, SITES, siteOfRoom, ROSTER, HYDRA, headCount, heroColor } from "../shared/data";
 import { sfx } from "./sfx";
 
 // ------------------------------------------------------------------ small helpers
@@ -118,6 +118,10 @@ const BLOOD = ["#c8302a", "#8a1814", "#e05a4a"];
  * its young) bleeds dark red with embers in it and makes no insect noise at all.
  */
 type Kin = "hive" | "folk" | "beast" | "stone" | "flame";
+/** An ability with no recording of its own yet sounds like these (the first that has one). */
+const ALSO_SOUNDS: Record<string, string[]> = {
+  yearlingBite: ["hydraBite"], relicFlag: ["rally"], relicHurlFlame: ["hurlFlame"], hurlFlame: ["fireball"], efreetScimitar: ["flameTouch"], pillarOfFire: ["hellfire"],
+};
 export function kinOf(templ: string | undefined): Kin {
   const tg = TEMPLATES[templ ?? ""]?.tags ?? [];
   // (stone: things of the plane of earth, which chip and crumble; flame: things of the plane of fire, which gutter out)
@@ -200,7 +204,7 @@ export function playEvents(events: any[], units: ViewUnit[]) {
           : sideOf(e.id) === "enemy" && kin(e.id) === "stone" ? "thud"
           : sideOf(e.id) === "enemy" && kin(e.id) === "flame" ? "whoosh"
           : sideOf(e.id) === "enemy" && !folk(e.id) && !["blade2", "cleave3"].includes(e.ability) ? "claw" : "slash", at,
-          e.ability === "fireBreath" ? ["fireBreath", "hellfire"] : e.ability); // only the Vir with blades ring like steel (the hydra's breath borrows the fiend's fire until it has its own)
+          e.ability === "fireBreath" ? ["fireBreath", "hellfire"] : ALSO_SOUNDS[e.ability] ? [e.ability, ...ALSO_SOUNDS[e.ability]] : e.ability); // only the Vir with blades ring like steel (the hydra's breath borrows the fiend's fire until it has its own)
         cursor += e.melee ? 170 : gun ? 110 : e.aoe ? 330 : 260;
         break;
       }
@@ -285,7 +289,7 @@ export function playEvents(events: any[], units: ViewUnit[]) {
           flashScreen(at + 120, "255,225,150", 0.22, 320);
           later(at + 160, () => { for (const p of e.tiles) if (Math.random() < 0.45) spray(p.x, p.y, 3, PARTICLE_COLORS.fire, { speed: 1.4, life: 700, size: 0.06, glow: true, up: 1.6, grav: -1.5 }); });
         }
-        sfxAt(sun ? "sunbeam" : gun ? "boom" : "whoosh", at, gun ? "swivelGun" : undefined);
+        sfxAt(sun ? "sunbeam" : gun ? "boom" : "whoosh", at, gun ? (e.big ? ["broadside", "swivelGun"] : "swivelGun") : undefined); // (big: a flagship's broadside)
         cursor += sun ? 620 : 300;
         break;
       }
@@ -1332,6 +1336,36 @@ export function drawToken(ctx: CanvasRenderingContext2D, templ: string, cx: numb
       ctx.restore();
       break;
     }
+    case "commodore": case "gunCrew": {
+      // the Commodore: a long red coat, a plumed hat, a sabre; a gun crew: a gun barrel and a powder-blackened sailor
+      const com = templ === "commodore";
+      if (!com) { ctx.fillStyle = "#2a2622"; ctx.strokeStyle = "#0a0806"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.roundRect(-s * 0.36, s * 0.06, s * 0.5, s * 0.16, s * 0.06); ctx.fill(); ctx.stroke(); circ(ctx, -s * 0.36, s * 0.14, s * 0.07, "#14110e"); }
+      ctx.fillStyle = com ? "#8a1a16" : "#4a4238"; ctx.strokeStyle = "#140c06"; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(-s * 0.17, -s * 0.08); ctx.lineTo(-s * (com ? 0.26 : 0.18), s * 0.34); ctx.lineTo(s * (com ? 0.26 : 0.18), s * 0.34); ctx.lineTo(s * 0.17, -s * 0.08); ctx.closePath(); ctx.fill(); ctx.stroke();
+      if (com) { ctx.strokeStyle = "#e0b84a"; ctx.lineWidth = s * 0.03; ctx.beginPath(); ctx.moveTo(0, -s * 0.06); ctx.lineTo(0, s * 0.32); ctx.stroke(); }
+      circ(ctx, face * s * 0.02, -s * 0.18, s * 0.11, "#c9966a", "#3a2416", 1);
+      ctx.fillStyle = com ? "#14100c" : "#5a2a1e"; ctx.beginPath();
+      if (com) { ctx.moveTo(-s * 0.26, -s * 0.22); ctx.quadraticCurveTo(0, -s * 0.46, s * 0.26, -s * 0.22); ctx.quadraticCurveTo(0, -s * 0.28, -s * 0.26, -s * 0.22); ctx.fill(); ctx.strokeStyle = "#e8e0d0"; ctx.lineWidth = s * 0.04; ctx.beginPath(); ctx.moveTo(-s * 0.1, -s * 0.32); ctx.quadraticCurveTo(-s * 0.3, -s * 0.48, -s * 0.36, -s * 0.3); ctx.stroke(); }
+      else { ctx.arc(face * s * 0.02, -s * 0.2, s * 0.115, Math.PI, 0); ctx.fill(); }
+      circ(ctx, face * s * 0.06, -s * 0.18, s * 0.014, "#140c06");
+      if (com) { ctx.strokeStyle = "#dfe4ea"; ctx.lineWidth = s * 0.04; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(face * s * 0.2, s * 0.12); ctx.quadraticCurveTo(face * s * 0.4, -s * 0.02, face * s * 0.38, -s * 0.3); ctx.stroke(); }
+      break;
+    }
+    case "efreet": {
+      // a genie of fire: a broad bare chest the colour of a forge, horns, and a body that ends in flame
+      const fl = Math.sin(t / 120 + o.ph * 5) * 0.04;
+      for (const [c, w] of [["#c8401a", 1], ["#ff8a3a", 0.7], ["#ffe27a", 0.38]] as [string, number][]) {
+        ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(-s * 0.12 * w, s * 0.05); ctx.quadraticCurveTo(-s * 0.2 * w, s * 0.3, (fl * 2) * s, s * 0.42); ctx.quadraticCurveTo(s * 0.2 * w, s * 0.3, s * 0.12 * w, s * 0.05); ctx.closePath(); ctx.fill();
+      }
+      ctx.fillStyle = "#a8341a"; ctx.strokeStyle = "#2a0804"; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(-s * 0.3, -s * 0.1); ctx.quadraticCurveTo(0, -s * 0.2, s * 0.3, -s * 0.1); ctx.lineTo(s * 0.16, s * 0.1); ctx.lineTo(-s * 0.16, s * 0.1); ctx.closePath(); ctx.fill(); ctx.stroke();
+      circ(ctx, 0, -s * 0.24, s * 0.12, "#c84a22", "#2a0804", 1.5);
+      ctx.strokeStyle = "#1a0c08"; ctx.lineWidth = s * 0.04; ctx.lineCap = "round";
+      for (const sd of [-1, 1]) { ctx.beginPath(); ctx.moveTo(sd * s * 0.08, -s * 0.32); ctx.quadraticCurveTo(sd * s * 0.2, -s * 0.42, sd * s * 0.16, -s * 0.5); ctx.stroke(); }
+      circ(ctx, -s * 0.045, -s * 0.25, s * 0.022, "#fff2a0"); circ(ctx, s * 0.045, -s * 0.25, s * 0.022, "#fff2a0");
+      ctx.strokeStyle = "#e8d8a0"; ctx.lineWidth = s * 0.035; ctx.beginPath(); ctx.moveTo(face * s * 0.3, -s * 0.08); ctx.quadraticCurveTo(face * s * 0.46, -s * 0.24, face * s * 0.38, -s * 0.42); ctx.stroke();
+      break;
+    }
     case "pirate": case "musketeer": case "harpooner": case "grenadier": case "captain": {
       const cap = templ === "captain";
       const coat = cap ? "#7a1f1c" : templ === "musketeer" ? "#3a4a5a" : templ === "harpooner" ? "#4a5a3a" : templ === "grenadier" ? "#5a4a2a" : "#6a5a44";
@@ -1379,9 +1413,9 @@ export function drawToken(ctx: CanvasRenderingContext2D, templ: string, cx: numb
       if (templ === "salamander") { ctx.strokeStyle = "#3a2a1a"; ctx.lineWidth = s * 0.03; ctx.beginPath(); ctx.moveTo(face * s * 0.24, s * 0.3); ctx.lineTo(face * s * 0.24, -s * 0.36); ctx.stroke(); circ(ctx, face * s * 0.24, -s * 0.36, s * 0.03, "#ffb040"); }
       break;
     }
-    case "hydra": case "hatchling": {
-      // a coiled body the colour of hot iron, and necks that sway: five for the parent, one for its young
-      const big = templ === "hydra", n = big ? 5 : 1, k = big ? 1.5 : 1;
+    case "hydra": case "hatchling": case "yearling": {
+      // a coiled body the colour of hot iron, and necks that sway: five for the parent, two for a yearling, one for its young
+      const big = templ === "hydra", n = big ? 5 : templ === "yearling" ? 2 : 1, k = big ? 1.5 : templ === "yearling" ? 1.2 : 1;
       ctx.fillStyle = "#7a2a14"; ctx.strokeStyle = "#1a0804"; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.ellipse(0, s * 0.16 * k, s * 0.26 * k, s * 0.15 * k, 0, 0, TAU); ctx.fill(); ctx.stroke();
       for (let i = 0; i < n; i++) {
@@ -1574,6 +1608,21 @@ function drawRockBase(b: CanvasRenderingContext2D, room: NonNullable<View["room"
           b.fillStyle = ["#6a5e50", "#544a3e", "#7a6e5e"][i % 3]; b.beginPath(); b.ellipse(sx, sy, sr, sr * 0.75, hash(x, y, 95 + i) * 3, 0, TAU); b.fill();
           b.strokeStyle = "#1c140e"; b.lineWidth = 1; b.stroke();
         }
+      } else if (c === "l") { // magma (the efreet's Rising Heat): molten rock under a black crust
+        const mp = ART.get("magma");
+        b.save(); b.beginPath(); b.rect(px, py, ts, ts); b.clip();
+        if (mp) fillPic(mp, 4);
+        else {
+          const g = b.createRadialGradient(px + ts / 2, py + ts / 2, ts * 0.05, px + ts / 2, py + ts / 2, ts * 0.8);
+          g.addColorStop(0, "#ffd060"); g.addColorStop(0.35, "#ff6a1a"); g.addColorStop(0.8, "#8a1c08"); g.addColorStop(1, "#3a0c04");
+          b.fillStyle = g; b.fillRect(px, py, ts, ts);
+          b.fillStyle = "#1a0c06"; // plates of crust floating on it
+          for (let i = 0; i < 4; i++) {
+            const cx = px + ts * (0.15 + 0.7 * hash(x, y, 130 + i)), cy = py + ts * (0.15 + 0.7 * hash(x, y, 140 + i)), cr = ts * (0.1 + 0.1 * hash(x, y, 150 + i));
+            b.beginPath(); b.ellipse(cx, cy, cr, cr * 0.7, hash(x, y, 160 + i) * 3, 0, TAU); b.fill();
+          }
+        }
+        b.restore();
       } else if (c === "m") { // a fissure: a crack with fire a long way down
         const gl = b.createRadialGradient(px + ts / 2, py + ts / 2, 1, px + ts / 2, py + ts / 2, ts * 0.75);
         gl.addColorStop(0, "rgba(255,130,40,0.55)"); gl.addColorStop(1, "rgba(255,130,40,0)");
@@ -1680,6 +1729,12 @@ export function draw(cv: HTMLCanvasElement, view: View | null, ui: Ui, t: number
         continue;
       }
       if (c === "q" || c === "a") drawTile(ctx, c, x, y, ts, t, (dx, dy) => at(x + dx, y + dy), true, !!liquidArt(c, biome));
+      else if (c === "l") { // magma: a slow glow that rises and falls
+        const cx = x * ts + ts / 2, cy = y * ts + ts / 2, k = 0.5 + 0.5 * Math.sin(t / 520 + hash(x, y, 9) * 12);
+        const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, ts * 0.75);
+        g.addColorStop(0, `rgba(255,190,80,${0.18 + 0.26 * k})`); g.addColorStop(1, "rgba(255,90,20,0)");
+        ctx.fillStyle = g; ctx.fillRect(cx - ts * 0.75, cy - ts * 0.75, ts * 1.5, ts * 1.5);
+      }
       else if (c === "m") {
         if (!prop("mouth", biome)) drawTile(ctx, c, x, y, ts, t, (dx, dy) => at(x + dx, y + dy), true);
         else {
@@ -2019,8 +2074,9 @@ export function draw(cv: HTMLCanvasElement, view: View | null, ui: Ui, t: number
       // the hydra's heads, counted in an arc over it: lit for each one it has, a dark stump for each it has lost
       // (ice-blue stumps when cold has stopped them growing back)
       const frozen = !!u.status.frostbitten, rr = ts * 1.04;
-      for (let i = 0; i < HYDRA.heads; i++) {
-        const a = -Math.PI / 2 + (i - (HYDRA.heads - 1) / 2) * 0.34;
+      const nh = headCount(u.templ);
+      for (let i = 0; i < nh; i++) {
+        const a = -Math.PI / 2 + (i - (nh - 1) / 2) * 0.34;
         const px = cx + Math.cos(a) * rr, py = cy + Math.sin(a) * rr, has = i < u.heads;
         circ(ctx, px, py, ts * 0.1, has ? "#ff8a3a" : frozen ? "#9bdcff" : "#2a1a14", "#0a0604", 1.5);
         if (has) circ(ctx, px, py, ts * 0.04, "#ffe9b0");

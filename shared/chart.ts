@@ -9,7 +9,7 @@
 // The DM makes no moves here once the expedition has begun: the travel cards, the shifting sand and the days are all
 // dealt by the game from a seed that is saved with the chart.
 
-import type { Chart, ChartPlace, Game, GameEvent, GemType, LoreCard, Overworld, SeaCard } from "./types";
+import type { Chart, ChartPlace, Game, GameEvent, GemType, LoreCard, Overworld, RoomKind, SeaCard } from "./types";
 import { GEM_TYPES } from "./types";
 import { MERCENARIES, PARTY_MAX, ROSTER, SITES, TEMPLATES, treasureGold } from "./data";
 import { SEA_RULES, log, returnToLobby, seaDays, seaHooks, startSurface } from "./engine";
@@ -41,11 +41,29 @@ export const CHART_PLAN = {
 };
 export { SEA_RULES };
 
-/** The three dungeons on a chart. For now each is one fight (a key of SITES); the names are placeholders. */
-export const DUNGEONS: Record<string, { name: string; site: string; blurb: string }> = {
-  anchorage: { name: "The Pirates' Anchorage", site: "deck", blurb: "Sand pirates lie up here between raids, and their ship comes out to meet whoever comes close." },
-  hydra: { name: "The Hydra's Ground", site: "hydra", blurb: "Wrecks lie thick here, and none of them was sunk by weather. Something large hunts this stretch of sand." },
-  burning: { name: "The Burning Rock", site: "outcrop", blurb: "Stable rock that glows at night. Things of earth and fire come up out of it, and there are gems in the stone." },
+/**
+ * The three dungeons on a chart. Each is three rooms, fought one after another like a node of the hive (a skirmish,
+ * an elite room, the boss), with the party catching its breath between them (the DM said "Build it" to this draft on
+ * 2026-12-01). `budget` is the DM's whole budget in that room before the party's sea boons are added: the numbers of
+ * the draft. `site` is the one fight a chart drawn before then still has. Names are placeholders.
+ */
+export interface DungeonRoom { site: string; kind: RoomKind; budget: number }
+export const DUNGEONS: Record<string, { name: string; site: string; blurb: string; rooms: DungeonRoom[]; boss: string }> = {
+  anchorage: {
+    name: "The Pirates' Anchorage", site: "deck", boss: "commodore",
+    blurb: "Sand pirates lie up here between raids, and their ship comes out to meet whoever comes close.",
+    rooms: [{ site: "deck", kind: "skirmish", budget: 22 }, { site: "anchorRock", kind: "elite", budget: 28 }, { site: "flagship", kind: "boss", budget: 16 }],
+  },
+  hydra: {
+    name: "The Hydra's Ground", site: "hydra", boss: "hydra",
+    blurb: "Wrecks lie thick here, and none of them was sunk by weather. Something large hunts this stretch of sand.",
+    rooms: [{ site: "brood", kind: "skirmish", budget: 18 }, { site: "wrecks", kind: "elite", budget: 20 }, { site: "hydra", kind: "boss", budget: 12 }],
+  },
+  burning: {
+    name: "The Burning Rock", site: "outcrop", boss: "efreet",
+    blurb: "Stable rock that glows at night. Things of earth and fire come up out of it, and there are gems in the stone.",
+    rooms: [{ site: "shore", kind: "skirmish", budget: 26 }, { site: "fissures", kind: "elite", budget: 32 }, { site: "burningHeart", kind: "boss", budget: 16 }],
+  },
 };
 
 /** What each kind of stop is called and what the players are told about it. */
@@ -178,7 +196,7 @@ function scatterMarks(seed: number): XY[] {
  * pointed, and a voyage is as many days as it is far.
  */
 export function generateChart(seed: number): Chart {
-  return dealChart(seed, scatterMarks(seed), false);
+  return { ...dealChart(seed, scatterMarks(seed), false), deep: true }; // (its dungeons are three rooms each)
 }
 /**
  * A chart as it was drawn before 2026-11-30: the marks on two lanes, north and south, a day apart. Charts saved then
@@ -556,7 +574,7 @@ export function chartSight(g: Game, what: string): ChartResult {
 }
 
 /** Start a fight at sea with the party of the expedition. The result goes back to the chart when it ends. */
-function fight(g: Game, m: Overworld, party: string[], site: string, seed: number, sea: { kind: "dungeon" | "outcrop" | "travel" | "stranded"; place?: number }, extra = 0): ChartResult {
+function fight(g: Game, m: Overworld, party: string[], site: string, seed: number, sea: { kind: "dungeon" | "outcrop" | "travel" | "stranded"; place?: number; rooms?: DungeonRoom[] }, extra = 0): ChartResult {
   const heroes = mapParty(m).filter((id) => party.includes(id));
   if (!heroes.length) return fail("Nobody is seated. At least one hero has to be aboard.");
   const r = startSurface(g, site, heroes, seed, { ...sea, bonus: seaGrowthBudget(m) + extra });
@@ -622,9 +640,12 @@ export function chartLand(g: Game, party: string[]): ChartResult {
   const p = ch.places[ch.at];
   if (!canLand(p)) return fail("There is nothing to land for here.");
   const dungeon = p.holds === "dungeon";
-  const site = dungeon ? DUNGEONS[p.dungeon ?? ""]?.site ?? "outcrop" : "outcrop";
-  if (!SITES[site]) return fail("No such place.");
-  return fight(g, m, party, site, p.seed, { kind: dungeon ? "dungeon" : "outcrop", place: p.id }, dungeon ? SEA_RULES.dungeonBudget : 0);
+  const dg = dungeon ? DUNGEONS[p.dungeon ?? ""] : undefined;
+  // a chart drawn since 2026-12-01: three rooms, each with its own budget; an older one keeps its one fight
+  const rooms = dg && ch.deep ? dg.rooms : undefined;
+  const site = rooms ? rooms[0].site : dg?.site ?? "outcrop";
+  if (!SITES[site] || rooms?.some((r) => !SITES[r.site])) return fail("No such place.");
+  return fight(g, m, party, site, p.seed, { kind: dungeon ? "dungeon" : "outcrop", place: p.id, ...(rooms ? { rooms } : {}) }, dungeon && !rooms ? SEA_RULES.dungeonBudget : 0);
 }
 
 const inPort = (ch: Chart) => ch.places[ch.at].kind !== "mark";

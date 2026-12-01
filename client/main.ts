@@ -1,7 +1,7 @@
 import type { Pos, AbilityDef, GemType } from "../shared/types";
 import type { View, ViewUnit } from "../shared/view";
 import {
-  ABILITIES, TEMPLATES, DAMAGE_COLORS, SPAWNABLE, BOSSES, SITES, siteRoster, HYDRA, TRAP_COSTS, TRAP_TIPS, TRAP_RULES, TERRAIN_COSTS, TREASURE_COSTS, GEM_INFO, MAIN_HEROES, MERCENARIES, ROSTER, PARTY_MAX, ZONES, kitOf, TREASURE, treasureDice, crText,
+  ABILITIES, TEMPLATES, DAMAGE_COLORS, SPAWNABLE, BOSSES, SITES, siteRoster, headCount, regrowOf, TRAP_COSTS, TRAP_TIPS, TRAP_RULES, TERRAIN_COSTS, TREASURE_COSTS, GEM_INFO, MAIN_HEROES, MERCENARIES, ROSTER, PARTY_MAX, ZONES, kitOf, TREASURE, treasureDice, crText,
 } from "../shared/data";
 import { GEM_TYPES } from "../shared/types";
 import { DIRS, DIR_NAMES, GLITCH_ACT, PROGRAM_SLOTS, dirToward, laneTiles, programOrigin, programShape, type Grid } from "../shared/program";
@@ -158,7 +158,7 @@ function askAbandon() {
   const v = view;
   if (!v?.delve) return;
   const site = !!v.delve.site; // a fight on the surface is not a delve: say so
-  ask(site ? "Break off the fight?" : "Abandon the delve?", site ? "Choose how it ends." : `Room ${v.delve.index + 1} of ${v.delve.rooms}. Choose how it ends.`, [
+  ask(site ? "Break off the fight?" : "Abandon the delve?", site && v.delve.rooms === 1 ? "Choose how it ends." : `Room ${v.delve.index + 1} of ${v.delve.rooms}. Choose how it ends.${site ? " A dungeon left unwon starts again from its first room next time." : ""}`, [
     { label: site ? "Break away with the loot" : "Retreat with the loot", cls: "go", hint: site ? "The fight ends now on the summary screen. Loot and stats so far are kept. It is not a win, and nothing is lost." : "The delve ends now on the summary screen. Loot and stats so far are kept. It is not a win, and nothing is lost.", fn: () => send({ type: "abandon", keep: true }) },
     { label: site ? "Erase this fight" : "Erase this delve", cls: "danger", hint: `Back to the ${v.mapHex ? "map" : v.delve.sea ? "chart" : "lobby"} as if it never started. Loot, spent gems and tonics, and stats from this ${site ? "fight" : "delve"} are rolled back.`, fn: () => send({ type: "abandon", keep: false }) },
     { label: "Cancel", hint: "Keep playing." },
@@ -262,7 +262,7 @@ function showSplash(v: View) {
   const pic = (v.delve?.site ? artUrl("splash_" + v.delve.site) : undefined) ?? artUrl("splash_" + biome); // (a surface place's own picture, else its look's)
   el.style.backgroundImage = pic ? `url('${pic}')` : "radial-gradient(ellipse at center, #2a1210, #050303)";
   const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]!));
-  el.innerHTML = `<div class="txt"><div class="where">${v.delve?.site ? "" : `Room ${(v.delve?.index ?? 0) + 1} of ${v.delve?.rooms ?? "?"} &middot; `}${BIOME_INFO[biome].label}</div><div class="name">${esc(v.room!.name)}</div><div class="skip">click to continue</div></div>`;
+  el.innerHTML = `<div class="txt"><div class="where">${v.delve?.site && v.delve.rooms === 1 ? "" : `Room ${(v.delve?.index ?? 0) + 1} of ${v.delve?.rooms ?? "?"} &middot; `}${BIOME_INFO[biome].label}</div><div class="name">${esc(v.room!.name)}</div><div class="skip">click to continue</div></div>`;
   el.classList.remove("show");
   void el.offsetWidth; // restart the fade animation
   el.classList.add("show");
@@ -801,7 +801,7 @@ function abilityTip(def: AbilityDef): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 /** A status as people read it: "restrained 2", or for a Vir in the earth spirit's grip (no count of rounds) "held". */
-const statusText = (k: string, n: number, sep = " ") => (k === "withdrawal" ? "royal jelly withdrawal: poisoned, 4 worse to hit" : k === "restrained" && n > 50 ? "held by the earth spirit" : k === "frostbitten" ? "stumps frozen" : k === "blinded" ? `blinded${sep}${sep === "(" ? n + ")" : n}: 4 worse to hit` : `${k}${sep}${sep === "(" ? n + ")" : n}`);
+const statusText = (k: string, n: number, sep = " ") => (k === "withdrawal" ? "royal jelly withdrawal: poisoned, 4 worse to hit" : k === "bounty" ? `a price on their head (${n}): every pirate 3 better to hit` : k === "restrained" && n > 50 ? "held by the earth spirit" : k === "frostbitten" ? "stumps frozen" : k === "blinded" ? `blinded${sep}${sep === "(" ? n + ")" : n}: 4 worse to hit` : `${k}${sep}${sep === "(" ? n + ")" : n}`);
 /** The hover card of an ability button: what it costs, how far it reaches, what it does, and why it is greyed out. */
 function abilityCard(def: AbilityDef, u: ViewUnit | null, err: string | null, hotkey = ""): string {
   const ul = u ? usesLeft(u, def) : null;
@@ -835,7 +835,7 @@ function renderTop() {
   const phaseName: Record<string, string> = { lobby: "Lobby", setup: "Setup", players: "Heroes' Turn", dm: "The Hive Moves", cleared: "Cleared", delveEnd: "Delve Over" };
   if (v?.delve?.site) phaseName.dm = SITES[v.delve.site]?.turn ?? "Their Turn";
   let html = `<span class="title">VIRBAND</span>`;
-  if (v?.delve && room) html += `<span class="pill">${v.delve.site ? "" : `Room ${v.delve.index + 1}/${v.delve.rooms}: `}${room.name}</span>`;
+  if (v?.delve && room) html += `<span class="pill">${v.delve.site && v.delve.rooms === 1 ? "" : `Room ${v.delve.index + 1}/${v.delve.rooms}: `}${room.name}</span>`;
   if (v && v.phase !== "lobby") html += `<span class="pill">${phaseName[v.phase] ?? v.phase}${v.round ? " · Round " + v.round : ""}</span>`;
   if (v?.delve?.wave && room && ["setup", "players", "dm"].includes(v.phase)) {
     // a fight in waves: which one is on the deck, and how long until the next comes whatever happens
@@ -864,6 +864,10 @@ function renderTop() {
       // what the Clockwork Warden has announced, in words as well as on the floor
       const isDm = me.role === "dm";
       const txt = p.slots.length ? p.slots.map((sl, i) => `<span style="color:${PROGRAM_COL[i % PROGRAM_COL.length]}">${i + 1} ${slotText(sl, isDm)}</span>`).join(" · ") : isDm ? "nothing queued yet" : v.phase === "dm" ? "writing its orders…" : "no orders";
+      if (v.units.find((x) => x.id === p.id)?.templ === "gunCrew") { // the Commodore's guns: laid, or not yet
+        html += `<span class="pill" title="Where the gun is laid is painted on the deck. It fires along that line when the pirates' next turn begins: 6d10 to everyone on it, pirates too. Kill the crew and the gun is silent." style="border-color:#8a6a2a;color:#ffcf7a">💥 Gun: ${p.slots.length ? "laid, fires when the pirates move" : v.phase === "dm" && !isDm ? "being laid…" : "not laid"}</span>`;
+        continue;
+      }
       const tip = `The ${p.name} announces what it will do. These instructions run, in this order, when the hive's next turn begins, on the tiles painted on the floor. ??? is one the hive has scrambled: it is not shown.`;
       html += `<span class="pill" title="${tip}" style="border-color:#8a6a2a;color:#d8c090">⚙ ${p.name.replace("Clockwork ", "")}: ${txt}</span>`;
     }
@@ -1086,7 +1090,7 @@ function dmPanel(): string {
   if (ph === "setup") h += `<div class="sub" style="margin-bottom:6px">Spend your budget to arm the room, then begin. Heroes arrive on the left. Treasure is free and raises your budget.</div><button class="btn go" id="dmBegin" style="width:100%"${tipAttr("<b>Begin combat</b><div>Closes setup. The heroes act first, in any order; then the hive moves.</div>")}>Begin combat</button>`;
   if (ph === "players") h += `<div class="sub" style="margin-bottom:6px">Heroes are acting.</div><button class="btn" id="dmEndPlayers" style="width:100%"${tipAttr("<b>Force end of hero phase</b><div>Ends the heroes' turn now, whether or not everyone has acted (an absent player, a hero nobody is running). The hive moves next.</div>")}>Force end of hero phase</button>`;
   if (ph === "dm") h += `<div class="grid2"><button class="btn go" id="dmAuto"${tipAttr("<b>Auto-act minions</b><div>Every Vir that has not acted yet moves and attacks on its own, one after another. Bosses are left for you: click one, move it, and use its abilities from the bar below.</div>")}>Auto-act minions</button><button class="btn" id="dmAutoSel" ${selUnit()?.side === "enemy" ? "" : "disabled"}${tipAttr("<b>Auto-act selected</b><div>Only the Vir you have selected takes its turn on its own (a boss too).</div>")}>Auto-act selected</button></div><button class="btn go" id="dmEndDm" style="width:100%;margin-top:6px"${tipAttr("<b>End hive phase</b><div>The round ends: poison, acid and burning tick, you gain your income of budget, and the heroes act again.</div>")}>End hive phase →</button>`;
-  if (ph === "cleared") h += `<button class="btn go" id="dmNext" style="width:100%">Descend to the next room</button>`;
+  if (ph === "cleared") h += `<button class="btn go" id="dmNext" style="width:100%">${v.delve?.site ? "On to the next room" : "Descend to the next room"}</button>`;
   if (ph === "delveEnd") h += `<div class="sub">The delve is over. See the summary.</div>`;
   h += `<div class="grid2" style="margin-top:6px"><button class="btn small" id="dmUndo"${tipAttr("<b>Undo</b><div>Takes back the last thing anyone did (a move, an attack, a placement), up to 40 steps back.</div>")}>↶ Undo</button><button class="btn small danger" id="dmConcede" ${ph === "lobby" || ph === "delveEnd" || ph === "cleared" ? "disabled" : ""}${tipAttr("<b>Concede room</b><div>The remaining Vir flee and the room counts as cleared for the party. It asks first.</div>")}>Concede room</button></div>`;
   if (["setup", "players", "dm"].includes(ph)) h += `<button class="btn small" id="dmAbandon" style="width:100%;margin-top:6px;color:#c9917f" title="End the whole delve early: retreat with the loot, or erase it">Abandon delve…</button>`;
@@ -1307,10 +1311,11 @@ function renderOverlay() {
     return;
   }
   if (v.phase === "cleared") {
-    let h = `<div class="modal" style="width:min(560px,92vw)"><h1 style="font-size:22px">ROOM CLEARED</h1>`;
-    h += `<div class="sub">Loot this delve so far: ${v.ledger.gold.toLocaleString("en-US")} gold · ${v.ledger.reagents} reagents · ` + GEM_TYPES.map((g) => `${v.ledger.gems[g]} ${GEM_INFO[g].name}`).join(", ") + `</div>`;
+    const atSea = !!v.delve?.site; // a dungeon on the Dune Sea: three places, one after another
+    let h = `<div class="modal" style="width:min(560px,92vw)"><h1 style="font-size:22px">ROOM ${(v.delve?.index ?? 0) + 1} OF ${v.delve?.rooms ?? "?"} CLEARED</h1>`;
+    h += `<div class="sub">Loot ${atSea ? "here" : "this delve"} so far: ${v.ledger.gold.toLocaleString("en-US")} gold · ${v.ledger.reagents} reagents · ` + GEM_TYPES.map((g) => `${v.ledger.gems[g]} ${GEM_INFO[g].name}`).join(", ") + `</div>`;
     h += `<div class="sub" style="margin-top:8px">The party catches its breath (+40% HP, abilities refresh).</div>`;
-    h += me.role === "dm" ? `<div style="margin-top:14px;display:flex;align-items:center;gap:8px"><button class="btn go" id="next">Descend to the next room</button><span style="flex:1"></span><button class="btn small danger" id="abandon2">Abandon delve…</button></div>` : `<div class="sub" style="margin-top:14px">Waiting for the DM…</div>`;
+    h += me.role === "dm" ? `<div style="margin-top:14px;display:flex;align-items:center;gap:8px"><button class="btn go" id="next">${atSea ? "On to the next room" : "Descend to the next room"}</button><span style="flex:1"></span><button class="btn small danger" id="abandon2">${atSea ? "Break off…" : "Abandon delve…"}</button></div>` : `<div class="sub" style="margin-top:14px">Waiting for the DM…</div>`;
     h += `</div>`;
     ov.innerHTML = h; ov.className = "show";
     const n = document.getElementById("next"); if (n) n.onclick = () => send({ type: "nextRoom" });
@@ -1387,7 +1392,7 @@ function updateTip() {
       const rs = Object.entries(u.resist).map(([k, m]) => (m === 0 ? `<span class="res">immune ${k}</span>` : m < 1 ? `<span class="res">resists ${k}</span>` : `<span class="vul">weak ${k}</span>`));
       if (rs.length) h += rs.join(", ") + "<br/>";
     }
-    if (u.heads) h += `<span style="color:#ffb070"><b>${u.heads} of ${HYDRA.heads} heads</b>: ${u.heads} bite${u.heads === 1 ? "" : "s"} a turn. ${u.status.frostbitten ? `<span style="color:#9bdcff">Its stumps are frozen: nothing grows back when its turn begins.</span>` : `When its turn begins it grows back ${HYDRA.regrow} health, and a head with every ${TEMPLATES[u.templ].hp / HYDRA.heads}, unless it took <span style="color:#9bdcff">cold</span> damage since its last turn.`}</span><br/>`;
+    if (u.heads) h += `<span style="color:#ffb070"><b>${u.heads} of ${headCount(u.templ)} heads</b>: ${u.heads} bite${u.heads === 1 ? "" : "s"} a turn. ${u.status.frostbitten ? `<span style="color:#9bdcff">Its stumps are frozen: nothing grows back when its turn begins.</span>` : `When its turn begins it grows back ${regrowOf(u.templ)} health, and a head with every ${TEMPLATES[u.templ].hp / headCount(u.templ)}, unless it took <span style="color:#9bdcff">cold</span> damage since its last turn.`}</span><br/>`;
     const st = Object.entries(u.status).filter(([k]) => k !== "frostbitten").map(([k, n]) => statusText(k, n, "(")).join(", ");
     if (st) h += `Status: ${st}<br/>`;
     if (u.hots?.length) h += `<span style="color:#9bf07a">${u.hots.map((o) => `${o.name}: +${o.amt} at the end of each round, ${o.turns} more round${o.turns === 1 ? "" : "s"}`).join("; ")}.</span><br/>`;
@@ -1416,7 +1421,7 @@ function updateTip() {
     // who in this fight can get up a tall wall (Zaxon; Muddle while he is a spider monkey)
     const climbers = view.units.filter((o) => o.side === "hero" && o.templ !== "echo" && (TEMPLATES[o.templ].tags.includes("climber") || Object.values(TEMPLATES[o.templ].forms ?? {}).some((f) => f.tags?.includes("climber"))))
       .map((o) => o.name + (TEMPLATES[o.templ].tags.includes("climber") ? "" : " in beast shape"));
-    const names: Record<string, string> = { s: "Sand", w: "Rock", c: `Tall wall with bone rungs. Only a climber can get onto it${climbers.length ? " (" + climbers.join(", ") + ")" : " (nobody in this party)"}. Up there a climber has the high ground: +2 to hit and +2 defense, and nothing on the floor can follow. It blocks sight like any wall.`, r: "Rubble (costs 2)", q: "Quicksand (ends movement)", a: "Acid (2d6 damage)", p: "Pit (shove victims fall)", m: "Vir tunnel mouth", "?": "Unexplored" };
+    const names: Record<string, string> = { s: "Sand", w: "Rock", c: `Tall wall with bone rungs. Only a climber can get onto it${climbers.length ? " (" + climbers.join(", ") + ")" : " (nobody in this party)"}. Up there a climber has the high ground: +2 to hit and +2 defense, and nothing on the floor can follow. It blocks sight like any wall.`, r: "Rubble (costs 2)", q: "Quicksand (ends movement)", a: "Acid (2d6 damage)", l: "Magma: 2d10 fire to whoever steps in, or stands here as a round ends. Things of fire, and whatever flies, are not hurt. A frost flask's blast cools it to rock, and it all cools when the efreet dies.", p: "Pit (shove victims fall)", m: "Vir tunnel mouth", "?": "Unexplored" };
     const sdef = view.delve?.site ? SITES[view.delve.site] : undefined;
     if (sdef) Object.assign(names, sdef.look === "rock"
       ? { s: "Bare rock", w: "A boulder: it blocks the way and the view", r: "Scree (costs 2)" }
@@ -1428,6 +1433,7 @@ function updateTip() {
   for (const p of view.programs ?? []) p.slots.forEach((sl, i) => {
     if (!sl.id || !sl.tiles?.some((q) => q.x === hoverTile!.x && q.y === hoverTile!.y)) return;
     const d = ABILITIES[sl.id], pr = d?.param ?? {};
+    if (pr.op === "broadside") { h += `<div style="margin-top:5px;color:#ffb040">${p.name}: its gun is laid on this line. When the pirates' next turn begins it fires: ${pr.dmg} ${pr.type} to everyone standing on these tiles, pirates too (DC ${pr.dc} for half). Kill the crew and the gun is silent.</div>`; return; }
     const what = pr.op === "assemble" ? "a drone is built here, unless someone is standing on the tile" : pr.op === "clamp" ? `the nearest hero in this square is seized: ${pr.dmg} ${pr.type} and restrained (DC ${pr.dc}: no hold)` : `${pr.dmg} ${pr.type} to every hero on these tiles (DC ${pr.dc} for half)${pr.op === "slam" ? ", and thrown back on a failed save" : pr.op === "march" ? ", knocked aside, and prone on a failed save" : ""}`;
     h += `<div style="margin-top:5px;color:${PROGRAM_COL[i % PROGRAM_COL.length]}">${p.name}, instruction ${i + 1}: <b>${(sl.name ?? "").toUpperCase()}</b>. When the hive's next turn begins, ${what}.${sl.hidden ? " The players cannot read this one." : ""}</div>`;
   });

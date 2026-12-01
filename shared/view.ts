@@ -353,7 +353,7 @@ function growthView(m: Overworld, isDm: boolean): NonNullable<ViewMap["growth"]>
 }
 
 const CODE: Record<string, string> = {
-  sand: "s", wall: "w", climb: "c", rubble: "r", quicksand: "q", acid: "a", pit: "p", mouth: "m", dune: "d",
+  sand: "s", wall: "w", climb: "c", rubble: "r", quicksand: "q", acid: "a", pit: "p", mouth: "m", dune: "d", magma: "l",
 };
 
 export function makeView(g: Game, role: "dm" | "player" | "spectator", heroId?: string): View {
@@ -408,7 +408,8 @@ export function makeView(g: Game, role: "dm" | "player" | "spectator", heroId?: 
     if (isDm && u.program) vu.program = u.program.map(instrView);
     units.push(vu);
   }
-  const programs = g.units.filter((u) => u.side === "enemy" && u.hp > 0 && u.tags.includes("program") && !(u.ambush && !isDm)).map((u) => ({
+  // (the Clockwork Warden's orders, and where the Commodore's gun crews have laid their guns)
+  const programs = g.units.filter((u) => u.side === "enemy" && u.hp > 0 && (u.tags.includes("program") || u.tags.includes("gunner")) && !(u.ambush && !isDm)).map((u) => ({
     id: u.id, name: u.name,
     slots: !isDm && g.phase === "dm" ? [] : (u.program ?? []).map((i) => (i.hidden && !isDm ? { hidden: true } : instrView(i))),
   }));
