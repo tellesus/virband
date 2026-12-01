@@ -1765,7 +1765,20 @@ export async function runChart() {
   const sailTo = async (id) => { V.chartClick(id); await w(200); V.chartClick(id); await w(650); };
   const shown = (id) => { const e = document.getElementById(id); return !!e && e.classList.contains("show"); };
   /** Win whatever fight is on the board the quick way, and go back to the chart. */
+  // a fight may be several rooms (a dungeon on a chart drawn since 2026-12-01): each is won, then "On to the next room"
+  let roomsSeen = [];
   const winFight = async () => {
+    roomsSeen = [];
+    for (let room = 0; room < 3; room++) {
+      const err = await winRoom();
+      if (err) return err;
+      if (view().phase !== "cleared") break;
+      roomsSeen.push({ cleared: (q(".modal h1") || {}).textContent || "", next: !!document.getElementById("next") });
+      await click(document.getElementById("next"), 900);
+    }
+    return view().phase === "delveEnd" && view().delve.result === "victory" ? "" : "not won: " + view().phase;
+  };
+  const winRoom = async () => {
     await w(400);
     await click(document.getElementById("splash"), 300);
     if (view().phase === "setup") {
@@ -1781,13 +1794,13 @@ export async function runChart() {
       if (!enemies().length) return "nothing could be placed";
       await click(byText("Begin combat"), 800);
     }
-    for (let i = 0; i < 30 && view().phase !== "delveEnd"; i++) {
+    for (let i = 0; i < 30 && view().phase !== "delveEnd" && view().phase !== "cleared"; i++) {
       for (const e of enemies()) await dm({ type: "setHp", id: e.id, hp: 0 });
       await w(350);
       if (view().phase === "players" && !enemies().length) await click(byText("Force end of hero phase"), 600);
       if (view().phase === "dm") await click(byText("End hive phase"), 700);
     }
-    return view().phase === "delveEnd" && view().delve.result === "victory" ? "" : "not won: " + view().phase;
+    return view().phase === "delveEnd" || view().phase === "cleared" ? "" : "stuck: " + view().phase;
   };
 
   if (view().phase !== "lobby") return [{ name: "start", ok: false, note: "Needs a fresh lobby (phase is " + view().phase + ")." }];
@@ -1914,7 +1927,9 @@ export async function runChart() {
   const dayD = ch().day;
   await click(q("#cLand"), 1200);
   rec("going ashore starts the dungeon's fight", view().phase === "setup" && view().delve.sea === "dungeon", view().delve && view().delve.site);
+  rec("it is the first of the dungeon's three rooms, and the top bar says so", view().delve.rooms === 3 && view().delve.index === 0 && /Room 1\/3/.test(document.getElementById("top").textContent), view().delve.rooms);
   const err2 = await winFight();
+  rec("between rooms the party sees which room it cleared, and the DM can go on", roomsSeen.length === 2 && /ROOM 1 OF 3 CLEARED/.test(roomsSeen[0].cleared) && roomsSeen.every((r) => r.next), JSON.stringify(roomsSeen));
   rec("winning it says a boon is owed and names a relic", !err2 && /boon/.test(q("#overlay").textContent) && /relic/.test(q("#overlay").textContent), err2);
   await click(q("#finish"), 900);
   rec("back on the chart the dungeon is won and the day is gone", view().phase === "chart" && ch().places[N].cleared && ch().day === dayD + 1 && !q("#cLand"));

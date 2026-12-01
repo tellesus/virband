@@ -211,6 +211,18 @@ against three waves. The roll itself waits for the chart; this is the fight.
 - [ ] About 13 rounds for bots. Is one fight that long welcome at the table, or should the waves be smaller?
 - [ ] Does the top bar's count ("the next in 2 rounds, or sooner") tell the players what they need?
 
+## The three dungeons (new 2026-12-01, your draft built as drawn; nobody has played them)
+Only on a chart drawn from 2026-12-01: an older chart keeps one fight per dungeon. Every number is still the draft's.
+- [ ] Three rooms a dungeon, one day for all three. Does a dungeon now feel like a place you went into? Too long for one sitting?
+- [ ] **The Commodore's guns**: two lines painted across your deck, fired when the pirates' turn begins. Do players see them in
+      time and get out of them? Does hitting her own pirates feel right, or should her guns spare them?
+- [ ] **Price on Your Head**: +3 for every pirate against one hero for 3 rounds, twice a fight. Noticeable? Too much?
+- [ ] **The yearling** before the hydra: does it teach the cold rule, or is it just another fight?
+- [ ] **The efreet's magma**: three tiles a turn round the fissures. Does it push the party to press him, or just hurt?
+- [ ] The stash, the salvage and the gems are not laid out again on a second try. Fair?
+- [ ] The names (the Commodore, the efreet), the yearling, and one day per dungeon are still my picks: keep, rename or change.
+- [ ] The relics: the Commodore's Flag, Hydra's Blood, the Brass Bangle. Worth having?
+
 ## Hero checks (each player tests their own kit)
 - [ ] **Knife Handle:** drop an echo, swap with it, attack from it; feed a gem to the sword; resurrection fires once when downed.
 - [ ] **Fahar:** rifle at long range, revolvers up close, stealth works.

@@ -145,5 +145,14 @@ More exact sounds (all optional; each falls back to the general sound above, or 
     map-sail  map-boiler                                      the Felis Margarita under way (also a clean outrun), and her boiler bursting
     map-boon  map-relic                                       a round of boons, and a relic found
 
+  The three dungeons (2026-12-01)
+    spawn-commodore  death-commodore   the Commodore's arrival (her roar when combat begins) and her fall
+    spawn-efreet  death-efreet         the efreet rising (his roar when combat begins) and banished
+    broadside  layGun                  a gun crew firing along its line, and running its gun out to lay it
+    priceOnHead                        the Commodore putting a price on a hero's head
+    efreetScimitar  hurlFlame  pillarOfFire   the efreet's attacks (the Brass Bangle's Hurl Flame uses hurlFlame)
+    risingHeat                         the rock turning to magma when the efreet's turn begins
+    (the yearling's bite uses hydraBite; the Commodore's Flag uses rally)
+
 After adding or changing a file, everyone refreshes the page. No restart needed.
 Remove the file to go back to the built-in sound. The speaker button in the top right corner still mutes everything.

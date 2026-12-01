@@ -818,7 +818,8 @@ export const CONDUIT_LOOK: Record<string, { color: string; glyph: string }> = {
 /** Shapes the game can draw by hand when the art folder has no picture for them (see drawToken). */
 const DRAWN_LOOKS = new Set(["muddle_monkey", "muddle_mounted", "borc_tree"]);
 /** Which picture in the art folder stands for a unit. */
-const artKey = (templ: string) => (templ === "echo" ? "knife" : CONDUIT_LOOK[templ] ? "conduit" : templ);
+// (pictures are stored by lower-case file name: gunCrew.jpg is "guncrew")
+const artKey = (templ: string) => (templ === "echo" ? "knife" : CONDUIT_LOOK[templ] ? "conduit" : templ.toLowerCase());
 /**
  * A unit in another shape has its own picture: `<hero>_<form>` (muddle_monkey), or `<hero>_mounted` while something
  * carries it (muddle_mounted). Without that file the hero's ordinary picture is used.

@@ -264,3 +264,22 @@ elementals borrowed the hive's recordings (an insect's death cry, the pit fiend'
 | `map-boiler` | Steam boiler bursting: a loud metallic bang, a scream of escaping steam and rattling pipes. About two seconds. Very loud and close up, no music |
 | `map-boon` | Power awakening: a deep resonant magical swell rising into a bright shimmering chord. About two seconds. Very loud and close up, no melody |
 | `map-relic` | Ancient relic found: a heavy stone lid grinding open and a deep mystical chime ringing out. About one and a half seconds. Very loud and close up, no music |
+
+## Ninth round (2026-12-01): the three dungeons
+
+The Commodore, her guns, the efreet and his fire. 11 generations, about 740 credits; 13,288 left afterwards. All 44 takes
+passed the loudness check.
+
+| File | Prompt used |
+|---|---|
+| `spawn-commodore` | Commodore arriving: a cannon fires a salute, then a fierce woman's commanding battle cry and a crew of sailors roaring back. About three seconds. Very loud and close up, no music |
+| `death-commodore` | Commodore falling: a proud woman's last defiant shout, a heavy sabre clattering on wooden deck boards, then the crew falling silent. About two seconds. Very loud and close up, no music |
+| `spawn-efreet` | Efreet rising: a huge column of fire roaring up out of rock, and a deep booming laugh from a giant genie. About three seconds. Cinematic, very loud and close up, no music |
+| `death-efreet` | Efreet banished: a great roar of flame collapsing into a whirl of sparks, a fading booming cry, then the hiss of cooling rock. About three seconds. Cinematic, very loud and close up, no music |
+| `broadside` | Cannon broadside: a ship's cannon firing a heavy shot, a deep boom, a whistling cannonball and a crash of splintering wood. About two seconds. Very loud and close up, no music |
+| `layGun` | Running out a cannon: heavy iron cannon wheels rumbling over wooden deck boards and a ramrod clank. About one and a half seconds. Very loud and close up, no music |
+| `priceOnHead` | Bounty called: a bag of gold coins slammed down with a heavy jingle, and a woman shouting a sharp order. About one and a half seconds. Very loud and close up, no music |
+| `efreetScimitar` | Flaming scimitar strike: a curved blade wreathed in fire swung hard, a roaring whoosh of flame and a sharp sizzling impact. About one second. Very loud and close up, punchy, no music |
+| `hurlFlame` | Genie flame throw: a ball of fire thrown hard, a rushing roar through the air and a crackling burst on impact. About one second. Very loud and close up, punchy, no music |
+| `pillarOfFire` | Pillar of fire: a column of flame crashing down from above with a thunderous roar and a blast of heat. About two seconds. Very loud and close up, no music |
+| `risingHeat` | Lava rising: rock cracking and melting, thick magma bubbling and glooping, a low rumble of heat. About two seconds. Very loud and close up, no music |

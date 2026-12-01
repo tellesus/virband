@@ -183,11 +183,11 @@ and says so, and the game never throws a map away for you.
   deck. **Outrun** is the DM's rule: the Felis Margarita is experimental, so the game rolls a **d20** for everyone to
   see, and on a **1** the boiler was pushed too hard. Then the party holds the stranded ship against three waves (the
   section "The stranded ship" below) and the repair costs a day. There is no other limit on outrunning.
-- **Going ashore.** At a dungeon or an outcropping the panel offers **Go ashore**. For now each dungeon is one fight:
-  the Pirates' Anchorage is the fight alongside, the Hydra's Ground is the fire hydra, the Burning Rock is an
-  outcropping, each with 6 more budget for you than from the lobby. Winning a dungeon takes the rest of the day,
-  teaches **every hero a boon**, and turns up a relic while there is a strong one nobody has found. A small
-  outcropping is the "Go ashore" fight and its gems, nothing more.
+- **Going ashore.** At a dungeon or an outcropping the panel offers **Go ashore**. Each dungeon is **three rooms**,
+  fought one after another (see "The three dungeons" below). Winning one takes the rest of the day, teaches **every
+  hero a boon**, and its boss's hoard holds the boss's own relic. A small outcropping is the "Go ashore" fight and its
+  gems, nothing more. (A chart drawn before 2026-12-01 keeps its dungeons as the one fight each they were: the fight
+  alongside, the fire hydra, an outcropping, each with 6 more budget than from the lobby.)
 - **Fights at sea are part of the campaign.** The whole party goes in with the wounds, boons and relics it has. A win
   gives the 20% breather; a loss leaves everyone at 30%, costs a day, and half that fight's gold. Abilities that are
   once a delve come back for every fight, as on the hive map.
@@ -216,8 +216,48 @@ With the hive 6 generations old they then lose no hive fights whether they saile
 the party that walked straight in loses 0.3 fights and the one that sailed first none; at 14, 2.5 against 1.6. So
 sailing first helps, modestly, and the head start is the number to raise if your table walks east on the first day.
 
-Not built yet: dungeons of three fights with a boss each (the pirates and the burning rock need one), anything for
-the ship's crew of four, and primitive Vir and Vir-infested undead on the surface.
+Not built yet: anything for the ship's crew of four, and primitive Vir and Vir-infested undead on the surface.
+
+### The three dungeons (built 2026-12-01)
+
+Each dungeon is three rooms, like a node of the hive: a skirmish, an elite room, then its boss. Between rooms the
+party gets 40% of its health back and anything once a delve stays spent. Breaking off ("Break off…" between rooms, or
+the Abandon button) keeps what was taken but wins nothing: next time the dungeon starts again from its first room. A
+stash or gems the party carried out are not laid out again. The whole dungeon is one day. Your budget in each room is
+the number below plus 2 for every round of boons won at sea.
+
+| Dungeon | Room 1 | Room 2 | Room 3 |
+|---|---|---|---|
+| The Pirates' Anchorage | Their picket ship boards the Felis Margarita (the deck fight), 22 | **The Anchorage**: their rock, the crew ashore, and their **stash** (two piles, a small hoard each), 28 | **Alongside the Flagship**: **the Commodore** and her two gun crews, 16 |
+| The Hydra's Ground | A brood of hatchlings, 18 | **Among the Wrecks**: a **hydra yearling** already there, hatchlings, and **salvage** on the wreck (two piles), 20 | The fire hydra, 12 |
+| The Burning Rock | **The Shore**: things of earth only, 26 | **The Fissures**: things of fire only, and three gems, 32 | **The Heart**: **the efreet**, and the rock running to magma, 16 |
+
+- **The Commodore** (320 health, defense 19, two actions): two Boarding Sabre cuts of 2d10+8 a turn. **Price on Your
+  Head**, a bonus action twice a fight: one hero she can see, and for 3 rounds every pirate is 3 better to hit them.
+  Her **gun crews** (50 health, defense 14) stand at their guns on the flagship's rail and never leave them. **Broadside**:
+  each lays its gun on a line of 5 tiles straight across the Felis Margarita's deck, painted where everyone sees it;
+  when the pirates' next turn begins it fires along the line, 6d10 to **everyone** on it (pirates too), DC 16 for half.
+  A gun you leave unlaid lays itself on the line with the most of the party on it when your turn ends. Kill a crew and
+  its gun is silent. Her relic: **The Commodore's Flag** (once a room, a bonus action: the hero and every ally within 5
+  are 2 better to hit for 2 rounds).
+- **The hydra yearling** (150 health, two heads of 75, defense 16): a bite for each head, 2d6+4 and 1d6 fire. It grows
+  back 15 when its turn begins unless cold reached it, and fire only half hurts it. It is there to teach the cold rule
+  before the hydra itself. The hydra's relic: **Hydra's Blood** (heal 5 as your turn begins, unless cold reached you).
+- **The efreet** (380 health, defense 19, two actions, flies; immune to fire, cold hurts him half as much again): two
+  scimitar cuts of 2d6+7 and 2d6 fire, or **Hurl Flame** at 12 tiles (5d6 fire), and twice a fight **Pillar of Fire**
+  (8d6 fire within 1, DC 17). **Rising Heat**: when his turn begins, three tiles of rock beside a fissure or the magma
+  turn to **magma** (2d10 fire to whoever steps in, or stands there as a round ends; things of fire and whatever flies
+  are not hurt). A frost flask's blast cools the magma it covers; all of it cools when he dies. His relic: **Brass
+  Bangle** (half damage from fire, and once a room Hurl Flame).
+
+Bots, sixteen runs each: the main four win all three dungeons every time (a hero downed 0 to 1 times a dungeon).
+Without Zaxon (Knife Handle, Fahar, Zidrani, Borc) the Hydra's Ground is won 12 of 16, every loss at the hydra itself;
+the Burning Rock without Zaxon (with Muddle) 16 of 16. Bots do not step out of a painted gun line, so the guns are
+harder on them than on people, and they play the two bosses plainly: you will play them better.
+
+Where it lives: `DUNGEONS` in `shared/chart.ts` (the rooms and their budgets), the six new places in `SITES`
+(`shared/data.ts`: anchorRock, flagship, wrecks, shore, fissures, burningHeart), the guns and the magma in
+`shared/engine.ts` (`fireGuns`, `risingHeat`, `MAGMA`), `scripts/dungeontest.ts` (55 checks and the bot runs).
 
 Where it lives: `shared/chart.ts` (`CHART_PLAN`: the deck, the boiler die, the hive's head start; `DUNGEONS`,
 `PLACE_INFO`, `TRAVEL_INFO`, `DEFAULT_SIGHTS`: every word the chart says), `SEA_RULES` in `shared/engine.ts` (what
