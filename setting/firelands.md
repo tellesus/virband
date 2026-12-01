@@ -134,3 +134,16 @@ how the stone works is his to say); she has stacks and vents steam; the party's 
 bought; royal jelly comes from Primordia herself, for reagents, not gold. Not told, and decided by the game's author
 until he says otherwise: what a dose of royal jelly does in a fight or on the chart, what counts as "a high place"
 out on the Dune Sea (where there are no tall cave walls), and how often the hook can be used.
+
+### Entheranax, the blue dragon (his notes, 2026-12-01)
+
+Sent after a brainstorm of a blue dragon boss for the Dune Sea:
+
+> Lets make the dragon greedy but intelligent. It can fly through the dune sea sands like they're air due to its innate burrow ability plus the weirdness of the sands. The party encounters it and it offers to help them with the hive, but Entheranax (his name) smells gold, and wants 100,000 gold to help. The party can pay him and if they do they get to call him in for four rounds anywhere in the game one time and he'll show up and fight alongside the party under their control (they can all control their character plus Entheranax and will decide among the party over voice chat who will take his turn). If they don't pay him they can also try to track him back down to his lair and raid it, which is the three room delve with him as the boss. His minions include blue dragon wyrmlings (who can also burrow and fly), dragonborn and kobold members of the Brotherhood of the Scale (a dragon worship cult of fanatics), and Arcanomechanic Sentinels (he has a handful of iron golems with advanced sensory abilities and powerful two handed blades suited to their massive size). lets start by planning out how we'll implement this variant on your ideas.
+
+What follows from that for the game: Entheranax is male, greedy and intelligent; he moves through the open sand as
+freely as through air; the party meets him on the Dune Sea and he offers his help against the hive for 100,000 gold.
+Paid, he can be called once, into any fight anywhere, for four rounds, and any player may move him. Unpaid, his lair
+can be tracked down and raided as a three-room dungeon with him as its boss. His servants: blue dragon wyrmlings
+(which burrow and fly too), dragonborn and kobold fanatics of the Brotherhood of the Scale, and a handful of
+Arcanomechanic Sentinels (iron golems with keen senses and huge two-handed blades).
