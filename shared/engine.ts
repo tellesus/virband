@@ -1957,7 +1957,7 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
       const from = { ...u.pos }, to = { ...a.target };
       const line = (p: Pos, q: Pos) => { const n = Math.max(1, dist(p, q)), out: Pos[] = []; for (let i = 1; i <= n; i++) out.push({ x: Math.round(p.x + ((q.x - p.x) * i) / n), y: Math.round(p.y + ((q.y - p.y) * i) / n) }); return out; };
       emit({ t: "arc", from, to: { ...anchor } });
-      emit({ t: "sfx", name: "dash", pos: from, id: u.id });
+      emit({ t: "sfx", name: "dash", special: def.id, pos: from, id: u.id }); // the hook's own recording, else a dash
       emit({ t: "move", id: u.id, path: [from, ...line(from, anchor), ...line(anchor, to)], slide: true });
       u.pos = to;
       delete u.status.sunk; // lifted clear
@@ -2429,7 +2429,7 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
       if (u.actions < (headsOf(u) || kitOf(u).actions)) return "It has already bitten this turn. A dive takes the whole turn's bites.";
       u.burrowed = true;
       emit({ t: "text", pos: u.pos, msg: "Dives", color: "#e8c98a" });
-      emit({ t: "sfx", name: "burrow", pos: u.pos });
+      emit({ t: "sfx", name: "burrow", special: def.id, pos: u.pos }); // the hydra's own dive, else a worm burrowing
       emit({ t: "burst", pos: u.pos, color: "#c9a060", radius: 1 });
       break;
     }

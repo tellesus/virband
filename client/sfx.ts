@@ -68,6 +68,7 @@ const LEVEL: Record<string, number> = {
   progclamp: 0.8, progassemble: 0.6, progmarch: 0.85, progrepair: 0.6, progannounce: 0.5, dronesaw: 0.65, glitchspray: 0.7, glitchburst: 0.7, "death-phylactery": 0.85,
   lichcollapse: 0.8, gravebolt: 0.65, rotbloom: 0.7, lifedrain: 0.65, graspingdead: 0.7, hollowscream: 0.85, raisehollow: 0.7, phylacterycall: 0.65,
   trickle: 0.3, burstopen: 0.8,
+  "spawn-hydra": 0.95, "death-hydra": 1, "spawn-captain": 0.8, rally: 0.8, firebreath: 0.85, tremor: 0.9, swivelgun: 0.8, // the Dune Sea (2026-12-01)
 };
 /** Longest each recorded sound may play, in seconds; a longer clip fades out here. Anything not listed gets 2. */
 const MAXLEN: Record<string, number> = {
@@ -85,6 +86,12 @@ const MAXLEN: Record<string, number> = {
   "spawn-lich": 3.2, "spawn-warden": 3.2, "death-lich": 5, "death-warden": 5, progbeam: 1.6, progslam: 1.6, progmarch: 1.8, progassemble: 1.6, progrepair: 1.6,
   progclamp: 1.3, progannounce: 1.8, dronesaw: 1.1, glitchspray: 1.3, glitchburst: 1.8, "death-drone": 1.2, "death-phylactery": 2.4, freed: 1.1,
   lichcollapse: 2, gravebolt: 1.2, rotbloom: 1.2, lifedrain: 1.8, graspingdead: 1.8, hollowscream: 2, raisehollow: 2.4, phylacterycall: 1.3, burstopen: 1.8,
+  // the Dune Sea (2026-12-01): pirates, the hydra and its young, earth and fire, the shop's gear, the ship
+  "spawn-pirate": 1.6, "death-pirate": 1.4, "spawn-captain": 2.2, "death-captain": 1.8, "spawn-beast": 1.3, "death-beast": 1.4,
+  "spawn-stone": 1.6, "death-stone": 1.8, "spawn-flame": 1.3, "death-flame": 1.3, "spawn-hydra": 3.2, "death-hydra": 4.5,
+  musket: 2, captainpistol: 1.4, harpoon: 1.2, powderbomb: 2, rally: 2.2, hydrabite: 0.9, firebreath: 2.2, sanddive: 1.6,
+  stoneslam: 1, tremor: 2.2, flametouch: 0.9, grapple: 2, frostflask: 1.3, swivelgun: 2,
+  "map-sail": 2.4, "map-boiler": 2.6, "map-boon": 2.4, "map-relic": 2,
 };
 /** A setting for a sound: its own entry, else its family's (the part before the hyphen), else the default. */
 function setting(table: Record<string, number>, name: string, dflt: number) {
@@ -93,6 +100,8 @@ function setting(table: Record<string, number>, name: string, dflt: number) {
 /** The last sounds asked for and where each came from; lets a test check that files are used without hearing them. */
 export const sfxLog: { name: string; source: "file" | "synth" }[] = [];
 export function soundNames() { return [...samples.keys()]; }
+/** Whether a recording of this name is loaded (so a caller can play it once instead of a pattern of general sounds). */
+export const hasSound = (name: string) => samples.has(name.toLowerCase());
 /** Files in the sounds folder that were left out because they are silent or too faint (for tests and tidying up). */
 export const ignoredFiles: string[] = [];
 /** For tests: every loaded recording with the part of it that plays (seconds) and its gain. */

@@ -225,3 +225,42 @@ Unless shown otherwise each prompt ended with "very loud and close up, punchy, n
 | `hollowscream` | Banshee scream, an instant piercing hollow shriek from a dead throat that echoes through a cavern, about one and a half seconds, very loud and close up, no music |
 | `raisehollow` | Summoning skeletons, a low chanted incantation then bones rattling and assembling as two skeletons rise from the ground, about two seconds, very loud and close up, no music |
 | `phylacterycall` | Soul pulled back, a reversed ghostly whoosh rushing inward and snapping shut with a glassy chime, about one second |
+
+## Eighth round (2026-12-01): the Dune Sea, the shop's gear, the ship
+
+Recorded after the DM said "Also you can use credits to make the sounds". Until then the pirates, the hydra and the
+elementals borrowed the hive's recordings (an insect's death cry, the pit fiend's fire and roar, the cave-in).
+31 generations, about 2,100 credits; 14,024 left on the account afterwards.
+
+| File | Prompt used |
+|---|---|
+| `death-pirate` | Pirate death cry: a rough man's short pained shout cut off, then his body hitting wooden deck boards with a heavy thud. About one second. Very loud and close up, punchy, no music |
+| `spawn-pirate` | Pirates boarding: an iron grappling hook clanking onto a wooden rail, then heavy boots thumping onto deck boards and a gruff shout. About one and a half seconds. Very loud and close up, no music |
+| `death-beast` | Reptile beast dying: a young serpent's hissing shriek fading as it slides down into dry sand with a soft rushing hiss. About one second. Very loud and close up, creature sound design, no music |
+| `spawn-beast` | Serpent bursting out of dry sand: sand erupting and pouring off scales, then a sharp reptile hiss. About one second. Very loud and close up, punchy, no music |
+| `death-stone` | Stone creature crumbling: a rock golem breaking apart, cracking stone and a cascade of rubble and gravel hitting the ground. About one and a half seconds. Very loud and close up, no music |
+| `spawn-stone` | Rock grinding open: heavy stone slabs grinding and splitting apart, a deep rumble, gravel trickling. About one and a half seconds. Very loud and close up, no music |
+| `death-flame` | Fire creature dying: a living flame guttering out with a sharp hiss of steam and a last crackle of embers. About one second. Very loud and close up, no music |
+| `spawn-flame` | Flames roaring up from a crack in the rock: a burst of fire whooshing upward with crackling embers. About one second. Very loud and close up, punchy, no music |
+| `spawn-hydra` | Hydra rising out of the sand: several huge reptile roars overlapping from many throats, sand pouring off a giant body, a deep rumble. About three seconds. Cinematic monster, very loud and close up, no music |
+| `death-hydra` | Hydra death roar: a huge many-voiced reptile roar breaking into gurgles, then a massive body collapsing into sand. About four seconds. Cinematic monster, very loud and close up, no music |
+| `spawn-captain` | Pirate captain arriving: a flintlock pistol fired into the air, then a woman's commanding battle shout and her crew cheering. About two seconds. Very loud and close up, no music |
+| `death-captain` | Woman pirate captain falling: a fierce woman's pained cry, a sabre clattering on wooden deck boards, a heavy fall. About one and a half seconds. Very loud and close up, no music |
+| `musket` | Flintlock musket shot: a flint snap, a hiss of the priming pan, then a deep heavy black-powder boom with a short echo. About one and a half seconds. Very loud and close up, no music |
+| `captainPistol` | Flintlock pistol shot: a quick flint click and a sharp black-powder bang, short and punchy. About one second. Very loud and close up, no music |
+| `harpoon` | Harpoon throw: a heavy barbed harpoon thrown hard, rope whizzing out behind it, a solid thunk as it strikes. About one second. Very loud and close up, punchy, no music |
+| `powderBomb` | Grenade blast: a fizzing fuse sputtering, then a sharp loud bang of a black powder grenade bursting, clay shards rattling. About one and a half seconds. Very loud and close up, punchy, no music (the first wording, "Black powder bomb: a short fizzing fuse...", came back near-silent four times out of four) |
+| `rally` | Pirate rally cry: a captain bellowing a war cry and a crew of rough sailors roaring back and banging their weapons. About two seconds. Very loud and close up, no music |
+| `hydraBite` | Huge reptile jaws snapping shut: a giant serpent's bite, a crunch of teeth and a short hiss. Under one second. Very loud and close up, punchy, no music |
+| `fireBreath` | Monster fire breath: a huge roaring gout of flame blasting out of a beast's throat, crackling fire. About two seconds. Very loud and close up, no music |
+| `sandDive` | Giant serpent diving into sand: a huge body plunging into dry sand with a deep rushing hiss, sand pouring after it. About one and a half seconds. Very loud and close up, no music (three takes: one came back too faint and was deleted) |
+| `stoneSlam` | Stone fist slam: a massive rock fist smashing down, a deep crunching impact and a spray of gravel. Under one second. Very loud and close up, punchy, no music (three takes: one came back too faint and was deleted) |
+| `tremor` | Earthquake tremor: the ground heaving under your feet, a deep rumble and cracking rock for a moment. About two seconds. Very loud and close up, no music |
+| `flameTouch` | Fiery touch: a burning hand striking a person, a sharp sizzle and a whoomp of flame. Under one second. Very loud and close up, punchy, no music |
+| `grapple` | Mechanical grappling hook launch: a spring-loaded gun firing a hook, a steel cable whirring out, a clank as it catches, then a fast whoosh of swinging. About two seconds. Very loud and close up, no music |
+| `frostFlask` | Frost flask shattering: a glass bottle smashing, then a crackling burst of ice freezing over. About one second. Very loud and close up, punchy, no music |
+| `swivelGun` | Small deck cannon firing: a swivel gun's sharp heavy boom and a scatter of grapeshot whistling away. About one and a half seconds. Very loud and close up, no music |
+| `map-sail` | Steam paddlewheel ship under way: two big paddlewheels churning through sand, a rhythmic chuff of steam and a hiss from the stacks. About two seconds. Very loud and close up, no music |
+| `map-boiler` | Steam boiler bursting: a loud metallic bang, a scream of escaping steam and rattling pipes. About two seconds. Very loud and close up, no music |
+| `map-boon` | Power awakening: a deep resonant magical swell rising into a bright shimmering chord. About two seconds. Very loud and close up, no melody |
+| `map-relic` | Ancient relic found: a heavy stone lid grinding open and a deep mystical chime ringing out. About one and a half seconds. Very loud and close up, no music |

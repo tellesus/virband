@@ -6,7 +6,7 @@ import type { LoreCard } from "../shared/types";
 import { PARTY_MAX, ROSTER, TEMPLATES } from "../shared/data";
 import { HIVE_AT, lakeAt, riverCurve } from "../shared/chart";
 import { artUrl, HERO_COLOR } from "./render";
-import { sfx } from "./sfx";
+import { sfx, hasSound } from "./sfx";
 import { mapDeps, partyHtml, setPartyContext, wireParty } from "./mapui";
 import type { Me } from "./mapui";
 
@@ -57,7 +57,9 @@ export function playChartEvents(events: any[]) {
   for (const e of events) {
     if (e.t !== "chart") continue;
     switch (e.what) {
-      case "sail": [0, 300, 600].forEach((d) => setTimeout(() => sfx("step", "map-move"), d)); wrecks = 0; sailed = true; break;
+      case "sail": // her paddlewheels if that is recorded, else the marching steps of the hive map
+        if (hasSound("map-sail")) sfx("step", "map-sail"); else [0, 300, 600].forEach((d) => setTimeout(() => sfx("step", "map-move"), d));
+        wrecks = 0; sailed = true; break;
       case "card":
         if (e.card === "wreck") {
           // (a long voyage can pass more than one: each is heard in its turn)
@@ -69,7 +71,7 @@ export function playChartEvents(events: any[]) {
       case "roll":
         roll = { n: e.n, die: e.die, broke: !!e.broke, until: now + (e.broke ? 5200 : 4200) };
         sfx("click");
-        setTimeout(() => (e.broke ? sfx("boom", "map-rubble") : sfx("dash", "map-climb")), 700);
+        setTimeout(() => (e.broke ? sfx("boom", ["map-boiler", "map-rubble"]) : sfx("dash", ["map-sail", "map-climb"])), 700);
         break;
       case "crave": // a second dose of royal jelly in one day: does it take hold?
         roll = { n: e.n, die: e.die, broke: !!e.addicted, until: now + 6000, crave: e.on };

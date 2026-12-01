@@ -46,7 +46,16 @@ $map = [ordered]@{
   '^Pressurized' = 'glitchspray'; '^Metal_casing' = 'glitchburst';
   '^Lich_awakening' = 'spawn-lich'; '^Final_banish' = 'death-lich'; '^Bones_clatter' = 'lichcollapse'; '^Crystal_urn' = 'death-phylactery';
   '^Necrotic_bolt' = 'gravebolt'; '^Wet_glob' = 'rotbloom'; '^Vampiric' = 'lifedrain'; '^Hands_of' = 'graspingdead';
-  '^Banshee' = 'hollowscream'; '^Summoning' = 'raisehollow'; '^Soul_pulled' = 'phylacterycall'
+  '^Banshee' = 'hollowscream'; '^Summoning' = 'raisehollow'; '^Soul_pulled' = 'phylacterycall';
+  # eighth round (2026-12-01): the Dune Sea (pirates, the hydra and its young, earth and fire), the shop's gear, the ship
+  '^Pirate_death' = 'death-pirate'; '^Pirates_boarding' = 'spawn-pirate'; '^Reptile_beast' = 'death-beast'; '^Serpent_bursting' = 'spawn-beast';
+  '^Stone_creature' = 'death-stone'; '^Rock_grinding' = 'spawn-stone'; '^Fire_creature' = 'death-flame'; '^Flames_roaring' = 'spawn-flame';
+  '^Hydra_rising' = 'spawn-hydra'; '^Hydra_death' = 'death-hydra'; '^Pirate_captain' = 'spawn-captain'; '^Woman_pirate' = 'death-captain';
+  '^Flintlock_musket' = 'musket'; '^Flintlock_pistol' = 'captainPistol'; '^Harpoon_throw' = 'harpoon'; '^Black_powder' = 'powderBomb'; '^Grenade_blast' = 'powderBomb';
+  '^Pirate_rally' = 'rally'; '^Huge_reptile' = 'hydraBite'; '^Monster_fire' = 'fireBreath'; '^Giant_serpent' = 'sandDive';
+  '^Stone_fist' = 'stoneSlam'; '^Earthquake' = 'tremor'; '^Fiery_touch' = 'flameTouch';
+  '^Mechanical_grap' = 'grapple'; '^Frost_flask' = 'frostFlask'; '^Small_deck' = 'swivelGun';
+  '^Steam_paddle' = 'map-sail'; '^Steam_boiler' = 'map-boiler'; '^Power_awakening' = 'map-boon'; '^Ancient_relic' = 'map-relic'
 }
 $dl = Join-Path $env:USERPROFILE "Downloads"
 $files = Get-ChildItem $dl -Filter *.mp3 | Where-Object { $_.Name -match '_#(\d)-\d+( \(\d+\))?\.mp3$' }

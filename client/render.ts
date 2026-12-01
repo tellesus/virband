@@ -285,7 +285,7 @@ export function playEvents(events: any[], units: ViewUnit[]) {
           flashScreen(at + 120, "255,225,150", 0.22, 320);
           later(at + 160, () => { for (const p of e.tiles) if (Math.random() < 0.45) spray(p.x, p.y, 3, PARTICLE_COLORS.fire, { speed: 1.4, life: 700, size: 0.06, glow: true, up: 1.6, grav: -1.5 }); });
         }
-        sfxAt(sun ? "sunbeam" : gun ? "boom" : "whoosh", at);
+        sfxAt(sun ? "sunbeam" : gun ? "boom" : "whoosh", at, gun ? "swivelGun" : undefined);
         cursor += sun ? 620 : 300;
         break;
       }

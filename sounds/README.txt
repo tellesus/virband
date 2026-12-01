@@ -132,5 +132,18 @@ More exact sounds (all optional; each falls back to the general sound above, or 
     fall  sink                                     shoved into a pit, caught in quicksand
     snare  spores  collapse                        the three traps going off
 
+  The Dune Sea (2026-12-01)
+    death-pirate  spawn-pirate         any pirate dying, or coming aboard (a captain tries death-captain / spawn-captain first)
+    death-beast  spawn-beast           a hydra hatchling dying, or coming up out of the sand
+    death-stone  spawn-stone           a thing of earth crumbling, or the rock opening for it
+    death-flame  spawn-flame           a thing of fire going out, or fire roaring up out of a crack
+    spawn-hydra  death-hydra           the hydra's roar when combat begins, and its death
+    musket  captainPistol  harpoon  powderBomb  rally         the pirates' attacks, by ability name
+    hydraBite  fireBreath  sandDive                           the hydra's bite, breath and dive
+    stoneSlam  tremor  flameTouch                             the elementals' attacks
+    grapple  frostFlask  swivelGun                            the grappling hook, a frost flask, the Felis Margarita's swivel gun
+    map-sail  map-boiler                                      the Felis Margarita under way (also a clean outrun), and her boiler bursting
+    map-boon  map-relic                                       a round of boons, and a relic found
+
 After adding or changing a file, everyone refreshes the page. No restart needed.
 Remove the file to go back to the built-in sound. The speaker button in the top right corner still mutes everything.
