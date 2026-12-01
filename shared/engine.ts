@@ -2667,9 +2667,11 @@ function roomCleared(g: Game) {
     }
   }
   r.items = [];
-  // Behind a boss lies its hoard, by the boss's challenge rating.
-  if (r.kind === "boss" && anyHero) {
-    const boss = TEMPLATES[g.delve!.site ? SITES[g.delve!.site]?.boss ?? "" : bossRoomBoss(g)];
+  // Behind a boss of the hive lies its hoard, by the boss's challenge rating. (Not a dungeon's boss at sea: the draft
+  // the DM had built on 2026-12-01 kept a dungeon's reward to boons and the boss's own relic. At CR 14-15 a hoard is
+  // 8d8 x 1000 gold, three times over a campaign: his to add if he wants it.)
+  if (r.kind === "boss" && anyHero && !g.delve!.site) {
+    const boss = TEMPLATES[bossRoomBoss(g)];
     const hoard = rollGold(g, "hoard", boss?.cr ?? 11);
     gainGold(g, hoard);
     g.ledger.lines.push(`The ${boss?.name ?? "guardian"}'s hoard: ${hoard.toLocaleString("en-US")} gold.`);
@@ -3229,7 +3231,7 @@ export function nextRoom(g: Game): Result {
     carry[hu.id] = { hp, keepUses };
   }
   d.index++;
-  if (d.sites) { d.site = d.sites[d.index]; delete d.wave; delete d.waveRound; delete d.waveFresh; } // (a dungeon at sea: its next place)
+  if (d.sites) { d.site = d.sites[d.index]; delete d.wave; delete d.waveRound; delete d.waveFresh; delete d.gunFired; } // (a dungeon at sea: its next place, and the swivel gun reloaded)
   (g as any)._carry = carry;
   buildRoom(g, false);
   return { ok: true, events: EV };

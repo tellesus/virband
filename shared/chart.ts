@@ -70,7 +70,7 @@ export const DUNGEONS: Record<string, { name: string; site: string; blurb: strin
 export const PLACE_INFO: Record<string, { name: string; blurb: string }> = {
   home: { name: "Sanspire", blurb: "Home port: the trade ring at the edge of the Thri-Kreen city. Rest here, and walk from here to the hive." },
   port: { name: "Midhaven", blurb: "The far port, on Lake Desire. The church of Celenthia mends anyone who asks, and asks nothing for it." },
-  dungeon: { name: "A dungeon", blurb: "Stable rock. Winning here teaches every hero a boon." },
+  dungeon: { name: "A dungeon", blurb: "Stable rock. Three rooms, one after another, and its boss at the end. Winning here teaches every hero a boon." },
   outcrop: { name: "An outcropping", blurb: "Bare rock the sand has uncovered, for now. One fight, and gems in the stone for whoever is left." },
   sand: { name: "Open sand", blurb: "Nothing here but a mark on the chart. If there was rock, the sand has it now." },
   unknown: { name: "Uncharted", blurb: "A mark on the chart. Nobody aboard knows what is there until it is sighted from the next stop." },

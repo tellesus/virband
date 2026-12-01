@@ -185,7 +185,7 @@ and says so, and the game never throws a map away for you.
   section "The stranded ship" below) and the repair costs a day. There is no other limit on outrunning.
 - **Going ashore.** At a dungeon or an outcropping the panel offers **Go ashore**. Each dungeon is **three rooms**,
   fought one after another (see "The three dungeons" below). Winning one takes the rest of the day, teaches **every
-  hero a boon**, and its boss's hoard holds the boss's own relic. A small outcropping is the "Go ashore" fight and its
+  hero a boon**, and its boss leaves its own relic (no gold hoard, as the draft had it). A small outcropping is the "Go ashore" fight and its
   gems, nothing more. (A chart drawn before 2026-12-01 keeps its dungeons as the one fight each they were: the fight
   alongside, the fire hydra, an outcropping, each with 6 more budget than from the lobby.)
 - **Fights at sea are part of the campaign.** The whole party goes in with the wounds, boons and relics it has. A win
@@ -223,7 +223,9 @@ Not built yet: anything for the ship's crew of four, and primitive Vir and Vir-i
 Each dungeon is three rooms, like a node of the hive: a skirmish, an elite room, then its boss. Between rooms the
 party gets 40% of its health back and anything once a delve stays spent. Breaking off ("Break off…" between rooms, or
 the Abandon button) keeps what was taken but wins nothing: next time the dungeon starts again from its first room. A
-stash or gems the party carried out are not laid out again. The whole dungeon is one day. Your budget in each room is
+stash or gems the party carried out are not laid out again. The whole dungeon is one day. The swivel gun, if fitted, is
+loaded again in every room. A dungeon's boss carries its purse like any monster you place, but leaves no hoard (a hive
+boss's hoard at CR 14-15 is about 36,000 gold, three times over: say if you want it). Your budget in each room is
 the number below plus 2 for every round of boons won at sea.
 
 | Dungeon | Room 1 | Room 2 | Room 3 |

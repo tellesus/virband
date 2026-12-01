@@ -530,7 +530,7 @@ const A: AbilityDef[] = [
     param: { atk: 3, turns: 3 },
   },
   {
-    id: "broadside", name: "Broadside", icon: "💥", cost: "action", target: "tile", range: 16, kind: "layGun",
+    id: "broadside", name: "Broadside", icon: "💥", cost: "action", target: "tile", range: 30, kind: "layGun",
     desc: "The crew lays its gun on a line of 5 tiles across the deck, which everyone sees. When the pirates' next turn begins the gun fires along it: 6d10 bludgeoning to everyone standing on those tiles, pirates too (DC 16 for half). Kill the crew and its gun is silent.",
     param: { len: 5, dmg: "6d10", type: "bludgeoning", dc: 16, op: "broadside" },
   },
@@ -1154,7 +1154,7 @@ export const SITES: Record<string, SiteDef> = {
     lost: "The party has fallen. The Commodore has the Felis Margarita.",
     titles: { won: "THE COMMODORE FALLS", fled: "THE FELIS MARGARITA BREAKS AWAY", lost: "THE SHIP IS TAKEN" },
     notes: {
-      won: "The pirates of this stretch of sand have no commodore now. Her cabin had a hoard in it, and something of hers is worth keeping.",
+      won: "The pirates of this stretch of sand have no commodore now, and something of hers is worth keeping.",
       fled: "She is a blockade runner: she runs. The party keeps what it took.",
       lost: "The party is beaten on its own deck. Half the coin from this fight is lost with it.",
     },
@@ -1248,7 +1248,7 @@ export const SITES: Record<string, SiteDef> = {
     lost: "The party has fallen at the heart of the rock.",
     titles: { won: "THE EFREET IS BANISHED", fled: "BACK TO THE SHIP", lost: "LEFT ON THE ROCK" },
     notes: {
-      won: "The rock is cooling. Where the efreet rose there is a hoard, and something of his that still burns.",
+      won: "The rock is cooling. Where the efreet rose, something of his still burns.",
       fled: "Up the gangway and away. The party keeps what it took.",
       lost: "The party is beaten on burning rock. Half the coin from this fight is lost with it.",
     },

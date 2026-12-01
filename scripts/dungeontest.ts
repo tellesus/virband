@@ -107,7 +107,8 @@ function winRoom(g: Game) { begin(g); let k = 0; while (g.phase !== "cleared" &&
   check("the last room is the hydra's, with the draft's 12 to spend and no boss of the hive in it", g.delve!.site === "hydra" && !!hy && g.budget === 12 && !g.units.some((u) => BOSSES.includes(u.templ)), g.budget);
   winRoom(g);
   const m = g.campaign.map!, ch = g.campaign.chart!;
-  check("winning it wins the dungeon: the hydra's hoard is the party's", g.phase === "delveEnd" && g.delve!.result === "victory" && g.log.some((l) => /Behind the Fire Hydra lies its hoard/.test(l)) && g.campaign.inventory.gold > goldBefore);
+  check("winning it wins the dungeon; a sea boss leaves no hoard (the reward is boons and its relic)", g.phase === "delveEnd" && g.delve!.result === "victory" && !g.log.some((l) => /lies its hoard/.test(l)));
+  void goldBefore;
   check("the relic is the hydra's own: Hydra's Blood", (m.relics ?? []).some((r) => r.id === "r_hydra"));
   check("the place is cleared, every hero owes a boon, and the day is gone", ch.places[place].cleared === true && Object.values(m.owed ?? {}).every((n) => n >= 1) && ch.day === 1, ch.day);
   leaveDelve(g);
@@ -128,6 +129,7 @@ function winRoom(g: Game) { begin(g); let k = 0; while (g.phase !== "cleared" &&
   const knife = heroes(g).find((h) => h.templ === "knife")!;
   const pir = spawnUnit(g, "pirate", { x: knife.pos.x + 1, y: knife.pos.y })!;
   const before = hitBonus(g, pir, knife);
+  const zaxBefore = hitBonus(g, pir, heroes(g).find((h) => h.templ === "zaxon")!);
   endPlayersPhase(g);
   // (near enough to see and name him: the first free tile beside him that works)
   let r: any = { ok: false, error: "nowhere" };
@@ -138,7 +140,8 @@ function winRoom(g: Game) { begin(g); let k = 0; while (g.phase !== "cleared" &&
   }
   check("a price on Knife Handle's head: every pirate is 3 better to hit him", r.ok && hitBonus(g, pir, knife) === before + 3 && hitBonus(g, crews[0], knife) === before + 3, r.error);
   const zax = heroes(g).find((h) => h.templ === "zaxon")!;
-  check("and only him", hitBonus(g, pir, zax) === hitBonus(g, pir, zax) && !zax.status.bounty);
+  check("and only him", hitBonus(g, pir, zax) === zaxBefore && !zax.status.bounty);
+  check("a gun crew's gun reaches anywhere on the deck, stern to bow", crews.every((c) => ABILITIES.broadside.range >= Math.max(...heroes(g).map((h) => Math.max(Math.abs(h.pos.x - c.pos.x), Math.abs(h.pos.y - c.pos.y))))));
   // lay a gun on Zaxon's column
   zax.pos = { x: 15, y: g.room!.start[0].y > 9 ? 10 : 9 };
   const r2 = act(g, crews[0], "broadside", { target: zax.pos });
@@ -167,6 +170,17 @@ function winRoom(g: Game) { begin(g); let k = 0; while (g.phase !== "cleared" &&
   endDmPhase(g); endPlayersPhase(g);
   check("a dead crew's gun does not fire", !g.log.slice(-30).some((l) => /Gun Crew's gun fires/.test(l)) || byTempl(g, "gunCrew").length === 1);
   void h0;
+}
+
+// the Felis Margarita's swivel gun has its one shot in each room of a dungeon
+{
+  const { g } = atDungeon("anchorage", 71);
+  g.campaign.chart!.ship = { gun: true };
+  chartLand(g, MAIN);
+  g.delve!.gunFired = true; // (fired in the first room)
+  winRoom(g); nextRoom(g); winRoom(g); nextRoom(g);
+  const fahar = heroes(g).find((h) => h.templ === "fahar")!;
+  check("fired in the first room, the swivel gun is loaded again on the flagship", g.delve!.site === "flagship" && !g.delve!.gunFired && fahar.uses.swivelGun === 1, fahar.uses.swivelGun);
 }
 
 // ================================================================ 5. the yearling
