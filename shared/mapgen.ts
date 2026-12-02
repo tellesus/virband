@@ -143,7 +143,8 @@ function tryOutcrop(site: string, seed: number, kind: RoomKind): Room | null {
   const start: Pos[] = [{ x: 2, y: 9 }, { x: 1, y: 8 }, { x: 1, y: 10 }, { x: 3, y: 8 }];
   const far = (x: number, y: number, n: number) => start.every((s) => Math.max(Math.abs(s.x - x), Math.abs(s.y - y)) >= n);
   // pools of open sand in the rock
-  const pools = 2 + Math.floor(rnd() * 2);
+  const dealt = 2 + Math.floor(rnd() * 2);
+  const pools = SITES[site]?.pools ?? dealt; // (Entheranax's hoard has more: the sand is air to him)
   for (let i = 0; i < pools; i++) {
     const cx = 8 + rnd() * 15, cy = 4 + rnd() * 10, rad = 1.2 + rnd() * 0.9;
     for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) if (Math.hypot(x - cx, (y - cy) * 1.15) < rad && far(x, y, 5)) at(x, y).t = "dune";

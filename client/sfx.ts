@@ -70,6 +70,7 @@ const LEVEL: Record<string, number> = {
   trickle: 0.3, burstopen: 0.8,
   "spawn-hydra": 0.95, "death-hydra": 1, "spawn-captain": 0.8, rally: 0.8, firebreath: 0.85, tremor: 0.9, swivelgun: 0.8, // the Dune Sea (2026-12-01)
   "spawn-commodore": 0.95, "death-commodore": 1, "spawn-efreet": 0.95, "death-efreet": 1, broadside: 0.9, pillaroffire: 0.9, risingheat: 0.6, laygun: 0.7, // the dungeons
+  "spawn-entheranax": 1, "death-entheranax": 1, lightningbreath: 0.9, lightningstrike: 0.85, charge: 0.6, "death-arcsentinel": 0.9, // Entheranax
 };
 /** Longest each recorded sound may play, in seconds; a longer clip fades out here. Anything not listed gets 2. */
 const MAXLEN: Record<string, number> = {
@@ -96,6 +97,9 @@ const MAXLEN: Record<string, number> = {
   // the three dungeons (2026-12-01): the Commodore and her guns, the efreet and his fire
   "spawn-commodore": 3.2, "death-commodore": 2.4, "spawn-efreet": 3.2, "death-efreet": 3.6, broadside: 2.4, laygun: 1.6, priceonhead: 1.6,
   efreetscimitar: 1.1, hurlflame: 1.3, pillaroffire: 2.2, risingheat: 2,
+  // Entheranax and his lair (2026-12-01)
+  "spawn-entheranax": 3.2, "death-entheranax": 3.6, lightningbreath: 2.4, dragonrend: 1.1, sandflight: 2, lightningstrike: 2.2, charge: 2,
+  greed: 1.6, sentinelblade: 1.2, "death-arcsentinel": 3, relicglass: 1.8, wyrmlingbreath: 1.2,
 };
 /** A setting for a sound: its own entry, else its family's (the part before the hyphen), else the default. */
 function setting(table: Record<string, number>, name: string, dflt: number) {

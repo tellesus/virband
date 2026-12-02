@@ -1,7 +1,7 @@
 import type { Campaign, Chart, ChartLane, Game, Item, Pos, Trap, Fx, Phase, Unit, HeroStats, HexKind, LoreCard, MapHex, MapPath, Overworld, Instr, SeaKind } from "./types";
-import { ABILITIES, ADAPTATIONS, TEMPLATES, headsOf } from "./data";
+import { ABILITIES, ADAPTATIONS, ENTHERANAX, TEMPLATES, headsOf } from "./data";
 import { alive, isHero, visibleSet, conduits, surgeIn, DEVICE, lichOf, wavesOf, waveIn, expeditionMap, SEA_RULES } from "./engine";
-import { CHART_PLAN, DUNGEONS, PLACE_INFO, TRAVEL_INFO, canLand, chartMoves, daysToGeneration, hasLanes, placeLook, tripBetween } from "./chart";
+import { CHART_PLAN, DUNGEONS, PLACE_INFO, TRAVEL_INFO, canLand, chartMoves, daysToGeneration, dragonOffer, hasLanes, placeLook, tripBetween } from "./chart";
 import { GOODS, SHOP_RULES, buyBlocked, flasksLeft, goodText, waitBlocked, waitCost } from "./shop";
 import { JELLY, addicted, dosesToday } from "./jelly";
 import { encounterFor, growthBudget, lockedParty, mapHp, mapMoves, mapParty } from "./overworld";
@@ -39,6 +39,8 @@ export interface ViewUnit {
   done: boolean;
   hidden?: boolean;
   burrowed?: boolean;
+  /** Entheranax fighting for the party: his turns still to come, this one included. */
+  hiredLeft?: number;
   /** A many-headed thing (the fire hydra): how many heads it has now. Everyone can count them. */
   heads?: number;
   down?: boolean;
@@ -98,6 +100,8 @@ export interface View {
     /** DM only: the tiles the party has not seen yet (the DM's own `tiles` show them all). */
     unknown?: number[];
     gun?: Pos; // the ship's swivel gun, when she carries one
+    /** Entheranax's hoard: the patches where lightning strikes when his side's next turn begins (everyone sees them). */
+    charged?: Pos[][];
   };
   units: ViewUnit[];
   log: string[];
@@ -177,6 +181,8 @@ export interface ViewChart {
   shifts: number;
   /** The DM's cards, to rewrite: the two ports and the strange sights. */
   cards?: { queen: LoreCard; midhaven: LoreCard; sights: LoreCard[] };
+  /** Entheranax, once the party has met him: `offer` while his offer is on the table (met on the way, or off his lair). */
+  dragon?: { offer: "met" | "lair" | null; price: number; paid: boolean; called: boolean; dead: boolean; lair?: number };
   /**
    * What gold buys, once the expedition has begun (shop.ts). `here`: sold where the ship lies. `why`: the reason it
    * cannot be bought right now, in words. `left`: how many of a thing that restocks are still for sale.
@@ -284,6 +290,10 @@ function makeChartView(g: Game, ch: Chart, isDm: boolean): ViewChart {
     ...(hasLanes(ch) ? {} : { reach: CHART_PLAN.dayReach }),
     shifts: ch.shifts,
     ...(isDm ? { cards: ch.cards } : {}),
+    ...(ch.dragon && (ch.dragon.met || ch.event?.card === "dragon") ? { dragon: {
+      offer: dragonOffer(ch), price: ENTHERANAX.price, paid: !!ch.dragon.paid, called: !!ch.dragon.called, dead: !!ch.dragon.dead,
+      ...(ch.dragon.lair !== undefined ? { lair: ch.dragon.lair } : {}),
+    } } : {}),
     ...(ch.started ? {
       shop: {
         goods: GOODS.map((gd) => {
@@ -353,7 +363,7 @@ function growthView(m: Overworld, isDm: boolean): NonNullable<ViewMap["growth"]>
 }
 
 const CODE: Record<string, string> = {
-  sand: "s", wall: "w", climb: "c", rubble: "r", quicksand: "q", acid: "a", pit: "p", mouth: "m", dune: "d", magma: "l",
+  sand: "s", wall: "w", climb: "c", rubble: "r", quicksand: "q", acid: "a", pit: "p", mouth: "m", dune: "d", magma: "l", glass: "g",
 };
 
 export function makeView(g: Game, role: "dm" | "player" | "spectator", heroId?: string): View {
@@ -388,6 +398,7 @@ export function makeView(g: Game, role: "dm" | "player" | "spectator", heroId?: 
       imbue: u.imbue, smite: u.smite, owner: u.owner, manual: u.manual, isObject: u.isObject, form: u.form, mounted: u.mounted,
       tags: u.tags,
       ...(u.tags.includes("heads") ? { heads: headsOf(u) } : {}),
+      ...(u.hired !== undefined ? { hiredLeft: Math.max(1, u.hired - g.round) } : {}),
     };
     if (isDm) vu.ambush = u.ambush;
     if (exact) {
@@ -432,7 +443,7 @@ export function makeView(g: Game, role: "dm" | "player" | "spectator", heroId?: 
       kind: isDm ? r.kind : undefined,
       visible: visArr,
       mouths: r.mouths.filter((m) => isDm || r.explored[m.y * r.w + m.x] || vis.has(m.y * r.w + m.x)),
-      ...(r.open ? { open: true } : {}), ...(r.gun ? { gun: { ...r.gun } } : {}),
+      ...(r.open ? { open: true } : {}), ...(r.gun ? { gun: { ...r.gun } } : {}), ...(r.charged?.length ? { charged: r.charged.map((p) => p.map((q) => ({ ...q }))) } : {}),
       ...(isDm && !r.open ? { unknown: r.tiles.map((_t, i) => i).filter((i) => !r.explored[i] && !vis.has(i)) } : {}),
     };
   }

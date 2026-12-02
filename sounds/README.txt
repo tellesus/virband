@@ -154,5 +154,16 @@ More exact sounds (all optional; each falls back to the general sound above, or 
     risingHeat                         the rock turning to magma when the efreet's turn begins
     (the yearling's bite uses hydraBite; the Commodore's Flag uses rally)
 
+  Entheranax and his lair (2026-12-01)
+    spawn-entheranax  death-entheranax  his roar (when he comes up: met at sea, combat begins, or called in) and his fall
+    lightningBreath  dragonRend        his breath of lightning and his bite (a dragonborn's breath borrows lightningBreath)
+    wyrmlingBreath                     a wyrmling's smaller breath
+    sandflight                         going down into the sand, or coming up out of it
+    charge  lightningStrike            his hoard: the air charging over a patch, and the lightning striking it
+    greed                              his snarl when one of the party picks up his gold
+    sentinelBlade  death-arcSentinel   an Arcanomechanic Sentinel's greatblade, and its fall
+    relicGlass                         the Stormglass Scale fusing sand into glass
+    (kobolds and dragonborn die like pirates; the wyrmling comes up and dies like a beast of the sand)
+
 After adding or changing a file, everyone refreshes the page. No restart needed.
 Remove the file to go back to the built-in sound. The speaker button in the top right corner still mutes everything.

@@ -10,7 +10,7 @@ import {
 } from "../shared/engine";
 import { MAIN_HEROES, ROSTER, SITES, SPAWNABLE, TEMPLATES, siteRoster } from "../shared/data";
 import {
-  CHART_PLAN, DUNGEONS, HOME, PORT, chartBegin, chartChurch, chartClose, chartDiscard, chartFight, chartLand, chartMoves, chartOpen, chartOutrun,
+  CHART_PLAN, DUNGEONS, HOME, PORT, chartBegin, chartChurch, chartClose, chartDiscard, chartDragon, chartFight, chartLand, chartMoves, chartOpen, chartOutrun,
   chartRename, chartRest, chartSail, chartSetCard, chartShow, chartSight, chartSwap, chartToHive, daysByLane, generateChart, generateRingChart, hasLanes, hiveToChart, laneBetween, lanesFrom, newChart,
   riverCurve, tripBetween, HIVE_AT, lakeAt,
 } from "../shared/chart";
@@ -109,7 +109,7 @@ const markWith = (ch: Chart, holds: string) => ch.places.find((p) => p.kind === 
     if (ch.places.length !== 8 || marks.length !== 6) bad.push(seed + ": places");
     if (ch.places[HOME].kind !== "home" || ch.places[PORT].kind !== "port") bad.push(seed + ": ports");
     const dung = marks.filter((p) => p.holds === "dungeon").map((p) => p.dungeon).sort().join();
-    if (dung !== Object.keys(DUNGEONS).sort().join()) bad.push(seed + ": dungeons " + dung);
+    if (dung !== Object.keys(DUNGEONS).filter((k) => !DUNGEONS[k].own).sort().join()) bad.push(seed + ": dungeons " + dung);
     if (marks.filter((p) => p.holds === "outcrop").length !== 3) bad.push(seed + ": outcroppings");
     if (ch.lanes.length !== 9 || ch.lanes.filter((l) => l.river).length !== 1) bad.push(seed + ": lanes");
     if (ch.places.some((p) => p.x < 40 || p.x > 960 || p.y < 40 || p.y > 600)) bad.push(seed + ": off the chart");
@@ -780,6 +780,7 @@ const markWith = (ch: Chart, holds: string) => ch.places.find((p) => p.kind === 
       // bots fight what they meet when whole, and run when ragged
       while (ch.event) {
         if (ch.event.card === "sight") { chartSight(g, "done"); continue; }
+        if (ch.event.card === "dragon") { chartDragon(g, "refuse"); continue; } // (Entheranax: sent off, his lair is charted)
         const ragged = MAIN.some((id) => mapHp(m, id) < mapMaxHp(m, id) * 0.5);
         if (ch.event.card !== "stranded" && ragged) {
           t.rolls++;

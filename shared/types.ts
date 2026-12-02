@@ -12,6 +12,7 @@ export type Terrain =
   | "pit" // impassable; shoved units fall
   | "dune" // the open Dune Sea (surface fights only): its sand holds nothing up. A monster that goes in is gone; a hero is hauled back
   | "magma" // the Burning Rock's heart: rock run molten round the efreet's fissures. Fire damage on entry and as a round ends
+  | "glass" // open sand a blue dragon's lightning has fused: solid footing, and nothing swims through it
   | "mouth"; // Vir tunnel mouth (teleport network + free spawn point)
 
 export interface Tile {
@@ -73,6 +74,8 @@ export interface Room {
   /** Where a place's guards stand when the room is built (SITES[site].guards: the Commodore's gun crews at their guns). */
   posts?: Pos[];
   site?: string;
+  /** Entheranax's hoard (SITES[site].charged): where lightning strikes when his side's next turn begins. Everyone sees it. */
+  charged?: Pos[][];
   /** The Heart's last room only: the device that beams stolen time. `last` is the round of the latest surge. */
   device?: { every: number; last?: number; silent?: boolean };
 }
@@ -131,6 +134,10 @@ export interface Unit {
   reform?: number; // the round in which he reforms beside it, when the hive's turn begins
   // ---- the Clockwork Warden
   program?: Instr[]; // what it will run when the hive's turn next begins, in order
+  // ---- Entheranax, called in by the party that paid him (chart.ts): he leaves as the players' turn of this round begins
+  hired?: number;
+  // ---- a fanatic of the Brotherhood of the Scale that has already refused to fall once
+  stood?: boolean;
 }
 
 /** A heal over time on a unit: `amt` at the end of each round, for `turns` more rounds. One per ability; recasting refreshes it. */
@@ -236,7 +243,7 @@ export interface ChartLane { a: number; b: number; days: number; river?: boolean
 /** What kind of fight at sea a delve is: at a place, on a lane, or on the stranded ship. */
 export type SeaKind = "dungeon" | "outcrop" | "travel" | "stranded";
 /** A travel card that stops the ship. `day`: which card of its voyage it was (1 is the first). */
-export interface SeaCard { card: "pirates" | "brood" | "sight" | "stranded"; sight?: number; day?: number }
+export interface SeaCard { card: "pirates" | "brood" | "sight" | "stranded" | "dragon"; sight?: number; day?: number }
 export interface Chart {
   seed: number;
   places: ChartPlace[];
@@ -271,6 +278,13 @@ export interface Chart {
   /** The dungeons are three rooms each (DUNGEONS in chart.ts). Missing on a chart drawn before 2026-12-01, whose
    *  dungeons stay the one fight each they were when it was drawn. */
   deep?: boolean;
+  /**
+   * Entheranax, the blue dragon (the DM's design of 2026-12-01): met once on the way, he offers his help for gold.
+   * at: where his lair is charted if the party meets him and does not pay; lair: that place's id once it is charted.
+   * paid: the party may call him into one fight; called: they have. dead: his lair was raided and he fell.
+   * Missing on a chart drawn before he was built.
+   */
+  dragon?: { at: { x: number; y: number }; met?: boolean; paid?: boolean; called?: boolean; dead?: boolean; lair?: number };
 }
 
 export interface HeroStats {

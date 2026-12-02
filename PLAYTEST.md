@@ -223,6 +223,21 @@ Only on a chart drawn from 2026-12-01: an older chart keeps one fight per dungeo
 - [ ] The names (the Commodore, the efreet), the yearling, and one day per dungeon are still my picks: keep, rename or change.
 - [ ] The relics: the Commodore's Flag, Hydra's Blood, the Brass Bangle. Worth having?
 
+## Entheranax (new 2026-12-01, your design; nobody has played him)
+Only on a chart drawn from 2026-12-01. Every number is mine except the price and the four rounds.
+- [ ] **The meeting**: his card comes up in the first five days. Did the table argue about paying? Is 100,000 the right price
+      for one call, against about 70,000 gold and a relic for raiding him?
+- [ ] **Calling him in**: did the table settle whose turn he was without fuss? Did four rounds of him feel worth the gold?
+- [ ] **His breath sparing the party** while hired (your yes): does it make him too easy to use well?
+- [ ] **Through the sand**: free to go under, but only before he bites. Fun to play against, or frustrating?
+- [ ] **Glass**: did anyone bait his breath across the sand to make a road? (My idea; take it out if it never matters.)
+- [ ] **Charged ground**: two patches a turn, struck next turn. Did players step out? Too much on top of everything else?
+- [ ] **The thief**: did anyone grab his gold mid-fight and regret it?
+- [ ] **The sentinels**: nothing hides near them, lightning heals them. Did the party notice he can breathe through them?
+- [ ] **Without Zaxon** my bots lose this lair almost every time. If your table has a night without him, warn them.
+- [ ] The names Brotherhood's Camp, the Gallery and the Hoard, the relic (Stormglass Scale), and the lair as a seventh mark
+      (rather than one of the six) are mine: keep or change.
+
 ## Hero checks (each player tests their own kit)
 - [ ] **Knife Handle:** drop an echo, swap with it, attack from it; feed a gem to the sword; resurrection fires once when downed.
 - [ ] **Fahar:** rifle at long range, revolvers up close, stealth works.

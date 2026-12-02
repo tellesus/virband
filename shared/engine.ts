@@ -4,7 +4,7 @@ import type {
 } from "./types";
 import { GEM_TYPES } from "./types";
 import {
-  ABILITIES, ADAPTATIONS, BOSSES, GEM_INFO, HYDRA, headCount, headsOf, regrowOf, MAIN_HEROES, PARTY_MAX, ROSTER, SITES, siteRoster, SPAWNABLE, SURFACE_UNITS, TEMPLATES, TERRAIN_COSTS, TRAP_COSTS,
+  ABILITIES, ADAPTATIONS, BOSSES, CHARGE, ENTHERANAX, GEM_INFO, HYDRA, headCount, headsOf, regrowOf, MAIN_HEROES, PARTY_MAX, ROSTER, SITES, siteRoster, SPAWNABLE, SURFACE_UNITS, TEMPLATES, TERRAIN_COSTS, TRAP_COSTS,
   TREASURE, TREASURE_COSTS, ZONES, allAbilities, kitOf, treasureGold,
 } from "./data";
 import { d20, pick, rand, randInt, rollDice } from "./rng";
@@ -86,7 +86,9 @@ export function bodyAt(g: Game, p: Pos): Unit | undefined {
   return g.units.find((u) => samePos(u.pos, p) && u.down);
 }
 
-export const isHero = (u: Unit) => u.side === "hero" && u.templ !== "echo";
+export const isHero = (u: Unit) => u.side === "hero" && u.templ !== "echo" && u.hired === undefined;
+/** Everyone standing on the party's side who can be fought: the heroes, and Entheranax while the party has him. */
+export const partyUnits = (g: Game) => g.units.filter((u) => u.side === "hero" && u.templ !== "echo" && alive(u));
 export const alive = (u: Unit) => !u.down && u.hp > 0;
 export const heroes = (g: Game) => g.units.filter((u) => isHero(u));
 export const liveHeroes = (g: Game) => g.units.filter((u) => isHero(u) && alive(u));
@@ -257,6 +259,9 @@ function applyGear(g: Game, u: Unit) {
   const flasks = g.campaign.inventory.flasks ?? 0;
   if (flasks > 0) lend("frostFlask", flasks);
   if (g.room?.gun) lend("swivelGun", g.delve?.gunFired ? 0 : 1);
+  // the bargain with Entheranax: paid for, and not yet called (one call in the whole campaign)
+  const dr = g.campaign.chart?.dragon;
+  if (dr?.paid && !dr.called && !dr.dead) lend("callEntheranax", 1);
 }
 function wearGear(g: Game, u: Unit) {
   const gear = gearOf(g.campaign.map, u.templ);
@@ -594,6 +599,14 @@ function pickUp(g: Game, u: Unit, it: Item) {
     gainGold(g, n);
     log(g, `${u.name} scoops up ${n} gold.`);
     emit({ t: "loot", pos: it.pos, kind: "gold", amount: n });
+    // in Entheranax's hoard, with him alive to see it: a thief, and he and his faithful go for them
+    const greedy = r.site && SITES[r.site]?.greed && (g.phase === "players" || g.phase === "dm") ? g.units.find((e) => e.side === "enemy" && alive(e) && hasTag(e, "greedy")) : undefined;
+    if (greedy && isHero(u) && !u.status.thief) {
+      u.status.thief = 99;
+      emit({ t: "text", pos: u.pos, msg: "Thief!", color: "#8fd8ff" });
+      emit({ t: "sfx", name: "challenge", special: "greed", pos: greedy.pos });
+      log(g, `${greedy.name} sees ${u.name} take his gold. ${u.name} is a thief now: he and his faithful are ${GREED.atk} better to hit them for the rest of the fight.`);
+    }
   }
 }
 
@@ -647,6 +660,122 @@ function risingHeat(g: Game) {
   emit({ t: "sfx", name: "erupt", special: "risingHeat", pos: got[0] });
   log(g, `The rock runs: ${got.length} more tile${got.length === 1 ? "" : "s"} of magma round the fissures (${MAGMA.dmg} fire to whoever steps in or is standing there as the round ends).`);
 }
+// ================================================================ Entheranax and his lair (the DM's design of 2026-12-01)
+/** Whoever picks up the dragon's gold in his hoard: he and his faithful are this much better to hit them. */
+export const GREED = { atk: 3 };
+/** An Arcanomechanic Sentinel's senses: nobody of the party hides within this many tiles of one. */
+export const SENTINEL_SIGHT = 10;
+/**
+ * A straight line `len` tiles long from `from` toward `to` (any angle, the way line of sight walks), stopped by rock
+ * or a tall wall. A blue dragon's breath, and the Stormglass Scale.
+ */
+export function breathTiles(g: Game, from: Pos, to: Pos, len: number): Pos[] {
+  const dx = to.x - from.x, dy = to.y - from.y, m = Math.max(Math.abs(dx), Math.abs(dy));
+  if (!m) return [];
+  const far = { x: from.x + Math.round((dx * len) / m), y: from.y + Math.round((dy * len) / m) };
+  const out: Pos[] = [];
+  for (const p of [...between(from, far), far]) {
+    const t = tileAt(g, p)?.t;
+    if (!t || t === "wall" || t === "climb") break;
+    out.push(p);
+  }
+  return out;
+}
+/** Open sand on these tiles fuses into glass. Whatever was swimming under it is forced up. Returns how many tiles. */
+function glassOver(g: Game, tiles: Pos[]): number {
+  let n = 0;
+  for (const p of tiles) {
+    const t = tileAt(g, p);
+    if (t?.t !== "dune") continue;
+    t.t = "glass";
+    n++;
+    for (const v of g.units.filter((x) => x.burrowed && samePos(x.pos, p))) erupt(g, v);
+  }
+  if (n) emit({ t: "terrain" });
+  return n;
+}
+/** A line of lightning: everyone on it (save for half), and the sand under it turned to glass. Hired, it spares the party. */
+function breathe(g: Game, u: Unit, def: AbilityDef, tiles: Pos[]) {
+  const p = def.param;
+  const hired = u.side === "hero";
+  emit({ t: "zap", id: u.id, tiles, from: { ...u.pos }, op: "breath", color: p.color ?? "#8fd8ff", big: true });
+  emit({ t: "sfx", name: "eldritchblast", special: [def.id, "lightningBreath"], pos: u.pos, id: u.id }); // (a wyrmling's and a dragonborn's borrow his until they have their own)
+  emit({ t: "shake", amount: hasTag(u, "boss") ? 6 : 3 });
+  const roll = rollDice(g, p.dmg);
+  const hit = g.units.filter((v) => v !== u && alive(v) && !v.burrowed && v.templ !== "echo" && tiles.some((q) => samePos(q, v.pos))
+    && (!hired || v.side === "enemy") && ((v.resist[p.type] ?? 1) > 0 || hasTag(v, "lightningfed")));
+  for (const v of hit) {
+    if (!g.units.includes(v) || !alive(v)) continue;
+    const saved = saveRoll(g, v, p.dc);
+    damage(g, u, v, saved ? Math.floor(roll / 2) : roll, p.type);
+  }
+  const glass = glassOver(g, tiles);
+  log(g, `${u.name} breathes lightning${hit.length ? `: ${hit.length} caught in it` : ", and it hits nothing"}${glass ? `, and ${glass} tile${glass === 1 ? "" : "s"} of open sand fuse into glass` : ""}.`);
+}
+/** Where the party may call Entheranax up: an open tile they can see, near whoever calls him. */
+export function callSpotError(g: Game, u: Unit, p: Pos): string | null {
+  const r = g.room!;
+  const t = tileAt(g, p)?.t;
+  if (!t || t === "wall" || t === "climb") return "He needs room to come up.";
+  if (dist(u.pos, p) > ENTHERANAX.callRange) return `Within ${ENTHERANAX.callRange} tiles of you.`;
+  if (!visibleSet(g).has(p.y * r.w + p.x)) return "Somewhere the party can see.";
+  if (g.units.some((o) => !o.down && samePos(o.pos, p))) return "That tile is taken.";
+  return null;
+}
+/** Entheranax goes: his rounds are up, the fight is over, or he was hurt worse than he was paid for. */
+function dismissDragon(g: Game, u: Unit, why: "time" | "won" | "hurt") {
+  g.units = g.units.filter((x) => x !== u);
+  emit({ t: "burst", pos: u.pos, color: "#8fd8ff", radius: 1 });
+  emit({ t: "text", pos: u.pos, msg: why === "hurt" ? "Gone, bleeding" : "Gone", color: "#8fd8ff" });
+  emit({ t: "sfx", name: "burrow", special: "sandflight", pos: u.pos });
+  log(g, why === "time" ? "Four rounds, as agreed. Entheranax dips his head to the party and goes down into the sand."
+    : why === "won" ? "The fight is over, and so is the bargain. Entheranax is gone into the sand."
+    : "Entheranax was paid for a fight, not a death. Bleeding, he goes down into the sand and is gone.");
+}
+/** His hoard, as his side's turn ends: two patches crackle where the party stands. Lightning strikes them next turn. */
+function chargeLair(g: Game) {
+  const r = g.room!;
+  delete r.charged;
+  if (!r.site || !SITES[r.site]?.charged || !g.units.some((u) => u.side === "enemy" && alive(u) && hasTag(u, "dragon") && hasTag(u, "boss"))) return;
+  const marks = partyUnits(g).filter((u) => !u.burrowed);
+  const out: Pos[][] = [];
+  for (let i = 0; i < CHARGE.patches && marks.length; i++) {
+    const c = marks.splice(Math.floor(rand(g) * marks.length), 1)[0].pos;
+    const tiles: Pos[] = [];
+    for (let y = c.y - CHARGE.radius; y <= c.y + CHARGE.radius; y++) for (let x = c.x - CHARGE.radius; x <= c.x + CHARGE.radius; x++) {
+      const t = tileAt(g, { x, y })?.t;
+      if (t && t !== "wall" && t !== "climb") tiles.push({ x, y });
+    }
+    out.push(tiles);
+    for (const m of marks.filter((u) => tiles.some((q) => samePos(q, u.pos)))) marks.splice(marks.indexOf(m), 1); // (the second patch is somewhere else)
+  }
+  if (!out.length) return;
+  r.charged = out;
+  emit({ t: "sfx", name: "cast", special: "charge", pos: out[0][Math.floor(out[0].length / 2)] });
+  log(g, `The air crackles over ${out.length === 1 ? "one patch" : out.length + " patches"} of the hoard. Lightning will strike there when his side's next turn begins (${CHARGE.dmg} lightning, DC ${CHARGE.dc} for half).`);
+}
+function strikeCharge(g: Game) {
+  const r = g.room!;
+  const patches = r.charged;
+  delete r.charged;
+  if (!patches?.length) return;
+  for (const tiles of patches) {
+    const roll = rollDice(g, CHARGE.dmg);
+    emit({ t: "zap", id: "charge", tiles, from: tiles[Math.floor(tiles.length / 2)], op: "strike", color: "#bfe8ff", big: true });
+    const hit = g.units.filter((v) => alive(v) && !v.burrowed && v.templ !== "echo" && tiles.some((q) => samePos(q, v.pos)) && ((v.resist.lightning ?? 1) > 0 || hasTag(v, "lightningfed")));
+    for (const v of hit) {
+      if (!g.units.includes(v) || !alive(v)) continue;
+      const saved = saveRoll(g, v, CHARGE.dc);
+      damage(g, null, v, saved ? Math.floor(roll / 2) : roll, "lightning", { label: "The lightning" });
+    }
+    glassOver(g, tiles);
+  }
+  emit({ t: "sfx", name: "hit-lightning", special: "lightningStrike", pos: patches[0][0] });
+  emit({ t: "shake", amount: 5 });
+  log(g, "Lightning strikes the charged ground.");
+  checkEnd(g);
+}
+
 /** The tiles a gun laid on `at` will sweep: a line across the deck (north to south), centred where it was laid. */
 export function gunLine(g: Game, at: Pos, len: number): Pos[] {
   const r = g.room!;
@@ -703,6 +832,13 @@ export function damage(
 ): number {
   if (tgt.hp <= 0 && !tgt.down) return 0;
   if (tgt.down) return 0;
+  if (type === "lightning" && amount > 0 && hasTag(tgt, "lightningfed")) {
+    // an Arcanomechanic Sentinel drinks lightning: it mends instead
+    const got = heal(g, null, tgt, amount);
+    emit({ t: "text", pos: tgt.pos, msg: `Drinks the lightning +${got}`, color: "#8fd8ff" });
+    log(g, `The lightning runs into the ${tgt.name} and mends it (+${got}).`);
+    return 0;
+  }
   let mult = tgt.resist[type] ?? 1;
   if (hasTag(tgt, "phylactery") && lichOf(g, tgt)) mult *= LICH.ward; // while he stands, his phylactery shrugs off half
   let dealt = Math.max(0, Math.floor(amount * mult));
@@ -766,6 +902,7 @@ function kill(g: Game, src: Unit | null, u: Unit) {
     log(g, "The echo shatters.");
     return;
   }
+  if (u.hired !== undefined) { dismissDragon(g, u, "hurt"); return; }
   if (isHero(u)) {
     // Demigod resurrection.
     if (hasTag(u, "godgift") && g.delve && !g.delve.resurrectUsed) {
@@ -801,8 +938,10 @@ function kill(g: Game, src: Unit | null, u: Unit) {
     }
     u.hidden = false;
     const craving = u.status.withdrawal; // (falling down does not cure it)
+    const thief = u.status.thief; // (nor does it make the dragon forget whose hand was in his gold)
     u.status = {};
     if (craving) u.status.withdrawal = craving;
+    if (thief) u.status.thief = thief;
     u.hots = undefined; // a heal over time ends when its hero drops: it cannot stand anyone back up
     u.actions = u.bonus = u.free = u.moveLeft = 0;
     const hs = g.ledger.heroStats[u.templ] ?? (g.ledger.heroStats[u.templ] = emptyStats());
@@ -816,6 +955,15 @@ function kill(g: Game, src: Unit | null, u: Unit) {
   if (u.templ === "lich") {
     const ph = phylacteryOf(g, u);
     if (ph) { collapseLich(g, u, ph); return; }
+  }
+  // A fanatic of the Brotherhood of the Scale will not fall the first time: it stands on until its next turn is done.
+  if (hasTag(u, "fanatic") && !u.stood && !sunk) {
+    u.stood = true;
+    u.hp = 1;
+    u.status.lastStand = 9;
+    emit({ t: "text", pos: u.pos, msg: "Will not fall!", color: "#8fd8ff" });
+    log(g, `The ${u.name} will not fall. It stands on at 1 health until its next turn is done.`);
+    return;
   }
   // Enemy death.
   g.units = g.units.filter((x) => x !== u);
@@ -1117,6 +1265,8 @@ export function hitBonus(g: Game, u: Unit, target: Unit): number {
   if (u.status.blessed) b += 3;
   if (u.status.rallied) b += 2;
   if (target.status.bounty && hasTag(u, "pirate")) b += ABILITIES.priceOnHead.param.atk; // (the Commodore has named them)
+  if (target.status.thief && (hasTag(u, "greedy") || hasTag(u, "scale"))) b += GREED.atk; // (a hand in the dragon's gold)
+  if (hasTag(u, "packtactics") && g.units.some((o) => o !== u && o.side === u.side && alive(o) && !o.isObject && o.templ !== "echo" && dist(o.pos, target.pos) <= 1)) b += 2;
   if (u.status.frightened) b -= 4;
   if (u.status.blinded) b -= 4; // (grit in the eyes: a dust mephit's last breath)
   if (u.status.withdrawal) b -= JELLY.toHit; // (royal jelly withdrawal: "considered poisoned")
@@ -1301,6 +1451,7 @@ export interface AttackParam {
   smiteable?: boolean; books?: number; pool?: boolean; corrode?: boolean; eruptBonus?: boolean; group?: string;
   guide?: boolean;
   pull?: number; // on a hit, drag the target this many tiles toward the attacker
+  sweep?: boolean; // an Arcanomechanic Sentinel: the swing goes on through whoever stands beside the target
   allActions?: boolean; // costs every attack left this turn (Eldritch Blast), not one
   ignite?: boolean; // a hit sets the target alight (burning for two rounds)
 }
@@ -1446,6 +1597,19 @@ function attackAbility(g: Game, u: Unit, def: AbilityDef, target: Unit): string 
       g.room!.fx.push({ id: newId(g, "fx"), kind: "acidpool", pos: { ...target.pos }, turns: 2 });
     }
     if (p.pull && alive(target)) pullToward(g, u, target, p.pull);
+  }
+  if (p.sweep) {
+    // an Arcanomechanic Sentinel's greatblade goes on through whoever stands beside the one it was swung at
+    const by = g.units.filter((v) => v !== target && v !== u && v.side !== u.side && alive(v) && !v.burrowed && !v.hidden && !v.isObject && v.templ !== "echo"
+      && dist(v.pos, target.pos) <= 1 && dist(origin, v.pos) <= reach).slice(0, 2);
+    for (const v of by) {
+      const nat = d20(g);
+      const total = nat + u.atk + p.atk + hitBonus(g, u, v);
+      if (nat === 1 || (nat < 20 && total < effDef(g, v))) { emit({ t: "miss", id: v.id, pos: v.pos }); continue; }
+      emit({ t: "text", pos: v.pos, msg: "Caught in the swing", color: "#ffd" });
+      damage(g, u, v, rollDice(g, p.dmg, nat === 20 ? 2 : 1), p.type, { crit: nat === 20 });
+      if (!alive(u)) break;
+    }
   }
   if (landed && target.hp > 0 && p.maneuver) {
     if (p.maneuver === "trip") {
@@ -2178,6 +2342,66 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
       log(g, `${u.name} puts a price on ${t.name}'s head: every pirate is ${def.param.atk} better to hit them for ${def.param.turns} rounds.`);
       break;
     }
+    case "breathLine": {
+      // a blue dragon's lightning (and a wyrmling's, and a dragonborn's): a straight line from it toward the tile picked
+      if (!a.target || samePos(a.target, u.pos)) return "Pick a tile to breathe toward.";
+      const tiles = breathTiles(g, u.pos, a.target, def.param.len);
+      if (!tiles.length) return "Rock is in the way.";
+      if (u.burrowed) erupt(g, u);
+      u.hidden = false;
+      breathe(g, u, def, tiles);
+      break;
+    }
+    case "glassRoad": {
+      // the Stormglass Scale (Entheranax's relic): a line of open sand fused into glass
+      if (!a.target || samePos(a.target, u.pos)) return "Pick a tile.";
+      const tiles = breathTiles(g, u.pos, a.target, def.param.len);
+      if (!tiles.some((p) => tileAt(g, p)?.t === "dune")) return "There is no open sand on that line.";
+      emit({ t: "zap", id: u.id, tiles, from: { ...u.pos }, op: "breath", color: "#bfe8ff" });
+      emit({ t: "sfx", name: "eldritchblast", special: ["relicGlass", "lightningBreath"], pos: u.pos, id: u.id });
+      const n = glassOver(g, tiles);
+      log(g, `${u.name} holds up the Stormglass Scale: ${n} tile${n === 1 ? "" : "s"} of open sand fuse into glass.`);
+      break;
+    }
+    case "layTrap": {
+      // a kobold of the Scale lays a snare beside itself: hidden like any trap, but everyone saw it kneel
+      const r = g.room!;
+      const spots = freeAdjacent(g, u.pos, 1).filter((p) => tileAt(g, p)?.t === "sand" && !r.traps.some((t) => samePos(t.pos, p))
+        && !r.items.some((i) => samePos(i.pos, p)) && !r.start.some((s) => samePos(s, p)) && !r.mouths.some((m) => samePos(m, p)));
+      if (!spots.length) return "No room to lay it.";
+      const foe = partyUnits(g).sort((x, y) => dist(x.pos, u.pos) - dist(y.pos, u.pos))[0];
+      const at = foe ? spots.sort((x, y) => dist(x, foe.pos) - dist(y, foe.pos))[0] : spots[0];
+      r.traps.push({ id: newId(g, "trap"), pos: { ...at }, kind: def.param.trap as TrapKind, revealed: false });
+      emit({ t: "text", pos: u.pos, msg: "Lays a snare", color: "#ffd25a" });
+      emit({ t: "sfx", name: "click", special: def.id, pos: u.pos, id: u.id });
+      log(g, `The ${u.name} kneels and lays something on the rock beside it.`);
+      break;
+    }
+    case "callDragon": {
+      // the bargain: Entheranax comes up where the party asks, and fights for them for four rounds (ENTHERANAX)
+      const dr = g.campaign.chart?.dragon;
+      if (!dr?.paid || dr.called || dr.dead) return "There is no bargain to call on.";
+      if (!isHero(u)) return "Only one of the party can call him.";
+      if (g.units.some((x) => x.hired !== undefined)) return "He is already here.";
+      if (!a.target) return "Pick where he comes up.";
+      const why = callSpotError(g, u, a.target);
+      if (why) return why;
+      const d = createUnit(g, "entheranax", a.target);
+      d.side = "hero";
+      d.id = "entheranax";
+      d.manual = false;
+      d.tags.push("hired");
+      d.hired = g.round + ENTHERANAX.rounds;
+      resetTurn(d);
+      g.units.push(d);
+      dr.called = true;
+      emit({ t: "spawn", id: d.id, pos: d.pos, templ: d.templ });
+      emit({ t: "burst", pos: d.pos, color: "#8fd8ff", radius: 2 });
+      emit({ t: "banner", text: "ENTHERANAX ANSWERS" });
+      emit({ t: "shake", amount: 8 });
+      log(g, `${u.name} calls in the bargain. The ground heaves, and Entheranax comes up out of it, shaking off the sand: "Four rounds," he says. "I keep my word." Any of the party may move him.`);
+      break;
+    }
     case "layGun": {
       // A gun crew lays its gun on a line across the deck. It fires when the pirates' next turn begins (fireGuns).
       if (!a.target) return "Pick a tile.";
@@ -2204,6 +2428,7 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
     }
     case "hide": {
       for (const e of enemies(g)) if (dist(e.pos, u.pos) <= 1 && !e.burrowed) return "An enemy is too close to hide.";
+      if (enemies(g).some((e) => hasTag(e, "sentinel") && alive(e) && dist(e.pos, u.pos) <= SENTINEL_SIGHT)) return `A sentinel is watching: nothing hides within ${SENTINEL_SIGHT} tiles of one.`;
       u.hidden = true;
       g.ledger.flags.hide = (g.ledger.flags.hide ?? 0) + 1;
       emit({ t: "text", pos: u.pos, msg: "Hidden", color: "#ccd" });
@@ -2548,11 +2773,17 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
     }
     case "submerge": {
       // The hydra goes under the open sand. It costs the whole turn's bites, so it is a way to get somewhere unseen
-      // or to wait out a bad round, never something to do after biting.
-      if (u.burrowed) return "It is already under the sand.";
+      // or to wait out a bad round, never something to do after biting. A blue dragon's (`free`) costs nothing, but he
+      // still has to go under before he bites; and he can come up again for nothing.
+      const free = !!def.param?.free;
+      if (u.burrowed) {
+        if (!free) return "It is already under the sand.";
+        erupt(g, u);
+        break;
+      }
       if (tileAt(g, u.pos)?.t !== "dune") return "It can only dive from open sand.";
       if (u.status.restrained || u.status.rooted) return "It is held fast.";
-      if (u.actions < (headsOf(u) || kitOf(u).actions)) return "It has already bitten this turn. A dive takes the whole turn's bites.";
+      if (u.actions < (headsOf(u) || kitOf(u).actions)) return free ? "Only before attacking this turn." : "It has already bitten this turn. A dive takes the whole turn's bites.";
       u.burrowed = true;
       emit({ t: "text", pos: u.pos, msg: "Dives", color: "#e8c98a" });
       emit({ t: "sfx", name: "burrow", special: def.id, pos: u.pos }); // the hydra's own dive, else a worm burrowing
@@ -2584,6 +2815,7 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
     inv.flasks = Math.max(0, (inv.flasks ?? 0) - 1);
     for (const h of heroes(g)) if (h.uses.frostFlask !== undefined) h.uses.frostFlask = inv.flasks;
   }
+  if (def.kind === "callDragon") for (const h of heroes(g)) if (h.uses.callEntheranax !== undefined) h.uses.callEntheranax = 0;
   if (def.kind === "gunLine") {
     g.delve!.gunFired = true;
     for (const h of heroes(g)) if (h.uses.swivelGun !== undefined) h.uses.swivelGun = 0;
@@ -2653,6 +2885,7 @@ function nextWave(g: Game, round: number, turnOver = false) {
 
 function roomCleared(g: Game) {
   const r = g.room!;
+  for (const d of g.units.filter((x) => x.hired !== undefined)) dismissDragon(g, d, "won");
   // Scavenge anything in explored territory.
   markExplored(g);
   const anyHero = liveHeroes(g)[0];
@@ -2677,6 +2910,20 @@ function roomCleared(g: Game) {
     g.ledger.lines.push(`The ${boss?.name ?? "guardian"}'s hoard: ${hoard.toLocaleString("en-US")} gold.`);
     log(g, `Behind the ${boss?.name ?? "guardian"} lies its hoard: ${hoard.toLocaleString("en-US")} gold.`);
     emit({ t: "loot", pos: anyHero.pos, kind: "gold", amount: hoard });
+  }
+  // a boss at sea with a hoard of its own (Entheranax): its row of the hoard table, and gold and gems on top
+  const sh = g.delve!.site ? SITES[g.delve!.site]?.hoard : undefined;
+  if (r.kind === "boss" && anyHero && sh) {
+    const boss = TEMPLATES[SITES[g.delve!.site!].boss ?? ""];
+    const gold = rollGold(g, "hoard", boss?.cr ?? 16) + rollDice(g, sh.bonus) * sh.bonusX;
+    gainGold(g, gold);
+    const gems: GemType[] = [];
+    for (let i = rollDice(g, sh.gems); i > 0; i--) gems.push(pick(g, GEM_TYPES));
+    for (const gm of gems) { g.campaign.inventory.gems[gm]++; g.ledger.gems[gm]++; }
+    const what = `${gold.toLocaleString("en-US")} gold and ${gems.length} gemstones (${gems.join(", ")})`;
+    g.ledger.lines.push(`${boss?.name ?? "The dragon"}'s hoard: ${what}.`);
+    log(g, `${boss?.name ?? "The dragon"}'s hoard is the party's: ${what}.`);
+    emit({ t: "loot", pos: anyHero.pos, kind: "gold", amount: gold });
   }
   g.ledger.roomsCleared++;
   g.phase = "cleared";
@@ -2797,6 +3044,7 @@ function finishSeaEncounter(g: Game) {
   if (place && d.lootTaken) place.looted = true; // (won, lost or fled: what was carried off is not laid out again)
   if (d.result === "victory") {
     if (place) place.cleared = true;
+    if (place?.dungeon === "lair" && ch.dragon) ch.dragon.dead = true; // (Entheranax raided and slain: no bargain now)
     if (sea.kind === "dungeon") {
       // the boss's own relic if it has one the party has not found, else a strong one (as a node boss's hoard in the hive)
       const boss = SITES[d.sites?.[d.sites.length - 1] ?? d.site ?? ""]?.boss;
@@ -2981,7 +3229,7 @@ export function applyAction(g: Game, actor: string, a: Action): Result {
 
 // ================================================================ phases
 function ensureHeroes(g: Game) {
-  g.units = g.units.filter((u) => !isHero(u) && u.templ !== "echo");
+  g.units = g.units.filter((u) => !isHero(u) && u.templ !== "echo" && u.hired === undefined);
 }
 
 /** An encounter on the overworld map: the room list is given outright, and the delve remembers its hex. */
@@ -3127,7 +3375,7 @@ function seedStash(g: Game, n: number) {
     let pos: Pos | undefined;
     for (let tries = 0; tries < 30 && !pos; tries++) { const c = open[Math.floor(rand(g) * open.length)]; if (!r.items.some((it) => dist(it.pos, c) < 5)) pos = c; }
     if (!pos) break;
-    r.items.push({ id: newId(g, "it"), pos, kind: "gold", amount: rollGold(g, "hoard", TREASURE.stashCr) });
+    r.items.push({ id: newId(g, "it"), pos, kind: "gold", amount: rollGold(g, "hoard", r.site && SITES[r.site]?.greed ? TREASURE.pileCr : TREASURE.stashCr) });
   }
 }
 
@@ -3254,6 +3502,7 @@ export function beginCombat(g: Game): Result {
 }
 
 function startPlayersPhase(g: Game) {
+  for (const d of g.units.filter((x) => x.hired !== undefined && g.round >= x.hired!)) dismissDragon(g, d, "time"); // (his four rounds are up)
   for (const u of g.units.filter((x) => x.side === "hero")) {
     if (u.down) continue;
     resetTurn(u);
@@ -3279,6 +3528,13 @@ export function endPlayersPhase(g: Game): Result {
   for (const w of g.units.filter((u) => u.side === "enemy" && hasTag(u, "program") && alive(u))) runProgram(g, w); // what the Warden announced last round
   fireGuns(g); // the Commodore's gun crews fire where they laid their guns
   risingHeat(g); // the efreet's rock runs molten round its fissures
+  strikeCharge(g); // lightning strikes where Entheranax's hoard was charged
+  // an Arcanomechanic Sentinel sees whoever of the party was hiding near it
+  for (const h of partyUnits(g).filter((x) => x.hidden && enemies(g).some((e) => hasTag(e, "sentinel") && dist(e.pos, x.pos) <= SENTINEL_SIGHT))) {
+    h.hidden = false;
+    emit({ t: "text", pos: h.pos, msg: "Seen!", color: "#ffd" });
+    log(g, `A sentinel's head turns: ${h.name} is seen.`);
+  }
   for (const e of g.units.filter((u) => u.side === "enemy")) {
     resetTurn(e);
     if (e.status.challenged && !e.taunt) delete e.status.challenged;
@@ -3294,6 +3550,14 @@ export function endDmPhase(g: Game): Result {
   for (const w of enemies(g).filter((u) => hasTag(u, "program"))) { autoProgram(g, w); announce(g, w); } // slots the DM left empty fill themselves
   for (const c of enemies(g).filter((u) => hasTag(u, "gunner") && !u.program?.length)) autoLay(g, c); // (a gun the DM did not lay lays itself)
   if (g.delve?.waveFresh) { g.delve.waveFresh--; if (!g.delve.waveFresh) delete g.delve.waveFresh; } // he has had a turn with the wave that came
+  // a fanatic that would not fall has had its turn: now it falls
+  for (const f of enemies(g).filter((e) => e.stood && e.status.lastStand !== undefined)) {
+    delete f.status.lastStand;
+    f.hp = 0;
+    log(g, `The ${f.name} has had its last turn. It falls.`);
+    kill(g, null, f);
+  }
+  chargeLair(g); // Entheranax's hoard: where the lightning strikes next
   tickRound(g);
   if (g.phase === "dm") {
     g.round++;

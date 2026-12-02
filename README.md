@@ -266,6 +266,66 @@ Where it lives: `shared/chart.ts` (`CHART_PLAN`: the deck, the boiler die, the h
 costs a day, days to a generation, the dungeon's extra budget), `client/chartui.ts` (the screen), `art/chart.jpg`
 (the parchment; the river, the lake and every label are drawn over it).
 
+### Entheranax, the blue dragon (built 2026-12-01)
+
+Your design (your words are in `setting/firelands.md`), built on a chart drawn from 2026-12-01 on. An older chart
+has no Entheranax.
+
+- **Meeting him.** His card is shuffled into the first five days' cards of every new chart, so the party meets him
+  early on the way somewhere. The ship stops and he makes his offer. The players answer, like buying in port:
+  **Pay him 100,000 gold**, or **Send him off**. Sent off, he goes, and his lair is charted where his wake led: a
+  seventh mark, **Entheranax's Lair**. The offer still stands there: off his lair the party can pay him instead of
+  going ashore. Once he is paid, his lair cannot be raided.
+- **The bargain.** Paid, every hero has **Call Entheranax** on the bar in every fight, anywhere (the hive too), once in
+  the whole campaign. He comes up on an open tile the party can see within 6 of whoever calls him, and fights for the
+  party for four rounds, the one he is called in included; he goes as the fifth begins. Any player at the table may
+  move him and use his abilities: you settle between you whose turn he is. His breath spares the party. Monsters fight
+  him like one of the party. Beaten to nothing, he leaves early, bleeding; he never dies for you. He is not a hero:
+  no wounds kept, no boons. Called, the bargain is spent for everyone.
+- **His lair** (if not paid), three rooms, one day, a dungeon like the other three:
+
+| Room | What is there | Your budget |
+|---|---|---|
+| **The Brotherhood's Camp** (skirmish) | Kobolds and dragonborn of the Brotherhood of the Scale; wyrmlings come up out of any open sand | 26 |
+| **The Gallery** (elite) | **Two Arcanomechanic Sentinels**, standing there free, and whatever you add | 24 |
+| **The Hoard** (boss) | **Entheranax**, one more sentinel, four piles of his gold and two gems lying about, more open sand to move through | 14 |
+
+- **Entheranax** (CR 16; 420 health, defense 19, +14 to hit, two actions, flies). **Rend**, reach 2: 2d10+7 piercing
+  and 1d10 lightning, two a turn. **Lightning Breath**, twice a fight: a straight line 12 tiles long toward the tile
+  you pick, stopped by rock, 10d10 lightning to everyone on it (DC 18 for half), **his own side too**; open sand on
+  the line fuses into **glass**, which anyone can stand on and nothing can swim under. **Through the Sand** (your rule:
+  the sand is air to him): free, from open sand, before he attacks: he goes under it, nobody can reach him, everyone
+  sees the sand move where he is, he moves through open sand only; he comes up the moment he bites or breathes, or for
+  nothing. Lightning does nothing to him.
+- **In his hoard**: **the thief**: whoever of the party picks up one of his piles while he lives is a thief for the rest
+  of the fight, and he and the Brotherhood are 3 better to hit them. **Charged ground**: as his side's turn ends, two
+  3×3 patches crackle, each round a hero, drawn for everyone; when his side's next turn begins lightning strikes them,
+  4d10 (DC 17 for half), his own side too.
+- **Blue Wyrmling** (cost 4; 65 health, defense 17): a bite of 1d10+3 and 1d10 lightning; once a fight a 6-tile breath
+  of 4d10 (DC 13); goes through the sand as he does. **Kobold of the Scale** (cost 1; 22 health): a spear; 2 better to
+  hit a hero with another monster beside them; once a fight it lays a hidden barbed snare beside itself (everyone sees
+  it kneel; Fahar can spot and disarm it). **Dragonborn Fanatic** (cost 5; 80 health, defense 16): two glaive cuts at
+  reach 2; once a fight a 6-tile breath of 3d10 (DC 14); the first time it falls it stands on at 1 health until its next
+  turn is done. **Arcanomechanic Sentinel** (never bought: two in the gallery, one in the hoard; 190 health, defense 19,
+  two swings): a greatblade at reach 2, 3d10, that goes on through anyone of the party beside its target (a roll each);
+  nobody hides within 10 tiles of one, and anyone hidden near one is seen when your turn begins; **lightning heals it**.
+- **What a raid wins**: a boon for every hero, his relic **Stormglass Scale** (half damage from lightning; once a room,
+  fuse a line of open sand 8 tiles long into glass), and **his hoard**: a boss's hoard (8d8 × 1,000) and 4d6 × 1,000
+  on top, and 1d4+2 gemstones (your "bonus gold and gems"), besides the four piles (8d10 × 100 each) and the gems on
+  the floor. About 70,000 gold in all.
+
+Bots, sixteen raids each (they never step out of a breath line, and walk into his gold):
+the main four win 13 of 16, every loss in the hoard; with Muddle for Fahar 15 of 16; **without Zaxon** (Borc for him)
+0 of 16, nearly all at the hoard, and still only 2 of 16 when the bots step off charged ground. This lair is hard on
+a party without its paladin. Called into the last room of the Hydra's Ground, he turns that same Zaxon-less party's
+11 of 16 into 16 of 16 (about 180 damage from him a dungeon).
+
+Where it lives: `ENTHERANAX` and `CHARGE` in `shared/data.ts` (the price, his four rounds, the charged ground),
+his templates, abilities and the three places (`lairMouth`, `sentinelHall`, `dragonHoard`) there too;
+`DUNGEONS.lair`, `chartDragon` and `dragonOffer` in `shared/chart.ts`; the breath, glass, the call, the thief, the
+sentinels and the fanatics in `shared/engine.ts` (`breathTiles`, `chargeLair`, `strikeCharge`, `dismissDragon`);
+`scripts/dragontest.ts` (71 checks and the bot runs); click-bot `runDragon`.
+
 ### What gold buys (the two ports)
 
 Built 2026-11-30 from a draft the DM marked up. Once the expedition has begun, the panel of the port the ship lies in

@@ -868,9 +868,12 @@ export async function runBosses() {
   const lich = () => enemies().find((u) => u.templ === "lich"), ph = () => enemies().find((u) => u.templ === "phylactery");
   rec("both new bosses are in the DM's palette", !!byText("Infested Lich") && !!byText("Clockwork Warden"));
   const ls = openSpot(7, 13);
-  byText("Infested Lich")?.click(); await w(120);
-  if (ls) V.clickTile(ls.x, ls.y);
-  await w(450); esc(); await w(100);
+  document.getElementById("splash")?.click(); await w(300); // (the room's title card first: a click on the board while it is up can be lost)
+  for (let tries = 0; tries < 2 && !lich(); tries++) {
+    byText("Infested Lich")?.click(); await w(200);
+    if (ls) V.clickTile(ls.x, ls.y);
+    await w(500); esc(); await w(100);
+  }
   rec("placing the lich from the palette drops his phylactery beside him", lich() && ph() && cheb(lich().pos, ph().pos) === 1 && lich().pos.x === ls.x && lich().pos.y === ls.y, V.toast() || (ph() ? `${ph().pos.x},${ph().pos.y}` : "no phylactery"));
   rec("the phylactery is warded while he stands", ph()?.warded === true);
   byText("Begin combat")?.click(); await w(700);
@@ -1762,7 +1765,18 @@ export async function runChart() {
   const click = async (el, ms = 450) => { if (el) el.click(); await w(ms); };
   const q = (sel) => document.querySelector(sel);
   const answer = async (label) => { await w(250); const b = byText(label, document.getElementById("ask")); if (b) b.click(); await w(500); return !!b; };
-  const sailTo = async (id) => { V.chartClick(id); await w(200); V.chartClick(id); await w(650); };
+  // Entheranax's card comes up in the first days of every chart drawn since 2026-12-01: the first time, look at his
+  // offer and send him off (his lair is charted); runDragon tests the rest of him
+  let metDragon = false;
+  const sailTo = async (id) => {
+    V.chartClick(id); await w(200); V.chartClick(id); await w(650);
+    if (ch().event && ch().event.card === "dragon") {
+      rec("Entheranax comes up on the way with his offer: pay him, or send him off, and no fight", !!q("#cDragonPay") && !!q("#cDragonNo") && !q("#cFight") && /Entheranax/.test(q("#cPanel").textContent) && ch().moves.length === 0);
+      await click(q("#cDragonNo"), 700);
+      rec("sent off, he goes and his lair is charted", !metDragon && ch().places.some((p) => p.dungeon === "lair" && p.name === "Entheranax's Lair") && (!ch().event || ch().event.card !== "dragon"));
+      metDragon = true;
+    }
+  };
   const shown = (id) => { const e = document.getElementById(id); return !!e && e.classList.contains("show"); };
   /** Win whatever fight is on the board the quick way, and go back to the chart. */
   // a fight may be several rooms (a dungeon on a chart drawn since 2026-12-01): each is won, then "On to the next room"
@@ -1910,7 +1924,8 @@ export async function runChart() {
   rec("twelve voyages sailed without getting stuck", !trouble && ch().at === 0, trouble);
   rec("the whole deck came up: a wreck looted, a sight told, a fight fought, and the throttle opened", sawWreck && sawSight && fought && ran, JSON.stringify({ sawWreck, sawSight, fought, ran, rolled, stranded }));
   rec("the days fed the hive: a generation every three", view().map.clock >= 6 + Math.floor(12 / 3), "clock " + view().map.clock + " on day " + ch().day);
-  rec("the sand moved each time the ship made port, and the dungeons stayed where they were", ch().shifts >= 5 && ch().places.filter((p) => p.look === "dungeon").length === 3 && ch().places[N].look === "dungeon", "shifts " + ch().shifts);
+  rec("the sand moved each time the ship made port, and the dungeons stayed where they were", ch().shifts >= 5 && ch().places.filter((p) => p.look === "dungeon" && p.dungeon !== "lair").length === 3 && ch().places[N].look === "dungeon", "shifts " + ch().shifts);
+  rec("Entheranax was met on one of the first voyages", metDragon);
 
   // ---- a rest at Sanspire
   const dayR = ch().day;
@@ -2056,6 +2071,7 @@ export async function runShop() {
     V.chartClick(id); await w(200); V.chartClick(id); await w(650);
     for (let i = 0; i < 8 && ch() && ch().event; i++) {
       if (ch().event.card === "sight") { await click(q("#cLore [data-out='done']"), 500); continue; }
+      if (ch().event.card === "dragon") { await click(q("#cDragonNo"), 600); continue; } // (Entheranax: sent off)
       await click(q("#cOutrun") || q("#cFight"), 700);
       if (view().phase !== "chart") { await quickWin(); await click(q("#finish"), 900); }
     }
@@ -2160,6 +2176,8 @@ export async function runShop() {
   rec("a frost flask thrown: cold on the pirate, one fewer in the pack for everyone", hp1 - unit(foe0.id).hp >= 3 && hp1 - unit(foe0.id).hp <= 18 && inv().flasks === 2 && view().units.filter((u) => u.side === "hero").every((u) => u.uses.frostFlask === 2), (hp1 - unit(foe0.id).hp) + " " + (V.toast() || ""));
   await dm({ type: "setHp", id: "zidrani", hp: 20 });
   await quickWin();
+  // (a dungeon is three rooms since 2026-12-01: break off after this one, keeping what was taken)
+  if (view().phase === "cleared") { await click(q("#abandon2"), 400); await answer("Break away with the loot"); }
   await click(q("#finish"), 900);
   rec("back on the chart with the wounds of the fight", view().phase === "chart" && view().map.heroes.zidrani.hp < view().map.heroes.zidrani.maxHp);
 
@@ -2178,5 +2196,163 @@ export async function runShop() {
   rec("the lobby again, with the flasks still in the pack", view().phase === "lobby" && !view().chart && inv().flasks === 2);
   V.send({ type: "clearSeats" }); await w(400);
   rec("no script errors in the shop", errs.length === 0, errs.slice(0, 3).join(" | "));
+  return out;
+}
+
+/**
+ * Entheranax, the blue dragon (the DM's design of 2026-12-01): met on the way, sent off, his lair charted; a look into
+ * his lair; paid off his lair; then called into a fight, moved and breathing for the party, and gone after four rounds.
+ * Lobby to lobby. It needs a lobby with no map and no chart and at least 100,000 gold in the purse (seed it in the test
+ * server's campaign.json before it starts).
+ */
+export async function runDragon() {
+  const V = window.__virband;
+  const w = (ms) => new Promise((r) => setTimeout(r, ms));
+  const out = [];
+  const errs = [];
+  window.addEventListener("error", (e) => errs.push(e.message));
+  const rec = (name, ok, note = "") => out.push({ name, ok: !!ok, note: String(note ?? "") });
+  const view = () => V.view;
+  const ch = () => view().chart;
+  const inv = () => view().inventory;
+  const q = (sel) => document.querySelector(sel);
+  const dm = async (a) => { V.send({ type: "dm", action: a }); await w(220); };
+  const byText = (txt, root = document) => [...root.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(txt));
+  const click = async (el, ms = 450) => { if (el) el.click(); await w(ms); };
+  const answer = async (label) => { await w(250); const b = byText(label, document.getElementById("ask")); if (b) b.click(); await w(500); return !!b; };
+  const enemies = () => view().units.filter((u) => u.side === "enemy");
+  const unit = (id) => view().units.find((u) => u.id === id);
+  const abtn = (id) => q(`#bottom .abtn[data-abil="${id}"]`);
+  const placeOne = async (templ) => {
+    const r = view().room;
+    for (let x = r.w - 5; x > 8 && !enemies().length; x--) for (let y = 2; y < r.h - 2 && !enemies().length; y++) { V.send({ type: "dm", action: { type: "spawn", templ, pos: { x, y } } }); await w(150); }
+  };
+  const quickWin = async () => {
+    await w(400);
+    await click(document.getElementById("splash"), 300);
+    if (view().phase === "setup") { await placeOne(q("#right .pal[data-spawn]").dataset.spawn); await click(byText("Begin combat"), 800); }
+    for (let i = 0; i < 30 && view().phase !== "delveEnd" && view().phase !== "cleared"; i++) {
+      for (const e of enemies()) await dm({ type: "setHp", id: e.id, hp: 0 });
+      await w(350);
+      if (view().phase === "players" && !enemies().length) await click(byText("Force end of hero phase"), 600);
+      if (view().phase === "dm") await click(byText("End hive phase"), 700);
+    }
+  };
+  /** Answer what a voyage turns up (but not him), and say whether she got there. */
+  const settle = async () => {
+    for (let i = 0; i < 8 && ch() && ch().event && ch().event.card !== "dragon"; i++) {
+      if (ch().event.card === "sight") { await click(q("#cLore [data-out='done']"), 500); continue; }
+      await click(q("#cOutrun") || q("#cFight"), 700);
+      if (view().phase !== "chart") { await quickWin(); await click(q("#finish"), 900); }
+    }
+  };
+  const sailTo = async (id) => { V.chartClick(id); await w(200); V.chartClick(id); await w(650); await settle(); return ch().at === id && !ch().event; };
+
+  if (view().phase !== "lobby") return [{ name: "start", ok: false, note: "Needs a fresh lobby (phase is " + view().phase + ")." }];
+  if (view().map || view().chart) return [{ name: "start", ok: false, note: "Needs a lobby with no map and no chart." }];
+  if (inv().gold < 100000) return [{ name: "start", ok: false, note: `Needs 100,000 gold in the purse (it has ${inv().gold}).` }];
+  for (const el of document.querySelectorAll(".hcard")) { if (!el.classList.contains("mine") && document.querySelectorAll(".hcard.mine").length < 4) { el.click(); await w(200); } }
+  await click(document.getElementById("chartNew"), 1200);
+  V.send({ type: "chartBegin" }); await w(700);
+
+  // ---- meeting him: back and forth to the nearest mark until his card comes up
+  const home = ch().places[0];
+  const N = ch().places.filter((p) => p.kind === "mark").sort((a, b) => Math.hypot(a.x - home.x, a.y - home.y) - Math.hypot(b.x - home.x, b.y - home.y))[0].id;
+  for (let leg = 0; leg < 8 && !(ch().event && ch().event.card === "dragon"); leg++) {
+    V.chartClick(ch().at === N ? 0 : N); await w(200); V.chartClick(ch().at === N ? 0 : N); await w(650);
+    await settle();
+  }
+  const met = ch().event && ch().event.card === "dragon";
+  rec("he is met in the first days under steam", met && ch().day <= 5, "day " + ch().day);
+  if (!met) return out;
+  const gold0 = inv().gold;
+  rec("his card: his words, the price, and two answers (no fight, no throttle)", /Entheranax/.test(q("#cPanel").textContent) && /100,000/.test(q("#cDragonPay").textContent) && !q("#cDragonPay").disabled && !!q("#cDragonNo") && !q("#cFight") && !q("#cOutrun"));
+  rec("the Pay button says what the bargain is before anyone clicks", /four rounds/.test(q("#cDragonPay").getAttribute("title") || "") && /cannot be raided/.test(q("#cDragonPay").getAttribute("title") || ""));
+  const places0 = document.querySelectorAll("#cSvg [data-place]").length;
+  await click(q("#cDragonNo"), 900);
+  const lair = ch().places.find((p) => p.dungeon === "lair");
+  rec("sent off: he goes, his lair is a new mark on the chart, and the gold is untouched", !!lair && lair.name === "Entheranax's Lair" && lair.look === "dungeon" && document.querySelectorAll("#cSvg [data-place]").length === places0 + 1 && inv().gold === gold0 && (!ch().event || ch().event.card !== "dragon"));
+  rec("the journal says where his wake led", view().log.some((l) => /Entheranax's Lair/.test(l)));
+  await settle();
+
+  // ---- his lair: the offer stands, and a look ashore
+  const there = await sailTo(lair.id);
+  rec("the ship lies off his lair", there, "at " + ch().at);
+  V.chartClick(lair.id); await w(300);
+  rec("off his lair: the offer again, and the way ashore", /Entheranax's offer/.test(q("#cPanel").textContent) && !!q("#cDragonPay") && !q("#cDragonNo") && !!q("#cLand") && /dungeon/.test(q("#cLand").textContent));
+  await click(q("#cLand"), 1400);
+  await click(document.getElementById("splash"), 300);
+  const pals = [...document.querySelectorAll("#right .pal[data-spawn]")].map((e) => e.dataset.spawn).sort().join();
+  rec("ashore: the Brotherhood's camp, room 1 of 3, and the DM buys kobolds, fanatics and wyrmlings", view().phase === "setup" && view().room.name === "Entheranax's Lair: the Brotherhood's Camp" && view().delve.rooms === 3 && pals === "blueWyrmling,scaleFanatic,scaleKobold", view().room && view().room.name + " / " + pals);
+  await quickWin();
+  rec("the camp taken, on to the next room", view().phase === "cleared" && !!document.getElementById("next"));
+  await click(document.getElementById("next"), 1200);
+  await click(document.getElementById("splash"), 300);
+  rec("the gallery: two Arcanomechanic Sentinels stand there, free", view().room.name === "Entheranax's Lair: the Gallery" && view().units.filter((u) => u.templ === "arcSentinel").length === 2);
+  // break off: the party goes back to the ship
+  await click(byText("Abandon") || byText("Break off"), 400);
+  if (!document.getElementById("ask").classList.contains("show")) { await click(q("#abandon"), 400); }
+  await answer("Break away with the loot");
+  await click(q("#finish"), 900);
+  rec("broken off, back on the chart, the lair still unwon", view().phase === "chart" && !ch().places[lair.id].cleared, view().phase);
+
+  // ---- paying him at his lair
+  V.chartClick(lair.id); await w(300);
+  await click(q("#cDragonPay"), 300);
+  rec("Pay asks first, with the price and that it closes his lair", /100,000/.test(document.getElementById("ask").textContent) && /cannot be raided/.test(document.getElementById("ask").textContent));
+  const goldA = inv().gold;
+  await answer("Pay him");
+  rec("paid: 100,000 gold gone, the lair closed (no way ashore) and marked paid", inv().gold === goldA - 100000 && ch().dragon.paid && !q("#cLand") && [...document.querySelectorAll("#cPanel .chip")].some((c) => c.textContent === "paid"), inv().gold);
+
+  // ---- calling him into a fight
+  const dun = ch().places.find((p) => p.look === "dungeon" && p.dungeon !== "lair" && !p.cleared);
+  await sailTo(dun.id);
+  V.chartClick(dun.id); await w(300);
+  await click(q("#cLand"), 1400);
+  await click(document.getElementById("splash"), 300);
+  await placeOne(q("#right .pal[data-spawn]").dataset.spawn);
+  // and a second, well away, so the fight outlasts his breath (won, the room would take him with it)
+  { const r = view().room, t = q("#right .pal[data-spawn]").dataset.spawn; for (let y = r.h - 3; y > 1 && enemies().length < 2; y--) for (let x = r.w - 4; x > 10 && enemies().length < 2; x -= 2) { V.send({ type: "dm", action: { type: "spawn", templ: t, pos: { x, y } } }); await w(150); } }
+  await click(byText("Begin combat"), 900);
+  V.sel = "knife"; await w(250);
+  rec("in the fight every hero has Call Entheranax on the bar", !!abtn("callEntheranax") && !abtn("callEntheranax").disabled);
+  await click(abtn("callEntheranax"), 300);
+  const spots = V.targetTiles("callEntheranax");
+  rec("armed, it offers open tiles near Knife Handle", spots.length > 0 && spots.every((p) => !view().units.some((u) => !u.down && u.pos.x === p.x && u.pos.y === p.y)), spots.length + " tiles");
+  const spot = spots[0];
+  V.clickTile(spot.x, spot.y); await w(1200);
+  const d = unit("entheranax");
+  rec("he comes up where he was called, on the party's side, and the bargain is spent for all", !!d && d.side === "hero" && d.pos.x === spot.x && d.pos.y === spot.y && view().units.filter((u) => u.side === "hero" && u.id !== "entheranax" && u.templ !== "echo").every((u) => u.uses.callEntheranax === 0), V.toast());
+  V.sel = "entheranax"; await w(300);
+  rec("selected, his own bar: Rend, Lightning Breath, Through the Sand", !!abtn("dragonRend") && !!abtn("lightningBreath") && !!abtn("sandflight"));
+  const foe = enemies()[0];
+  const hp0 = foe.hp;
+  for (const e of enemies()) if (e.id !== foe.id) await dm({ type: "moveUnit", id: e.id, pos: { x: e.pos.x, y: d.pos.y > view().room.h / 2 ? 1 : view().room.h - 2 } }); // (out of the line)
+  await dm({ type: "moveUnit", id: foe.id, pos: { x: Math.min(view().room.w - 1, d.pos.x + 3), y: d.pos.y } });
+  await click(abtn("lightningBreath"), 300);
+  const f2 = unit(foe.id);
+  V.clickTile(f2.pos.x, f2.pos.y); await w(1400);
+  rec("his breath, aimed by the party, burns the monster on the line", !unit(foe.id) || unit(foe.id).hp < hp0, (unit(foe.id) ? unit(foe.id).hp : "dead") + " of " + hp0 + " " + V.toast());
+  // four rounds and he goes
+  let rounds = 0;
+  for (let i = 0; i < 6 && unit("entheranax"); i++) {
+    rounds++;
+    for (const e of enemies()) if (e.hp < 5) await dm({ type: "setHp", id: e.id, hp: 50 }); // (keep the fight going)
+    if (view().phase === "players") await click(byText("Force end of hero phase"), 700);
+    if (view().phase === "dm") await click(byText("End hive phase"), 900);
+  }
+  rec("he fights four rounds and goes when the fifth begins", !unit("entheranax") && rounds === 4 && view().log.some((l) => /Four rounds, as agreed/.test(l)), rounds + " rounds");
+  await quickWin();
+  await click(document.getElementById("next"), 1000);
+  rec("in the next room the bargain is not on the bar", view().phase === "setup" ? !abtn("callEntheranax") : true);
+  await quickWin(); await click(document.getElementById("next"), 1000); await quickWin();
+  await click(q("#finish"), 900);
+
+  // ---- throw it away
+  await click(q("#cDiscard"), 300);
+  await answer("Throw it away");
+  rec("the lobby again", view().phase === "lobby" && !view().chart);
+  V.send({ type: "clearSeats" }); await w(400);
+  rec("no script errors", errs.length === 0, errs.slice(0, 3).join(" | "));
   return out;
 }

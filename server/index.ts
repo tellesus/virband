@@ -5,7 +5,7 @@ import os from "node:os";
 import crypto from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
 import {
-  applyAction, approveAdaptations, beginCombat, concedeRoom, dmAction, endDmPhase, endPlayersPhase, leaveDelve, liveHeroes, newGame,
+  applyAction, approveAdaptations, beginCombat, concedeRoom, dmAction, endDmPhase, endPlayersPhase, leaveDelve, liveHeroes, newGame, partyUnits,
   nextRoom, retreatDelve, returnToLobby, startDelve, startSurface, unitById, visibleSet,
 } from "../shared/engine";
 import type { DmAction } from "../shared/engine";
@@ -15,7 +15,7 @@ import {
 } from "../shared/overworld";
 import type { MapResult } from "../shared/overworld";
 import {
-  chartBegin, chartChurch, chartClose, chartDiscard, chartFight, chartLand, chartOpen, chartOutrun, chartRename, chartRest, chartSail,
+  chartBegin, chartChurch, chartClose, chartDiscard, chartDragon, chartFight, chartLand, chartOpen, chartOutrun, chartRename, chartRest, chartSail,
   chartSetCard, chartShow, chartSight, chartSwap, chartToHive, hiveToChart, newChart,
 } from "../shared/chart";
 import type { ChartResult } from "../shared/chart";
@@ -235,6 +235,8 @@ const playerName = (n: unknown) => { const s = String(n ?? "").trim().slice(0, 2
 
 /** The heroes a client holds. The seats are the only record of who plays what; one player may hold several. */
 const mineOf = (c: Client) => ROSTER.filter((h) => seats[h]?.clientId === c.id);
+/** What a client may move in a fight: their own heroes, and Entheranax while the party has him (anyone playing a hero may). */
+const commandOf = (c: Client) => { const mine = mineOf(c); return mine.length ? [...mine, ...game.units.filter((u) => u.hired !== undefined).map((u) => u.id)] : mine; };
 
 /** What one client is shown: the game through their eyes, who sits where, and which heroes are theirs. */
 function viewFor(c: Client) {
@@ -242,7 +244,7 @@ function viewFor(c: Client) {
   if (c.role === "player") c.heroId = mine[0];
   const view = makeView(game, c.role, c.heroId);
   view.lobby = lobbyInfo();
-  view.mine = c.role === "player" ? mine : [];
+  view.mine = c.role === "player" ? commandOf(c) : [];
   return view;
 }
 
@@ -439,7 +441,7 @@ function handle(c: Client, msg: any) {
       // A player acts for whichever of their own heroes the action names.
       const target = unitById(game, msg.action?.unit);
       const hero = target && target.side === "hero" ? (target.owner ?? target.id) : undefined;
-      const mine = mineOf(c);
+      const mine = commandOf(c);
       const actor = c.role === "dm" ? (hero ?? "dm") : hero && mine.includes(hero) ? hero : mine[0];
       if (!actor) { history.pop(); return reply("Pick a hero first."); }
       const res = applyAction(game, actor, msg.action);
@@ -452,7 +454,7 @@ function handle(c: Client, msg: any) {
     }
     case "endHeroTurn": {
       if (c.role !== "player") return;
-      const mine = mineOf(c);
+      const mine = commandOf(c);
       const id = typeof msg.unit === "string" && mine.includes(msg.unit) ? msg.unit : mine[0];
       if (!id) return;
       const u = unitById(game, id);
@@ -511,6 +513,7 @@ function handle(c: Client, msg: any) {
     }
     // ---- what gold buys in port, the tables, and royal jelly (shop.ts): the table's business, like sailing
     case "chartBuy":
+    case "chartDragon":
     case "chartGamble":
     case "chartJelly":
     case "shareJelly":
@@ -519,6 +522,7 @@ function handle(c: Client, msg: any) {
       if (!onExpedition()) return reply("No expedition is under way.");
       snapshot();
       const r = msg.type === "chartBuy" ? chartBuy(game, String(msg.id))
+        : msg.type === "chartDragon" ? chartDragon(game, String(msg.what))
         : msg.type === "chartGamble" ? chartGamble(game, msg.stake | 0)
         : msg.type === "chartJelly" ? chartJelly(game)
         : msg.type === "waitWithdrawal" ? waitWithdrawal(game)
@@ -891,7 +895,8 @@ function sendLore() {
 }
 
 function autoAdvance(events: GameEvent[]) {
-  if (game.phase === "players" && liveHeroes(game).length > 0 && liveHeroes(game).every((h) => h.done)) {
+  // (Entheranax, while the party has him, is waited for like any hero)
+  if (game.phase === "players" && liveHeroes(game).length > 0 && partyUnits(game).every((h) => h.done)) {
     const r = endPlayersPhase(game);
     events.push(...r.events);
   }

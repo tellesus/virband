@@ -9,7 +9,7 @@ import {
 } from "../shared/engine";
 import { ABILITIES, MAIN_HEROES, ROSTER, SPAWNABLE, kitOf, siteRoster } from "../shared/data";
 import {
-  HOME, PORT, chartBegin, chartChurch, chartFight, chartLand, chartOutrun, chartRename, chartRest, chartSail, chartSetCard, chartShow, chartSight, chartSwap,
+  HOME, PORT, chartBegin, chartChurch, chartDragon, chartFight, chartLand, chartOutrun, chartRename, chartRest, chartSail, chartSetCard, chartShow, chartSight, chartSwap,
   chartToHive, hiveToChart, newChart, tripBetween,
 } from "../shared/chart";
 import { mapBoon, mapCamp, mapClearPath, mapEnter, mapLoreOutcome, mapMove, mapRelic, mapTonic, neighboursOf, mapHp } from "../shared/overworld";
@@ -76,7 +76,7 @@ function invariants(g: Game, seed: number, what: string) {
     if (g.phase === "chart" && ch.voyage && !ch.event) finding("chart", "a voyage is still marked with nothing to answer after " + what, seed);
     if (ch.voyage?.days !== undefined && (ch.at !== ch.voyage.from || !((ch.voyage.gone ?? 0) >= 1 && (ch.voyage.gone ?? 0) <= ch.voyage.days))) finding("chart", `a voyage under way is out of step: at ${ch.at}, ${JSON.stringify(ch.voyage)} after ${what}`, seed);
     if (ch.places[HOME].name !== "Sanspire" || ch.places[PORT].name !== "Midhaven") finding("chart", "a city was renamed by " + what, seed);
-    if (ch.places.filter((p) => p.holds === "dungeon").length !== 3 || ch.places.filter((p) => p.holds === "outcrop").length + ch.places.filter((p) => p.holds === "sand").length !== 3) finding("chart", "the marks no longer hold three dungeons and three small things after " + what, seed);
+    if (ch.places.filter((p) => p.holds === "dungeon" && p.dungeon !== "lair").length !== 3 || ch.places.filter((p) => p.dungeon === "lair").length > 1 || ch.places.filter((p) => p.holds === "outcrop").length + ch.places.filter((p) => p.holds === "sand").length !== 3) finding("chart", "the marks no longer hold three dungeons and three small things after " + what, seed);
   }
   if (m) {
     if (!Number.isInteger(m.clock) || m.clock < 0) finding("hive", "clock = " + m.clock, seed);
@@ -122,6 +122,7 @@ function stuck(g0: Game, party: string[]): boolean {
     for (const p of ch.places) tries.push((g) => chartSail(g, p.id));
     tries.push((g) => chartShow(g, null), (g) => chartFight(g, party), (g) => chartOutrun(g, party), (g) => chartLand(g, party), (g) => chartSight(g, "done"), (g) => chartRest(g), (g) => chartToHive(g), (g) => waitWithdrawal(g));
     for (const o of ["done", "take", "leave", "fight", "trade", "help", "flee"]) tries.push((g) => chartSight(g, o));
+    tries.push((g) => chartDragon(g, "pay"), (g) => chartDragon(g, "refuse"));
   } else {
     for (const h of m.hexes) { tries.push((g) => mapMove(g, h.id)); tries.push((g) => mapClearPath(g, h.id, "force", party)); }
     tries.push((g) => mapEnter(g, party), (g) => mapCamp(g), (g) => hiveToChart(g), (g) => mapLoreOutcome(g, "done"), (g) => waitWithdrawal(g));
@@ -220,6 +221,7 @@ function step(g: Game, seed: number, party: string[], arranging: boolean) {
     ["chartLand", 6, () => chartLand(g, party)],
     ["chartSight", 4, () => chartSight(g, S(one(["done", "take", "leave", "fight", "trade", "help", "flee", junk()])))],
     ["chartRest", 3, () => chartRest(g)],
+    ["chartDragon", 3, () => chartDragon(g, S(one(["pay", "refuse", "refuse", junk()])))],
     ["chartChurch", 2, () => chartChurch(g)],
     ["chartShow", 1, () => chartShow(g, ((w: any) => (typeof w === "string" ? w : null))(one(["queen", "midhaven", null, junk()])))],
     ["chartBuy", 5, () => chartBuy(g, S(rnd() < 0.15 ? junk() : one(GOODS).id))],
@@ -243,7 +245,7 @@ function step(g: Game, seed: number, party: string[], arranging: boolean) {
   if (!arranging) {
     const here = g.phase === "map" ? /^map|hiveToChart|shareJelly|waitWithdrawal/ : /^chart|shareJelly|waitWithdrawal/;
     for (const a of acts) if (!here.test(a[0])) a[1] *= 0.15;
-    if (ch.event) for (const a of acts) if (/chartFight|chartOutrun|chartSight/.test(a[0])) a[1] *= 6;
+    if (ch.event) for (const a of acts) if (/chartFight|chartOutrun|chartSight|chartDragon/.test(a[0])) a[1] *= 6;
     if (g.phase === "map" && m && m.lore !== null) for (const a of acts) if (a[0] === "mapLore") a[1] *= 10;
   }
   const total = acts.reduce((a, x) => a + x[1], 0);

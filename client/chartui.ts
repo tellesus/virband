@@ -67,6 +67,7 @@ export function playChartEvents(events: any[]) {
           setTimeout(() => sfx("loot", "map-loot"), 900 + wrecks++ * 700);
         } else if (e.card === "pirates" || e.card === "brood") setTimeout(() => sfx("spawn", "map-stir"), 900);
         else if (e.card === "sight") setTimeout(() => sfx("pages", "map-lore"), 900);
+        else if (e.card === "dragon") setTimeout(() => sfx("erupt", ["spawn-entheranax", "spawn-hydra"]), 700);
         break;
       case "roll":
         roll = { n: e.n, die: e.die, broke: !!e.broke, until: now + (e.broke ? 5200 : 4200) };
@@ -310,7 +311,18 @@ function drawPanel(v: View, ch: ViewChart, m: ViewMap) {
   let s = "";
 
   // ---- what was met on the lane: it has to be answered first
-  if (ch.event && ch.event.card !== "sight") {
+  // ---- Entheranax: his offer, met on the way or standing off his lair (the table's choice, like buying in port)
+  const dr = ch.dragon;
+  if (dr?.offer) {
+    const short = v.inventory.gold < dr.price;
+    const price = dr.price.toLocaleString("en-US");
+    s += `<div class="card cevent" style="box-shadow:0 0 0 1px #5aa8ffaa"><div class="nm" style="font-size:17px;color:#8fd8ff">${dr.offer === "met" ? esc(ch.event?.name ?? "Entheranax") : "Entheranax's offer"}</div>`;
+    s += `<div class="sub" style="margin:3px 0 8px">${dr.offer === "met" ? esc(ch.event?.text ?? "") : "The Brotherhood's banners hang over the rock. The offer still stands: pay him here and his faithful let the ship go by, or go ashore and take it from him."}</div>`;
+    s += `<button class="btn go big" id="cDragonPay" ${canAct() && !short ? "" : "disabled"} title="Once in the whole campaign, any hero can call him into a fight, anywhere: he comes up where they ask and fights for the party for four rounds, and any player may move him. Once he is paid, his lair cannot be raided.">Pay him ${price} gold${short ? ` <span style="opacity:.8">(the party has ${v.inventory.gold.toLocaleString("en-US")})</span>` : ""}</button>`;
+    if (dr.offer === "met") s += `<button class="btn big" id="cDragonNo" ${canAct() ? "" : "disabled"} title="He goes, and the lookout charts where his wake leads: his lair. The party can pay him there later, or raid it: three rooms, and his hoard at the end.">Send him off <span style="opacity:.8">(his lair is charted)</span></button>`;
+    s += `</div>`;
+  } else if (dr?.paid && !dr.called && !dr.dead) s += `<div class="sub" style="color:#8fd8ff;margin-bottom:6px">Entheranax is paid: any hero can call him into one fight (the button "Call Entheranax" in every fight).</div>`;
+  if (ch.event && ch.event.card !== "sight" && ch.event.card !== "dragon") {
     const st = ch.event.card === "stranded";
     s += `<div class="card cevent"><div class="nm" style="font-size:17px;color:#ff9a7a">${esc(ch.event.name)}</div><div class="sub" style="margin:3px 0 8px">${esc(ch.event.text)}</div>`;
     s += `<button class="btn go big" id="cFight" ${canAct() && party.length ? "" : "disabled"}>${st ? "Hold the deck: three waves" : ch.event.card === "pirates" ? "Fight them on the deck" : "Fight them off the deck"}</button>`;
@@ -323,7 +335,7 @@ function drawPanel(v: View, ch: ViewChart, m: ViewMap) {
   s += `<div class="card mhex" style="box-shadow:0 0 0 1px ${look.rim}aa, inset 0 1px 0 #5c432628, 0 3px 10px #0008">`;
   s += `<div class="nm" style="font-size:17px;color:${look.rim}">${esc(p.name)}</div>`;
   s += `<div class="sub" style="margin:3px 0 6px">${esc(p.blurb)}</div>`;
-  if (p.cleared) s += `<div class="chips"><span class="chip" style="color:#c8f08a;border-color:#4a7a2e">${p.look === "dungeon" ? "won" : "picked clean"}</span></div>`;
+  if (p.cleared) s += `<div class="chips"><span class="chip" style="color:#c8f08a;border-color:#4a7a2e">${p.id === dr?.lair && dr?.paid ? "paid" : p.look === "dungeon" ? "won" : "picked clean"}</span></div>`;
   if (live) {
     if (here) {
       if (p.land) {
@@ -405,6 +417,10 @@ function drawPanel(v: View, ch: ViewChart, m: ViewMap) {
     { label: "Lay them before her", fn: () => send({ type: "chartJelly" }) }, { label: "Not now" },
   ]));
   b("cLand", () => send({ type: "chartLand" }));
+  b("cDragonPay", () => deps().ask(`Pay Entheranax ${(dr?.price ?? 0).toLocaleString("en-US")} gold?`, `Of the party's ${v.inventory.gold.toLocaleString("en-US")}. Once in the whole campaign any hero can call him into a fight, anywhere, for four rounds, and any player may move him. Once he is paid his lair cannot be raided. Gold paid is not given back.`, [
+    { label: "Pay him", fn: () => send({ type: "chartDragon", what: "pay" }) }, { label: "Not now" },
+  ]));
+  b("cDragonNo", () => send({ type: "chartDragon", what: "refuse" }));
   b("cFight", () => send({ type: "chartFight" }));
   b("cOutrun", () => send({ type: "chartOutrun" }));
   b("cRest", () => send({ type: "chartRest" }));

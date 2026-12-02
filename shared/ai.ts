@@ -1,7 +1,7 @@
 import type { Game, GameEvent, Pos, Unit } from "./types";
 import { ABILITIES, TEMPLATES } from "./data";
 import {
-  adaptationBonus, alive, applyAction, autoProgram, bestGunLine, canEndAt, dist, enemies, hasTag, liveHeroes, los, phylacteryOf, reachable, stepCost, tileAt,
+  adaptationBonus, alive, applyAction, autoProgram, bestGunLine, breathTiles, canEndAt, dist, enemies, hasTag, los, partyUnits, phylacteryOf, reachable, stepCost, tileAt,
 } from "./engine";
 import { GLITCH_ACT } from "./program";
 
@@ -39,7 +39,7 @@ function distField(g: Game, u: Unit, from: Pos): Float32Array {
 
 function targetable(g: Game, u: Unit): Unit[] {
   const detect = adaptationBonus(g).detect;
-  return liveHeroes(g).filter((h) => !h.hidden || dist(h.pos, u.pos) <= detect);
+  return partyUnits(g).filter((h) => !h.hidden || dist(h.pos, u.pos) <= detect);
 }
 
 function chooseTarget(g: Game, u: Unit, pool: Unit[]): Unit | null {
@@ -103,7 +103,7 @@ function approach(run: Runner, target: Unit, wantRange: number, needLos: boolean
       if (keepAway) {
         // prefer standing far from every hero
         let md = 99;
-        for (const h of liveHeroes(g)) md = Math.min(md, dist(h.pos, p));
+        for (const h of partyUnits(g)) md = Math.min(md, dist(h.pos, p));
         score -= md * 0.8;
       }
     }
@@ -114,6 +114,39 @@ function approach(run: Runner, target: Unit, wantRange: number, needLos: boolean
     if (score < bestScore) { bestScore = score; best = p; }
   }
   if (best) run.moveTo(best);
+}
+
+/**
+ * The best line for a breath of lightning: toward one of the party, the line with the most of them on it. Its own side
+ * counts against it, except what lightning mends (a sentinel). Null unless it would catch at least `min` of the party.
+ */
+function bestBreath(g: Game, u: Unit, abilityId: string, min: number): Pos | null {
+  const def = ABILITIES[abilityId];
+  let best: { at: Pos; score: number; n: number } | null = null;
+  for (const h of partyUnits(g)) {
+    if (h.hidden || h.burrowed || Math.max(Math.abs(h.pos.x - u.pos.x), Math.abs(h.pos.y - u.pos.y)) > def.param.len) continue;
+    const tiles = breathTiles(g, u.pos, h.pos, def.param.len);
+    let n = 0, score = 0;
+    for (const v of g.units) {
+      if (v === u || !alive(v) || v.burrowed || v.templ === "echo" || !tiles.some((q) => q.x === v.pos.x && q.y === v.pos.y)) continue;
+      if (v.side !== u.side) { n++; score += 3; }
+      else if (v.tags.includes("lightningfed")) score += 1;
+      else if ((v.resist.lightning ?? 1) > 0) score -= 2;
+    }
+    if (n >= min && (!best || score > best.score)) best = { at: { ...h.pos }, score, n };
+  }
+  return best && best.score > 0 ? best.at : null;
+}
+
+/** Can it get, under the sand, to somewhere within `reach` of the target this turn? */
+function sandRoute(g: Game, u: Unit, target: Unit, reach: number): boolean {
+  const was = u.burrowed;
+  u.burrowed = true;
+  const map = reachable(g, u);
+  u.burrowed = was;
+  const r = g.room!;
+  for (const [idx] of map) if (dist({ x: idx % r.w, y: (idx / r.w) | 0 }, target.pos) <= reach) return true;
+  return false;
 }
 
 function inRangeLos(g: Game, u: Unit, t: Unit, abilityId: string) {
@@ -127,11 +160,11 @@ function bestAoeCenter(g: Game, u: Unit, abilityId: string): { pos: Pos; n: numb
   const def = ABILITIES[abilityId];
   const rad = def.radius ?? 2;
   let best: { pos: Pos; n: number } | null = null;
-  for (const h of liveHeroes(g)) {
+  for (const h of partyUnits(g)) {
     if (h.hidden) continue;
     if (dist(u.pos, h.pos) > def.range || !los(g, u.pos, h.pos)) continue;
     let n = 0;
-    for (const o of liveHeroes(g)) if ((o.pos.x - h.pos.x) ** 2 + (o.pos.y - h.pos.y) ** 2 <= (rad + 0.5) ** 2) n++;
+    for (const o of partyUnits(g)) if ((o.pos.x - h.pos.x) ** 2 + (o.pos.y - h.pos.y) ** 2 <= (rad + 0.5) ** 2) n++;
     if (!best || n > best.n) best = { pos: { ...h.pos }, n };
   }
   return best;
@@ -149,7 +182,7 @@ export function autoActUnit(g: Game, u: Unit, force = false): GameEvent[] {
   if (ai === "warden") {
     // The Warden on its own: a step toward the party (only while nothing is queued, since its shapes are measured from
     // where it stands), its glitch if the hive has its gears, and then it writes its own program.
-    const target = chooseTarget(g, u, liveHeroes(g));
+    const target = chooseTarget(g, u, partyUnits(g));
     if (!target) return run.events;
     if (u.moveLeft > 0 && !(u.program?.length) && dist(u.pos, target.pos) > 1) approach(run, target, 1, false);
     if (u.bonus > 0 && u.hp <= u.maxHp * GLITCH_ACT) {
@@ -171,8 +204,27 @@ export function autoActUnit(g: Game, u: Unit, force = false): GameEvent[] {
     if (!alive(u)) break;
     if (u.actions <= 0 && u.bonus <= 0 && u.moveLeft <= 0) break;
     const pool = targetable(g, u);
-    const target = chooseTarget(g, u, pool) ?? chooseTarget(g, u, liveHeroes(g));
+    const target = chooseTarget(g, u, pool) ?? chooseTarget(g, u, partyUnits(g));
     if (!target) break;
+
+    // --- a blue dragon (or a wyrmling) goes through the open sand to whoever it is after, and comes up biting.
+    // Under the sand with nowhere to come up within reach, it comes up where it is and fights in the open.
+    const flight = TEMPLATES[u.templ].abilities.includes("sandflight");
+    if (flight && u.burrowed && !sandRoute(g, u, target, ABILITIES[attacks[0]]?.range ?? 1)) run.act({ type: "ability", ability: "sandflight" });
+    if (flight && !u.burrowed && u.actions >= (TEMPLATES[u.templ].actions ?? 1) && tileAt(g, u.pos)?.t === "dune"
+      && dist(u.pos, target.pos) > (ABILITIES[attacks[0]]?.range ?? 1) + 1 && sandRoute(g, u, target, ABILITIES[attacks[0]]?.range ?? 1)) {
+      run.act({ type: "ability", ability: "sandflight" });
+    }
+
+    // --- a kobold of the Scale lays its snare when the party is close
+    if (ai === "kobold" && u.bonus > 0 && (u.uses.koboldSnare ?? 0) > 0 && dist(u.pos, target.pos) <= 6) run.act({ type: "ability", ability: "koboldSnare" });
+
+    // --- lightning: a straight line through as many of the party as it can catch (a dragon wants two at least)
+    const breath = TEMPLATES[u.templ].abilities.find((id) => ABILITIES[id].kind === "breathLine" && (u.uses[id] ?? 0) > 0);
+    if (breath && u.actions > 0) {
+      const at = bestBreath(g, u, breath, ai === "dragon" ? 2 : 1);
+      if (at && run.act({ type: "ability", ability: breath, target: at })) continue;
+    }
 
     // --- bonus actions first
     if (ai === "burrower") {
@@ -219,7 +271,7 @@ export function autoActUnit(g: Game, u: Unit, force = false): GameEvent[] {
     // --- the lich: back to his phylactery when the blades close in, then the spells that are not plain damage
     if (ai === "lich") {
       const ph = phylacteryOf(g, u);
-      const pressed = liveHeroes(g).filter((h) => dist(h.pos, u.pos) <= 1).length;
+      const pressed = partyUnits(g).filter((h) => dist(h.pos, u.pos) <= 1).length;
       if (u.bonus > 0 && ph && (u.uses.phylacteryCall ?? 0) > 0 && dist(u.pos, ph.pos) > 3 && (pressed >= 2 || (pressed && u.hp < u.maxHp * 0.4))) {
         if (run.act({ type: "ability", ability: "phylacteryCall" })) continue;
       }
@@ -251,7 +303,7 @@ export function autoActUnit(g: Game, u: Unit, force = false): GameEvent[] {
       for (const id of aoes) {
         const def = ABILITIES[id];
         if (def.kind === "aoeSelf") {
-          const n = liveHeroes(g).filter((h) => dist(h.pos, u.pos) <= (def.radius ?? 4)).length;
+          const n = partyUnits(g).filter((h) => dist(h.pos, u.pos) <= (def.radius ?? 4)).length;
           if (n >= 2 && run.act({ type: "ability", ability: id })) { done = true; break; }
         } else {
           const c = bestAoeCenter(g, u, id);
@@ -269,7 +321,7 @@ export function autoActUnit(g: Game, u: Unit, force = false): GameEvent[] {
     const useId = attacks.find((id) => inRangeLos(g, u, target, id)) ?? null;
     if (useId && u.actions > 0 && (!ranged || dist(u.pos, target.pos) > 1 || true)) {
       // Casters/archers step back if cornered but still shoot.
-      const needSeparate = ranged && liveHeroes(g).some((h) => dist(h.pos, u.pos) <= 1) && u.moveLeft > 0;
+      const needSeparate = ranged && partyUnits(g).some((h) => dist(h.pos, u.pos) <= 1) && u.moveLeft > 0;
       if (needSeparate && !u.status.restrained) {
         const longest = attacks.reduce((a, b) => (ABILITIES[b].range > ABILITIES[a].range ? b : a));
         approach(run, target, ABILITIES[longest].range, true, 1);

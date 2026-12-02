@@ -2,10 +2,11 @@ import type { Pos, AbilityDef, GemType } from "../shared/types";
 import type { View, ViewUnit } from "../shared/view";
 import {
   ABILITIES, TEMPLATES, DAMAGE_COLORS, SPAWNABLE, BOSSES, SITES, siteRoster, headCount, regrowOf, TRAP_COSTS, TRAP_TIPS, TRAP_RULES, TERRAIN_COSTS, TREASURE_COSTS, GEM_INFO, MAIN_HEROES, MERCENARIES, ROSTER, PARTY_MAX, ZONES, kitOf, TREASURE, treasureDice, crText,
+  CHARGE,
 } from "../shared/data";
 import { GEM_TYPES } from "../shared/types";
 import { DIRS, DIR_NAMES, GLITCH_ACT, PROGRAM_SLOTS, dirToward, laneTiles, programOrigin, programShape, type Grid } from "../shared/program";
-import { grappleSpots, viewGrappleGrid } from "../shared/grapple";
+import { between, grappleSpots, viewGrappleGrid } from "../shared/grapple";
 import { R, draw, drawToken, lookOf, playEvents, computeLayout, displayPos, HERO_COLOR, loadArt, artUrl, frameUrl, sheetGrid, biomeOf, BIOME_INFO, CONDUIT_LOOK, PROGRAM_COL } from "./render";
 import type { Layout, Ui } from "./render";
 import { sfx, setMuted, muted, loadSounds, sfxLog, soundNames, soundInfo, outputPeak, ignoredFiles } from "./sfx";
@@ -319,7 +320,7 @@ function stepCostC(u: ViewUnit, x: number, y: number): number {
   if (c === "?" ) return Infinity;
   const flyer = u.tags.includes("flying");
   const climber = u.tags.includes("climber");
-  if (u.burrowed) return c === "w" || c === "c" ? Infinity : 1;
+  if (u.burrowed) return c === "w" || c === "c" || (u.tags.includes("sandswim") && c !== "d") ? Infinity : 1; // (under the sand: only through open sand)
   let base = 1;
   switch (c) {
     case "w": return Infinity;
@@ -474,6 +475,19 @@ function sunbeamTargets(u: ViewUnit, def: AbilityDef): { range: Set<number>; tar
   for (let d = 0; d < 4; d++) for (const p of sunbeamTiles(u, def, d)) set.add(p.y * r.w + p.x);
   return { range: set, targets: set };
 }
+/** A blue dragon's breath (and the Stormglass Scale): the engine's breathTiles, worked out from what the client sees. */
+function breathLineC(from: Pos, to: Pos, len: number): Pos[] {
+  const dx = to.x - from.x, dy = to.y - from.y, m = Math.max(Math.abs(dx), Math.abs(dy));
+  if (!m) return [];
+  const far = { x: from.x + Math.round((dx * len) / m), y: from.y + Math.round((dy * len) / m) };
+  const out: Pos[] = [];
+  for (const p of [...between(from, far), far]) {
+    const c = p.x < 0 || p.y < 0 || p.x >= view!.room!.w || p.y >= view!.room!.h ? "w" : tileCode(p.x, p.y);
+    if (c === "w" || c === "c") break;
+    out.push(p);
+  }
+  return out;
+}
 function sunbeamAoe(u: ViewUnit, def: AbilityDef, toward: Pos): Ui["aoe"] {
   const from = lineFrom(u, def);
   const tiles = sunbeamTiles(u, def, dirToward(from, toward));
@@ -508,6 +522,9 @@ function validTargetTiles(u: ViewUnit, def: AbilityDef): { range: Set<number>; t
       else if (def.target === "tile") {
         if (def.kind === "echoPlace" && (occupied({ x, y }) || code === "p" || code === "d")) continue;
         if (def.kind === "tunnel" && code !== "m") continue;
+        if ((def.kind === "breathLine" || def.kind === "glassRoad") && x === origin.x && y === origin.y) continue;
+        // Entheranax comes up on an open tile the party can see
+        if (def.kind === "callDragon" && (occupied({ x, y }) || code === "c" || !view!.room!.visible.includes(i))) continue;
         targets.add(i);
       }
     }
@@ -801,7 +818,7 @@ function abilityTip(def: AbilityDef): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 /** A status as people read it: "restrained 2", or for a Vir in the earth spirit's grip (no count of rounds) "held". */
-const statusText = (k: string, n: number, sep = " ") => (k === "withdrawal" ? "royal jelly withdrawal: poisoned, 4 worse to hit" : k === "bounty" ? `a price on their head (${n}): every pirate 3 better to hit` : k === "restrained" && n > 50 ? "held by the earth spirit" : k === "frostbitten" ? "stumps frozen" : k === "blinded" ? `blinded${sep}${sep === "(" ? n + ")" : n}: 4 worse to hit` : `${k}${sep}${sep === "(" ? n + ")" : n}`);
+const statusText = (k: string, n: number, sep = " ") => (k === "withdrawal" ? "royal jelly withdrawal: poisoned, 4 worse to hit" : k === "bounty" ? `a price on their head (${n}): every pirate 3 better to hit` : k === "thief" ? "a thief of the dragon's gold: he and his faithful 3 better to hit" : k === "lastStand" ? "will not fall: dies when its next turn is done" : k === "restrained" && n > 50 ? "held by the earth spirit" : k === "frostbitten" ? "stumps frozen" : k === "blinded" ? `blinded${sep}${sep === "(" ? n + ")" : n}: 4 worse to hit` : `${k}${sep}${sep === "(" ? n + ")" : n}`);
 /** The hover card of an ability button: what it costs, how far it reaches, what it does, and why it is greyed out. */
 function abilityCard(def: AbilityDef, u: ViewUnit | null, err: string | null, hotkey = ""): string {
   const ul = u ? usesLeft(u, def) : null;
@@ -844,6 +861,9 @@ function renderTop() {
     const tip = "The attackers come in " + w.of + " waves, each harder than the last. The next wave arrives as soon as the deck is clear of this one, or by itself when the count runs out, whatever still stands. Beat the last wave to win.";
     html += `<span class="pill" id="wavePill" title="${tip}" style="border-color:#8a6a2a;color:${w.next !== null && w.next <= 1 && v.phase !== "setup" ? "#ffcf7a" : "#d8c090"}">⚑ Wave ${w.n} of ${w.of}: ${w.name} · ${when}</span>`;
   }
+  // Entheranax, called in: how many of the party's turns he has left
+  const hired = v?.units.find((u) => u.hiredLeft);
+  if (hired && room) html += `<span class="pill" id="hiredPill" title="The bargain: he fights for the party for four rounds, then goes. Any player may move him." style="border-color:#2a5a8a;color:#8fd8ff">🐉 ${hired.name}: ${hired.hiredLeft === 1 ? "his last turn" : hired.hiredLeft + " turns left"}</span>`;
   html += `<span class="grow"></span>`;
   if (v) {
     const inv = v.inventory;
@@ -913,7 +933,7 @@ function heroCard(u: ViewUnit) {
   const high = !u.down && tileCode(u.pos.x, u.pos.y) === "c" ? chip("high ground: +2 hit, +2 def", "#cfe0ff") : "";
   const stat = high + Object.entries(u.status).map(([k, n]) => chip(statusText(k, n))).join("");
   // a hero nobody is playing (their player left the seat): the DM can run them, or a player can take them over
-  const open = view!.room && !view!.lobby?.taken[u.id] ? chip("no player", "#e0a05a") + (me.role === "player" ? `<button class="btn small" data-take="${u.id}" style="margin-left:4px">Play ${u.name.split(" ")[0]} too</button>` : "") : "";
+  const open = view!.room && !u.hiredLeft && !view!.lobby?.taken[u.id] ? chip("no player", "#e0a05a") + (me.role === "player" ? `<button class="btn small" data-take="${u.id}" style="margin-left:4px">Play ${u.name.split(" ")[0]} too</button>` : "") : "";
   const uses = Object.entries(u.uses ?? {}).filter(([, n]) => n >= 0).map(([k, n]) => chip(`${ABILITIES[k]?.name ?? k}: ${n}`)).join("");
   // heals over time on this hero: how much at the end of each round, and for how many more rounds
   const hots = (u.hots ?? []).map((h) => chip(`${h.name}: +${h.amt} a round, ${h.turns} left`, "#9bf07a")).join("");
@@ -1392,6 +1412,7 @@ function updateTip() {
       const rs = Object.entries(u.resist).map(([k, m]) => (m === 0 ? `<span class="res">immune ${k}</span>` : m < 1 ? `<span class="res">resists ${k}</span>` : `<span class="vul">weak ${k}</span>`));
       if (rs.length) h += rs.join(", ") + "<br/>";
     }
+    if (u.hiredLeft) h += `<span style="color:#8fd8ff"><b>Fighting for the party</b> (the bargain): ${u.hiredLeft === 1 ? "this is his last turn" : `${u.hiredLeft} turns, this one included`}, then he goes. Any player may move him; his breath spares the party.</span><br/>`;
     if (u.heads) h += `<span style="color:#ffb070"><b>${u.heads} of ${headCount(u.templ)} heads</b>: ${u.heads} bite${u.heads === 1 ? "" : "s"} a turn. ${u.status.frostbitten ? `<span style="color:#9bdcff">Its stumps are frozen: nothing grows back when its turn begins.</span>` : `When its turn begins it grows back ${regrowOf(u.templ)} health, and a head with every ${TEMPLATES[u.templ].hp / headCount(u.templ)}, unless it took <span style="color:#9bdcff">cold</span> damage since its last turn.`}</span><br/>`;
     const st = Object.entries(u.status).filter(([k]) => k !== "frostbitten").map(([k, n]) => statusText(k, n, "(")).join(", ");
     if (st) h += `Status: ${st}<br/>`;
@@ -1421,7 +1442,7 @@ function updateTip() {
     // who in this fight can get up a tall wall (Zaxon; Muddle while he is a spider monkey)
     const climbers = view.units.filter((o) => o.side === "hero" && o.templ !== "echo" && (TEMPLATES[o.templ].tags.includes("climber") || Object.values(TEMPLATES[o.templ].forms ?? {}).some((f) => f.tags?.includes("climber"))))
       .map((o) => o.name + (TEMPLATES[o.templ].tags.includes("climber") ? "" : " in beast shape"));
-    const names: Record<string, string> = { s: "Sand", w: "Rock", c: `Tall wall with bone rungs. Only a climber can get onto it${climbers.length ? " (" + climbers.join(", ") + ")" : " (nobody in this party)"}. Up there a climber has the high ground: +2 to hit and +2 defense, and nothing on the floor can follow. It blocks sight like any wall.`, r: "Rubble (costs 2)", q: "Quicksand (ends movement)", a: "Acid (2d6 damage)", l: "Magma: 2d10 fire to whoever steps in, or stands here as a round ends. Things of fire, and whatever flies, are not hurt. A frost flask's blast cools it to rock, and it all cools when the efreet dies.", p: "Pit (shove victims fall)", m: "Vir tunnel mouth", "?": "Unexplored" };
+    const names: Record<string, string> = { s: "Sand", w: "Rock", c: `Tall wall with bone rungs. Only a climber can get onto it${climbers.length ? " (" + climbers.join(", ") + ")" : " (nobody in this party)"}. Up there a climber has the high ground: +2 to hit and +2 defense, and nothing on the floor can follow. It blocks sight like any wall.`, r: "Rubble (costs 2)", q: "Quicksand (ends movement)", a: "Acid (2d6 damage)", l: "Magma: 2d10 fire to whoever steps in, or stands here as a round ends. Things of fire, and whatever flies, are not hurt. A frost flask's blast cools it to rock, and it all cools when the efreet dies.", g: "Glass: open sand that lightning fused. Anyone can stand on it, and nothing can swim under it.", p: "Pit (shove victims fall)", m: "Vir tunnel mouth", "?": "Unexplored" };
     const sdef = view.delve?.site ? SITES[view.delve.site] : undefined;
     if (sdef) Object.assign(names, sdef.look === "rock"
       ? { s: "Bare rock", w: "A boulder: it blocks the way and the view", r: "Scree (costs 2)" }
@@ -1437,6 +1458,10 @@ function updateTip() {
     const what = pr.op === "assemble" ? "a drone is built here, unless someone is standing on the tile" : pr.op === "clamp" ? `the nearest hero in this square is seized: ${pr.dmg} ${pr.type} and restrained (DC ${pr.dc}: no hold)` : `${pr.dmg} ${pr.type} to every hero on these tiles (DC ${pr.dc} for half)${pr.op === "slam" ? ", and thrown back on a failed save" : pr.op === "march" ? ", knocked aside, and prone on a failed save" : ""}`;
     h += `<div style="margin-top:5px;color:${PROGRAM_COL[i % PROGRAM_COL.length]}">${p.name}, instruction ${i + 1}: <b>${(sl.name ?? "").toUpperCase()}</b>. When the hive's next turn begins, ${what}.${sl.hidden ? " The players cannot read this one." : ""}</div>`;
   });
+  // a patch of Entheranax's hoard that is charged
+  if (view.room.charged?.some((pt) => pt.some((q) => q.x === hoverTile!.x && q.y === hoverTile!.y))) {
+    h += `<div style="margin-top:5px;color:#8fd8ff">The air crackles here. When his side's next turn begins, lightning strikes this patch: ${CHARGE.dmg} lightning to everyone standing in it, his own too (DC ${CHARGE.dc} for half). It mends a sentinel, and it fuses open sand into glass.</div>`;
+  }
   // within reach of a spirit pack: say what that means
   const packParam = ABILITIES.conjurePack?.param;
   if (packParam && view.room.fx.some((f) => f.kind === "pack" && dist(f.pos, hoverTile!) <= packParam.reach)) {
@@ -1678,6 +1703,7 @@ function buildUi(): Ui {
       ui.range = range; ui.targets = def.kind === "program" || def.kind === "sunbeam" || def.kind === "gunLine" || (def.target === "tile" && def.radius) ? null : targets;
       if (def.kind === "program") { if (hoverTile && range.has(hoverTile.y * view.room.w + hoverTile.x)) ui.aoe = programAoe(u, def, hoverTile); }
       else if (def.kind === "sunbeam" || def.kind === "gunLine") { if (hoverTile && range.has(hoverTile.y * view.room.w + hoverTile.x)) ui.aoe = sunbeamAoe(u, def, hoverTile); }
+      else if (def.kind === "breathLine" || def.kind === "glassRoad") { if (hoverTile && range.has(hoverTile.y * view.room.w + hoverTile.x)) { const tl = breathLineC(u.pos, hoverTile, def.param.len); if (tl.length) ui.aoe = { center: u.pos, radius: 0, tiles: tl, color: "#8fd8ff", side: u.side, mark: "foes" }; } }
       else if (def.radius && hoverTile && range.has(hoverTile.y * view.room.w + hoverTile.x)) ui.aoe = aoeOf(u, def, hoverTile);
       if (def.kind === "aoeSelf") ui.aoe = aoeOf(u, def, u.pos);
     } else if (!armed && u.moveLeft > 0) {

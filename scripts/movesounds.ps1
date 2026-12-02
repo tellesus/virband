@@ -59,7 +59,12 @@ $map = [ordered]@{
   # ninth round (2026-12-01): the three dungeons' bosses, the Commodore's guns, the efreet's fire and magma
   '^Commodore_arriving' = 'spawn-commodore'; '^Commodore_falling' = 'death-commodore'; '^Efreet_rising' = 'spawn-efreet'; '^Efreet_banished' = 'death-efreet';
   '^Cannon_broadside' = 'broadside'; '^Running_out' = 'layGun'; '^Bounty_called' = 'priceOnHead'; '^Flaming_scimitar' = 'efreetScimitar';
-  '^Genie_flame' = 'hurlFlame'; '^Pillar_of_fire' = 'pillarOfFire'; '^Lava_rising' = 'risingHeat'
+  '^Genie_flame' = 'hurlFlame'; '^Pillar_of_fire' = 'pillarOfFire'; '^Lava_rising' = 'risingHeat';
+  # Entheranax and his lair (2026-12-01)
+  '^Blue_dragon_roar' = 'spawn-entheranax'; '^Blue_dragon_dying' = 'death-entheranax'; '^Dragon_lightning' = 'lightningBreath';
+  '^Dragon_jaws' = 'dragonRend'; '^Dragon_diving' = 'sandflight'; '^Thunderbolt' = 'lightningStrike'; '^Static_charge' = 'charge';
+  '^Dragon_snarl' = 'greed'; '^Iron_golem_great' = 'sentinelBlade'; '^Iron_golem_coll' = 'death-arcSentinel'; '^Sand_fusing' = 'relicGlass';
+  '^Wyrmling' = 'wyrmlingBreath'
 }
 $dl = Join-Path $env:USERPROFILE "Downloads"
 $files = Get-ChildItem $dl -Filter *.mp3 | Where-Object { $_.Name -match '_#(\d)-\d+( \(\d+\))?\.mp3$' }

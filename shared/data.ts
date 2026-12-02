@@ -547,6 +547,55 @@ const A: AbilityDef[] = [
     desc: "Twice a fight: a column of fire comes down on one spot. 8d6 fire to everyone within 1 tile of it (DC 17 for half).",
     param: { dmg: "8d6", type: "fire", dc: 17, color: "#ff6a2a" },
   },
+  // ---- Entheranax, the blue dragon, and his servants (the DM's design of 2026-12-01). A blue dragon's lightning goes
+  // in a straight line and fuses the open sand it crosses into glass: solid footing, and nothing swims through it.
+  {
+    id: "dragonRend", name: "Rend", icon: "🐉", cost: "action", target: "enemy", range: 2, kind: "attack", needsLos: true,
+    desc: "Teeth the length of a sword, at anyone within 2 tiles: 2d10+7 piercing and 1d10 lightning. Two a turn.",
+    param: { hits: 1, dmg: "2d10+7", type: "piercing", atk: 0, melee: true, bonusDmg: "1d10", bonusType: "lightning" },
+  },
+  {
+    id: "lightningBreath", name: "Lightning Breath", icon: "⚡", cost: "action", target: "tile", range: 12, uses: 2, kind: "breathLine",
+    desc: "Twice a fight: a bolt of lightning 12 tiles long, in a straight line from him toward the tile picked, stopped only by rock. 10d10 lightning to everyone on it (DC 18 for half). Open sand on the line fuses into glass.",
+    param: { dmg: "10d10", type: "lightning", dc: 18, len: 12, color: "#8fd8ff" },
+  },
+  {
+    id: "sandflight", name: "Through the Sand", icon: "〰", cost: "none", target: "none", range: 0, kind: "submerge",
+    desc: "The Dune Sea's sand is air to a blue dragon. Free, from open sand, before attacking this turn: under it. Under the sand he moves through open sand as fast as through air and nothing can reach him, though everyone sees the sand move where he is. He comes up the moment he bites or breathes, or for free (use this again). Glass stops him.",
+    param: { free: true },
+  },
+  {
+    id: "wyrmlingBite", name: "Bite", icon: "🐉", cost: "action", target: "enemy", range: 1, kind: "attack", needsLos: true,
+    desc: "", param: { hits: 1, dmg: "1d10+3", type: "piercing", atk: 0, melee: true, bonusDmg: "1d10", bonusType: "lightning" },
+  },
+  {
+    id: "wyrmlingBreath", name: "Lightning Breath", icon: "⚡", cost: "action", target: "tile", range: 6, uses: 1, kind: "breathLine",
+    desc: "Once a fight: a bolt 6 tiles long in a straight line. 4d10 lightning to everyone on it (DC 13 for half). Open sand on the line fuses into glass.",
+    param: { dmg: "4d10", type: "lightning", dc: 13, len: 6, color: "#8fd8ff" },
+  },
+  {
+    id: "koboldSpear", name: "Spear", icon: "", cost: "action", target: "enemy", range: 1, kind: "attack",
+    desc: "", param: { hits: 1, dmg: "1d8+2", type: "piercing", atk: 0, melee: true },
+  },
+  {
+    id: "koboldSnare", name: "Lay a Snare", icon: "🪤", cost: "bonus", target: "none", range: 1, uses: 1, kind: "layTrap",
+    desc: "Once a fight, a bonus action: a barbed snare on a tile beside it, hidden like any trap. Everyone sees it kneel to lay it. Fahar can spot it and disarm it.",
+    param: { trap: "barbs" },
+  },
+  {
+    id: "fanaticGlaive", name: "Glaive", icon: "", cost: "action", target: "enemy", range: 2, kind: "attack", needsLos: true,
+    desc: "", param: { hits: 1, dmg: "1d10+4", type: "slashing", atk: 0, melee: true },
+  },
+  {
+    id: "fanaticBreath", name: "Lightning Breath", icon: "⚡", cost: "action", target: "tile", range: 6, uses: 1, kind: "breathLine",
+    desc: "Once a fight: a dragonborn's breath, 6 tiles in a straight line. 3d10 lightning to everyone on it (DC 14 for half). Open sand on the line fuses into glass.",
+    param: { dmg: "3d10", type: "lightning", dc: 14, len: 6, color: "#8fd8ff" },
+  },
+  {
+    id: "sentinelBlade", name: "Greatblade", icon: "⚔", cost: "action", target: "enemy", range: 2, kind: "attack", needsLos: true,
+    desc: "A two-handed blade as long as a man, at anyone within 2 tiles: 3d10 slashing. The swing goes on through anyone of the party standing beside the one it was aimed at, with a roll to hit each.",
+    param: { hits: 1, dmg: "3d10", type: "slashing", atk: 0, melee: true, sweep: true },
+  },
   // ---- relics of the Dune Sea's bosses (growth.ts)
   {
     id: "relicFlag", name: "The Commodore's Flag", icon: "🏴", cost: "bonus", target: "none", range: 5, uses: 1, kind: "rally",
@@ -557,6 +606,17 @@ const A: AbilityDef[] = [
     id: "relicHurlFlame", name: "Hurl Flame", icon: "🔥", cost: "action", target: "enemy", range: 12, uses: 1, kind: "attack", needsLos: true,
     desc: "Once a room: the bangle's fire, thrown at one enemy you can see within 12. 5d6 fire.",
     param: { hits: 1, dmg: "5d6", type: "fire", atk: 0, ranged: true },
+  },
+  {
+    id: "relicGlass", name: "Stormglass Scale", icon: "🔷", cost: "bonus", target: "tile", range: 8, uses: 1, kind: "glassRoad",
+    desc: "A relic. Once a room, a bonus action: a line 8 tiles long from you toward the tile picked. Open sand on it fuses into glass that anyone can stand on.",
+    param: { len: 8 },
+  },
+  // ---- the bargain with Entheranax (chart.ts): lent to every hero while the party has one call of him owed
+  {
+    id: "callEntheranax", name: "Call Entheranax", icon: "🐉", cost: "none", target: "tile", range: 6, uses: 1, kind: "callDragon",
+    desc: "The bargain the party paid 100,000 gold for, once in the whole campaign: Entheranax comes up on the tile picked (any open tile the party can see, within 6 of you) and fights for the party for four rounds, this one included. Any player may move him and use his abilities: settle between you whose turn he is. His breath spares the party. If he is badly hurt he leaves early. Once called, the bargain is spent.",
+    param: { pack: "dragon" },
   },
   // ---- the Dune Sea: things of earth and fire, met on an outcropping (2026-11-29)
   {
@@ -850,6 +910,34 @@ const T: UnitTemplate[] = [
     ai: "boss", actions: 2, manual: true,
     desc: "A genie of the plane of fire, bound in the heart of the rock. He flies. Two scimitar cuts a turn, each with fire on it, or flame hurled from afar; twice a fight a pillar of fire. Fire does nothing to him and cold hurts him half as much again. While he lives the rock heats: when his turn begins, three tiles beside a fissure or the magma turn to magma (2d10 fire to whoever steps in or stands there as a round ends; things of fire walk it freely). A frost flask cools what it covers, and all of it cools when he dies.",
   },
+  // Entheranax and his servants (the DM's design of 2026-12-01). None of them is in BOSSES or SPAWNABLE: they are met
+  // in his lair only (SITES below). Entheranax is also the party's to call into one fight, if they paid him (chart.ts).
+  {
+    templ: "entheranax", cr: 16, name: "Entheranax", side: "enemy", hp: 420, def: 19, speed: 8, save: 12, atk: 14, cost: 0,
+    abilities: ["dragonRend", "lightningBreath", "sandflight"], tags: ["dragon", "boss", "flying", "sandswim", "heavy", "greedy"], resist: { lightning: 0 },
+    ai: "dragon", actions: 2, manual: true, color: "#5aa8ff",
+    desc: "A blue dragon, greedy and clever, and old enough to bargain. He flies, and the Dune Sea's sand is air to him: from open sand he can go under it and move through it unseen but for the moving sand, and come up biting. Two bites a turn, reach 2; twice a fight a line of lightning 12 tiles long that fuses open sand into glass, which he cannot pass under. Lightning does nothing to him. In his hoard, whoever of the party picks up his gold is a thief: he and his faithful are 3 better to hit them.",
+  },
+  {
+    templ: "blueWyrmling", cr: 3, name: "Blue Wyrmling", side: "enemy", hp: 65, def: 17, speed: 7, save: 4, atk: 7, cost: 4,
+    abilities: ["wyrmlingBite", "wyrmlingBreath", "sandflight"], tags: ["dragon", "flying", "sandswim"], resist: { lightning: 0 }, ai: "breather",
+    desc: "A blue dragon the size of a pony. It flies, and goes through the open sand the way its parent does: under it, unseen but for the moving sand, and up again to bite. Once a fight a 6-tile line of lightning that fuses open sand into glass. Lightning does nothing to it.",
+  },
+  {
+    templ: "scaleKobold", cr: 1, name: "Kobold of the Scale", side: "enemy", hp: 22, def: 13, speed: 6, save: 2, atk: 6, cost: 1,
+    abilities: ["koboldSpear", "koboldSnare"], tags: ["scale", "kobold", "packtactics"], ai: "kobold",
+    desc: "A small, scaled fanatic of the Brotherhood of the Scale, who will die for the dragon and would rather you did. 2 better to hit a hero who has another of the hive's side beside them. Once a fight it lays a barbed snare beside itself (hidden, but everyone sees it kneel).",
+  },
+  {
+    templ: "scaleFanatic", cr: 5, name: "Dragonborn Fanatic", side: "enemy", hp: 80, def: 16, speed: 6, save: 5, atk: 9, cost: 5,
+    abilities: ["fanaticGlaive", "fanaticBreath"], tags: ["scale", "dragonborn", "fanatic"], resist: { lightning: 0.5 }, ai: "breather", actions: 2,
+    desc: "A blue dragonborn of the Brotherhood of the Scale. Two glaive cuts a turn (reach 2); once a fight a 6-tile line of lightning. The first time it falls it does not: it stands on at 1 health until the end of its next turn, and then it dies.",
+  },
+  {
+    templ: "arcSentinel", cr: 9, name: "Arcanomechanic Sentinel", side: "enemy", hp: 190, def: 19, speed: 4, save: 8, atk: 11, cost: 0,
+    abilities: ["sentinelBlade"], tags: ["construct", "heavy", "sentinel", "lightningfed"], resist: { poison: 0, psychic: 0 }, ai: "melee", actions: 2,
+    desc: "One of the handful of iron giants that guard Entheranax's lair: arcanomechanic work, with senses keener than any guard's. Nobody of the party can hide within 10 tiles of it. Two swings of a greatblade a turn (reach 2), each going on through anyone beside its target. Lightning does not hurt it: it heals it. Too heavy to be thrown far.",
+  },
   // Bosses
   {
     templ: "pitfiend", cr: 15, name: "Maw of Sanspire", side: "enemy", hp: 430, def: 21, speed: 7, save: 12, atk: 15, cost: 0,
@@ -978,6 +1066,16 @@ export interface SiteDef {
   rail?: boolean;
   /** Not offered in the lobby: it is only ever met on the chart. */
   hidden?: boolean;
+  /** Pools of open sand inside a rock (an outcropping has 2 or 3). */
+  pools?: number;
+  /** The stash is the dragon's own gold (a pile is TREASURE.pileCr), and whoever of the party picks some up while a
+   *  creature tagged "greedy" lives is a thief: it and its faithful are 3 better to hit them. */
+  greed?: boolean;
+  /** While a creature tagged "dragon" and "boss" lives, two patches are charged each turn and lightning strikes them (CHARGE). */
+  charged?: boolean;
+  /** A boss's hoard when the room is won, at sea (a hive boss always has one): the boss's own hoard row, then `bonus`
+   *  × `bonusX` gold and `gems` gemstones on top. */
+  hoard?: { bonus: string; bonusX: number; gems: string };
 }
 /** What the DM may bring to a surface place right now (a place with waves widens its list wave by wave). */
 export const siteRoster = (site: string, wave?: number): string[] => {
@@ -1255,7 +1353,94 @@ export const SITES: Record<string, SiteDef> = {
     button: "The Heart of the Rock",
     blurb: "The last room of the Burning Rock: the efreet, and the rock turning to magma round its fissures while he lives.",
   },
+  // Entheranax's lair (the DM's design of 2026-12-01): three rooms on stable rock, met only when the party did not pay him.
+  lairMouth: {
+    room: "Entheranax's Lair: the Brotherhood's Camp",
+    look: "rock",
+    hidden: true,
+    rosterName: "The Brotherhood of the Scale",
+    roster: ["scaleKobold", "scaleFanatic", "blueWyrmling"],
+    surfacing: true,
+    intro: "Blue banners hang over the rock where the Felis Margarita ties up. The Brotherhood of the Scale keeps its camp at the mouth of the lair, and the faithful come out of their tents with spears.",
+    budget: 0,
+    place: "Place on the rock, or a wyrmling in the open sand.",
+    boarding: "a fissure in the rock, or for a wyrmling any tile of open sand",
+    banner: "THE FAITHFUL COME ON", turn: "The Brotherhood's Turn", moving: "The faithful come on…",
+    won: "The camp is broken. Further in, something large is breathing.",
+    lost: "The party has fallen among the faithful.",
+    titles: { won: "THE CAMP IS BROKEN", fled: "BACK TO THE SHIP", lost: "TAKEN BY THE FAITHFUL" },
+    notes: {
+      won: "The Brotherhood's camp is broken. Further in the rock, iron is moving.",
+      fled: "Up the gangway and away. The party keeps what it took.",
+      lost: "The party is beaten on bare rock. Half the coin from this fight is lost with it.",
+    },
+    button: "The Brotherhood's Camp",
+    blurb: "The first room of Entheranax's Lair: kobolds and dragonborn of the Brotherhood of the Scale, and wyrmlings in the sand.",
+  },
+  sentinelHall: {
+    room: "Entheranax's Lair: the Gallery",
+    look: "rock",
+    hidden: true,
+    rosterName: "The Brotherhood of the Scale",
+    roster: ["scaleKobold", "scaleFanatic", "blueWyrmling"],
+    guards: ["arcSentinel", "arcSentinel"],
+    surfacing: true,
+    intro: "Further in, two Arcanomechanic Sentinels stand among the rocks, each twice the height of a man, blades grounded. Their heads turn together toward the party.",
+    budget: 0,
+    place: "Place on the rock, or a wyrmling in the open sand.",
+    boarding: "a fissure in the rock, or for a wyrmling any tile of open sand",
+    banner: "THE SENTINELS WAKE", turn: "The Lair's Turn", moving: "Iron moves…",
+    won: "The sentinels are scrap. Ahead the rock opens round a lake of sand, and the sand glitters.",
+    lost: "The party has fallen before the sentinels.",
+    titles: { won: "THE SENTINELS FALL", fled: "BACK TO THE SHIP", lost: "CUT DOWN IN THE LAIR" },
+    notes: {
+      won: "Two iron giants lie in pieces. Ahead, the hoard, and its owner.",
+      fled: "Up the gangway and away. The party keeps what it took.",
+      lost: "The party is beaten on bare rock. Half the coin from this fight is lost with it.",
+    },
+    button: "The Gallery",
+    blurb: "The second room of Entheranax's Lair: two Arcanomechanic Sentinels, and more of the faithful.",
+  },
+  dragonHoard: {
+    room: "Entheranax's Lair: the Hoard",
+    look: "rock",
+    hidden: true,
+    rosterName: "The Brotherhood of the Scale",
+    roster: ["scaleKobold", "scaleFanatic", "blueWyrmling"],
+    boss: "entheranax",
+    guards: ["arcSentinel"],
+    surfacing: true,
+    pools: 4,
+    stash: 4,
+    gems: 2,
+    greed: true,
+    charged: true,
+    hoard: { bonus: "4d6", bonusX: 1000, gems: "1d4+2" },
+    intro: "The rock opens round a lake of loose sand, and the sand is full of gold. Entheranax comes up out of it, blue and enormous, and the air goes sharp as before a storm. \"You could have paid,\" he says.",
+    budget: 0,
+    place: "Place on the rock, or a wyrmling in the open sand.",
+    boarding: "a fissure in the rock, or for a wyrmling any tile of open sand",
+    banner: "ENTHERANAX RISES", turn: "Entheranax's Turn", moving: "The air crackles…",
+    won: "Entheranax falls across his own gold, and the crackle goes out of the air.",
+    lost: "The party has fallen in the dragon's hoard.",
+    titles: { won: "ENTHERANAX IS SLAIN", fled: "BACK TO THE SHIP", lost: "THE HOARD KEEPS ITS OWN" },
+    notes: {
+      won: "His hoard is the party's, and something of his that still holds the storm.",
+      fled: "Up the gangway and away. The party keeps what it took.",
+      lost: "The party is beaten in the dragon's lair. Half the coin from this fight is lost with it.",
+    },
+    button: "The Hoard",
+    blurb: "The last room of Entheranax's Lair: the blue dragon himself, a sentinel, his gold lying about, and lightning striking where it is charged.",
+  },
 };
+
+/**
+ * Entheranax's numbers (the DM's design of 2026-12-01): what he asks to help against the hive, and how long he fights
+ * for the party when they call him. CHARGE: in his hoard, while he lives, two patches crackle each turn (everyone sees
+ * them) and lightning strikes them when his side's next turn begins.
+ */
+export const ENTHERANAX = { price: 100000, rounds: 4, callRange: 6 };
+export const CHARGE = { patches: 2, radius: 1, dmg: "4d10", dc: 17 };
 /** Everything that lives on the surface only: what the rosters hold, and the places' own bosses. */
 export const SURFACE_UNITS: string[] = [...new Set(Object.values(SITES).flatMap((s) => [...s.roster, ...(s.boss ? [s.boss] : []), ...(s.guards ?? [])]))];
 export const SITE_ROOM_NAMES: string[] = Object.values(SITES).map((s) => s.room);
@@ -1328,6 +1513,7 @@ export const TREASURE = {
   pouchCr: 5, // a pouch on the floor (seeded, or placed by the DM): what a dead delver was carrying, the CR 5-10 individual row
   cacheCr: [10, 10, 4], // a cache on the hive map is a small hoard, by ring: (the Heart), the inner ring, the rim. Lore gifts of gold use the same row.
   stashCr: 4, // a pile of a pirates' stash, or salvage on a wreck (a sea dungeon's middle room): a small hoard, 2d4 × 100 gp
+  pileCr: 10, // a pile of Entheranax's own gold lying in his hoard (SITES.dragonHoard): 8d10 × 100 gp
 };
 const treasureRow = (kind: "carried" | "hoard", cr: number) => TREASURE[kind].find((r) => cr <= r.cr) ?? TREASURE[kind][TREASURE[kind].length - 1];
 /** Roll a row of a treasure table. `die(sides)` rolls one die, so the caller chooses the source of randomness. */

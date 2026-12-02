@@ -175,7 +175,10 @@ try {
     d1.send({ type: "chartBegin" });
     await wait(300);
     let sails = 0;
-    while (d1.view?.chart && !d1.view.chart.event && sails++ < 8) {
+    while (d1.view?.chart && sails++ < 12) {
+      // (Entheranax comes up in the first days of a chart: send him off and sail on to something that can be fought)
+      if (d1.view.chart.event?.card === "dragon") { d1.send({ type: "chartDragon", what: "refuse" }); await wait(300); continue; }
+      if (d1.view.chart.event) break;
       const ch = d1.view.chart;
       const far = ch.places.filter((p) => p.id !== ch.at && ch.trips?.[p.id]).sort((a, b) => ch.trips[b.id].days - ch.trips[a.id].days)[0];
       d1.send({ type: "chartSail", to: far.id });

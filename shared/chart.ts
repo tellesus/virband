@@ -11,7 +11,7 @@
 
 import type { Chart, ChartPlace, Game, GameEvent, GemType, LoreCard, Overworld, RoomKind, SeaCard } from "./types";
 import { GEM_TYPES } from "./types";
-import { MERCENARIES, PARTY_MAX, ROSTER, SITES, TEMPLATES, treasureGold } from "./data";
+import { ENTHERANAX, MERCENARIES, PARTY_MAX, ROSTER, SITES, TEMPLATES, treasureGold } from "./data";
 import { SEA_RULES, log, returnToLobby, seaDays, seaHooks, startSurface } from "./engine";
 import type { Result } from "./engine";
 import { dealCacheRelics, mapMaxHp } from "./growth";
@@ -38,6 +38,7 @@ export const CHART_PLAN = {
   boilerDie: 20, // outrunning rolls this die
   boilerBreaks: 1, // ...and the boiler breaks on this or lower
   wreckGem: 0.35, // chance a wreck holds a gemstone too
+  dragonBy: 5, // Entheranax is met on one of the first this many days under steam (his card is shuffled into them)
 };
 export { SEA_RULES };
 
@@ -48,7 +49,8 @@ export { SEA_RULES };
  * the draft. `site` is the one fight a chart drawn before then still has. Names are placeholders.
  */
 export interface DungeonRoom { site: string; kind: RoomKind; budget: number }
-export const DUNGEONS: Record<string, { name: string; site: string; blurb: string; rooms: DungeonRoom[]; boss: string }> = {
+/** `own`: not one of the six marks dealt on a chart, but charted by something that happens (Entheranax's lair). */
+export const DUNGEONS: Record<string, { name: string; site: string; blurb: string; rooms: DungeonRoom[]; boss: string; own?: boolean }> = {
   anchorage: {
     name: "The Pirates' Anchorage", site: "deck", boss: "commodore",
     blurb: "Sand pirates lie up here between raids, and their ship comes out to meet whoever comes close.",
@@ -63,6 +65,13 @@ export const DUNGEONS: Record<string, { name: string; site: string; blurb: strin
     name: "The Burning Rock", site: "outcrop", boss: "efreet",
     blurb: "Stable rock that glows at night. Things of earth and fire come up out of it, and there are gems in the stone.",
     rooms: [{ site: "shore", kind: "skirmish", budget: 26 }, { site: "fissures", kind: "elite", budget: 32 }, { site: "burningHeart", kind: "boss", budget: 16 }],
+  },
+  // Entheranax's lair (the DM's design of 2026-12-01): charted only when the party meets him and does not pay him.
+  // The gallery's two sentinels and the hoard's one stand there free, on top of these budgets.
+  lair: {
+    name: "Entheranax's Lair", site: "lairMouth", boss: "entheranax", own: true,
+    blurb: "Where the blue dragon went down into the sand: stable rock, the Brotherhood of the Scale camped at its mouth, iron sentinels inside, and his hoard at the heart of it. Paying him here is still a choice.",
+    rooms: [{ site: "lairMouth", kind: "skirmish", budget: 26 }, { site: "sentinelHall", kind: "elite", budget: 24 }, { site: "dragonHoard", kind: "boss", budget: 14 }],
   },
 };
 
@@ -82,6 +91,10 @@ export const TRAVEL_INFO: Record<string, { name: string; text: string }> = {
   brood: { name: "The sand boils", text: "Small heads break the surface all round the hull: a brood of hydra young. Fight them off the deck, or open the throttle and outrun them." },
   sight: { name: "A strange sight", text: "" },
   stranded: { name: "The boiler's blown", text: "The boiler was pushed too hard. The Felis Margarita lies stranded while it is mended, and every sail in sight is turning toward her." },
+  dragon: {
+    name: "Something under the sand",
+    text: "Off the bow the dunes heave, and a blue dragon comes up out of the sand as if out of water and keeps pace with the paddlewheels. \"Entheranax,\" he says. \"You are going into the hive, and you will need me. I smell gold on this ship. A hundred thousand, and I will come once, wherever you call me, and fight for you.\"",
+  },
 };
 
 /** Strange sights met at sea. Placeholders: they say nothing that is true of the DM's world until he rewrites them. */
@@ -196,7 +209,30 @@ function scatterMarks(seed: number): XY[] {
  * pointed, and a voyage is as many days as it is far.
  */
 export function generateChart(seed: number): Chart {
-  return { ...dealChart(seed, scatterMarks(seed), false), deep: true }; // (its dungeons are three rooms each)
+  const marks = scatterMarks(seed);
+  const ch: Chart = { ...dealChart(seed, marks, false), deep: true }; // (its dungeons are three rooms each)
+  // Entheranax: his card among the first days' cards, and where his lair lies if the party does not pay him
+  ch.dragon = { at: lairSpot(seed, marks) };
+  const rnd = mulberry((seed ^ 0xd4a90e1) >>> 0);
+  ch.deck.splice(Math.floor(rnd() * Math.min(CHART_PLAN.dragonBy, ch.deck.length)), 0, "dragon");
+  return ch;
+}
+/** Somewhere clear on the chart for Entheranax's lair: away from the six marks, the ports, the river, the lake and the hive. */
+export function lairSpot(seed: number, marks: XY[]): XY {
+  const river = riverPoints(HOME_AT, PORT_AT), lake = lakeAt(PORT_AT);
+  const d = (a: XY, b: XY) => Math.hypot(a.x - b.x, a.y - b.y);
+  const rnd = mulberry((seed ^ 0x1a1e5) >>> 0);
+  for (const apart of [SCATTER.apart, 140, 110, 80]) {
+    for (let tries = 0; tries < 600; tries++) {
+      const c = { x: Math.round(SCATTER.box.x0 + rnd() * (SCATTER.box.x1 - SCATTER.box.x0)), y: Math.round(SCATTER.box.y0 + rnd() * (SCATTER.box.y1 - SCATTER.box.y0)) };
+      if (d(c, HOME_AT) < SCATTER.fromPort || d(c, PORT_AT) < SCATTER.fromPort || d(c, HIVE_AT) < SCATTER.fromHive || d(c, lake) < SCATTER.fromLake) continue;
+      if (c.x > 820 && c.y > 430) continue; // (the compass rose)
+      if (river.some((p) => d(c, p) < SCATTER.fromRiver || d({ x: c.x, y: c.y + 42 }, p) < 30)) continue;
+      if (marks.some((p) => d(c, p) < apart || (Math.abs(c.x - p.x) < SCATTER.nameWide && Math.abs(c.y - p.y) < SCATTER.nameHigh))) continue;
+      return c;
+    }
+  }
+  return { x: 520, y: 400 };
 }
 /**
  * A chart as it was drawn before 2026-11-30: the marks on two lanes, north and south, a day apart. Charts saved then
@@ -213,7 +249,7 @@ function dealChart(seed: number, at: XY[] | null, ring: boolean): Chart {
   ];
   // three dungeons and three small outcroppings, in a dealt order
   const holds: { holds: "dungeon" | "outcrop"; dungeon?: string }[] = [
-    ...Object.keys(DUNGEONS).map((k) => ({ holds: "dungeon" as const, dungeon: k })),
+    ...Object.keys(DUNGEONS).filter((k) => !DUNGEONS[k].own).map((k) => ({ holds: "dungeon" as const, dungeon: k })),
     { holds: "outcrop" }, { holds: "outcrop" }, { holds: "outcrop" },
   ];
   for (let i = holds.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [holds[i], holds[j]] = [holds[j], holds[i]]; }
@@ -361,6 +397,9 @@ function sailOn(g: Game) {
     } else if (card === "pirates" || card === "brood") {
       vy.met = true;
       return meet(g, ch, { card, day }, when);
+    } else if (card === "dragon" && ch.dragon && !ch.dragon.met) {
+      vy.met = true;
+      return meet(g, ch, { card: "dragon", day }, when);
     } else if (card === "sight" && ch.cards.sights.length) {
       vy.met = true;
       return meet(g, ch, { card: "sight", sight: Math.floor(draw(ch) * ch.cards.sights.length), day }, when);
@@ -527,6 +566,57 @@ export function chartSail(g: Game, to: number): ChartResult {
   ch.voyage = { from, to, n: trip.cards, days: trip.days, gone: 0 };
   sailOn(g);
   return done();
+}
+
+/** Is Entheranax's offer on the table right now: met on the way, or the party standing off his lair? */
+export function dragonOffer(ch: Chart): "met" | "lair" | null {
+  const dr = ch.dragon;
+  if (!dr || dr.paid || dr.dead) return null;
+  if (ch.event?.card === "dragon") return "met";
+  if (!ch.event && !ch.voyage && dr.lair !== undefined && ch.at === dr.lair) return "lair";
+  return null;
+}
+
+/**
+ * The table answers Entheranax: pay him (ENTHERANAX.price) and he can be called into one fight; or send him off, and
+ * his lair is charted where his wake leads (the party can still pay him there, or raid it). Once paid, there is no
+ * raiding his lair (the DM's answer of 2026-12-01).
+ */
+export function chartDragon(g: Game, what: string): ChartResult {
+  EV = [];
+  const o = open(g);
+  if (!o) return fail("No chart is open.");
+  const { ch } = o;
+  const dr = ch.dragon;
+  const offer = dragonOffer(ch);
+  if (!dr || !offer) return fail("Entheranax is not here.");
+  const inv = g.campaign.inventory;
+  if (what === "pay") {
+    if (inv.gold < ENTHERANAX.price) return fail(`He wants ${ENTHERANAX.price.toLocaleString("en-US")} gold, and the party has ${inv.gold.toLocaleString("en-US")}.`);
+    inv.gold -= ENTHERANAX.price;
+    dr.met = true;
+    dr.paid = true;
+    if (offer === "lair") ch.places[dr.lair!].cleared = true;
+    log(g, `The party pays Entheranax ${ENTHERANAX.price.toLocaleString("en-US")} gold. He counts it twice. "Call me," he says, "once, wherever you are, and I will come." Any hero can call him into one fight, for four rounds.`);
+    ev("dragon", { paid: true });
+    if (offer === "met") { ch.event = null; sailOn(g); }
+    return done();
+  }
+  if (what === "refuse") {
+    if (offer === "lair") return fail("The party is already at his lair: land to raid it, or pay him.");
+    dr.met = true;
+    ch.event = null;
+    if (dr.lair === undefined) {
+      const id = ch.places.length;
+      ch.places.push({ id, kind: "mark", name: DUNGEONS.lair.name, x: dr.at.x, y: dr.at.y, holds: "dungeon", dungeon: "lair", seed: Math.floor(draw(ch) * 1e9), seen: true });
+      dr.lair = id;
+    }
+    log(g, "\"Then find me when you are richer,\" Entheranax says, and goes down into the sand. His wake runs a long way across the dunes before it fades, and the lookout marks on the chart where it was heading: Entheranax's Lair.");
+    ev("dragon", { paid: false });
+    sailOn(g);
+    return done();
+  }
+  return fail("Pay him, or send him off.");
 }
 
 /** The DM settles a strange sight. Gifts and setbacks can be stacked; "done" sails on. */

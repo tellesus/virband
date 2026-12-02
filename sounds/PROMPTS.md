@@ -283,3 +283,21 @@ passed the loudness check.
 | `hurlFlame` | Genie flame throw: a ball of fire thrown hard, a rushing roar through the air and a crackling burst on impact. About one second. Very loud and close up, punchy, no music |
 | `pillarOfFire` | Pillar of fire: a column of flame crashing down from above with a thunderous roar and a blast of heat. About two seconds. Very loud and close up, no music |
 | `risingHeat` | Lava rising: rock cracking and melting, thick magma bubbling and glooping, a low rumble of heat. About two seconds. Very loud and close up, no music |
+
+## Entheranax and his lair (2026-12-01)
+Twelve sounds, four takes each, all usable (816 credits). Filed by `scripts/movesounds.ps1`.
+
+| Name | Prompt |
+|---|---|
+| `spawn-entheranax` | Blue dragon roar: an enormous dragon's roar, deep and rumbling, with crackling electricity and sand pouring off it. About three seconds. Very loud and close up, no music |
+| `death-entheranax` | Blue dragon dying: a huge dragon's dying groan, a long low rumble fading out with the last crackles of electricity. About three seconds. Very loud and close up, no music |
+| `lightningBreath` | Dragon lightning breath: a sharp crackling bolt of lightning blasting out in a straight line, sizzling and booming. About two seconds. Very loud and close up, no music |
+| `dragonRend` | Dragon jaws snapping: massive jaws snapping shut with a heavy crunch and a crack of electricity. About one second. Very loud and close up, punchy, no music |
+| `sandflight` | Dragon diving into sand: a huge creature plunging into loose desert sand, a deep whoosh and a long pouring hiss of sand. About two seconds. Very loud and close up, no music |
+| `lightningStrike` | Thunderbolt striking rock: an instant blinding thunder crack and boom of lightning hitting stone. About two seconds. Very loud and close up, punchy, no music |
+| `charge` | Static charge building: crackling static electricity building in the air, a rising electric hum and snapping sparks. About two seconds. Very loud and close up, no music |
+| `greed` | Dragon snarl of outrage: an angry dragon's sharp hiss and snarling growl. About one and a half seconds. Very loud and close up, punchy, no music |
+| `sentinelBlade` | Iron golem greatsword swing: a giant iron construct swinging an enormous sword, a heavy whoosh, clanking plates and whirring gears. About one second. Very loud and close up, punchy, no music |
+| `death-arcSentinel` | Iron golem collapsing: grinding gears and heavy iron plates crashing to the ground, a fading electric whine. About three seconds. Very loud and close up, no music |
+| `relicGlass` | Sand fusing into glass: a quick electric sizzle and crackle ending in a bright glassy ringing chime. About one and a half seconds. Very loud and close up, no music |
+| `wyrmlingBreath` | Wyrmling lightning spit: a small dragon's short sharp crackling zap of lightning. About one second. Very loud and close up, punchy, no music |

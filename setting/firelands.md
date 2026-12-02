@@ -147,3 +147,12 @@ Paid, he can be called once, into any fight anywhere, for four rounds, and any p
 can be tracked down and raided as a three-room dungeon with him as its boss. His servants: blue dragon wyrmlings
 (which burrow and fly too), dragonborn and kobold fanatics of the Brotherhood of the Scale, and a handful of
 Arcanomechanic Sentinels (iron golems with keen senses and huge two-handed blades).
+
+His answers the same day, to four questions about the plan (can the party pay later, at his lair, instead of
+raiding; once paid, is his lair closed to a raid; does his breath spare the party while he is hired; how big is his
+hoard if he is raided):
+
+> your answers to the first three are solid. for the fourth, yeah give him some bonus gold and gems. lets build it.
+
+So: the offer can still be paid at his lair; once paid, his lair cannot be raided; his breath spares the party while
+he works for them; his hoard is a boss's hoard with gold and gems on top.

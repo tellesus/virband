@@ -121,11 +121,15 @@ type Kin = "hive" | "folk" | "beast" | "stone" | "flame";
 /** An ability with no recording of its own yet sounds like these (the first that has one). */
 const ALSO_SOUNDS: Record<string, string[]> = {
   yearlingBite: ["hydraBite"], relicFlag: ["rally"], relicHurlFlame: ["hurlFlame"], hurlFlame: ["fireball"], efreetScimitar: ["flameTouch"], pillarOfFire: ["hellfire"],
+  dragonRend: ["hydraBite", "bite"], wyrmlingBite: ["hydraBite", "bite"], koboldSpear: ["harpoon", "slash"], fanaticGlaive: ["slash"], sentinelBlade: ["progslam", "maul"],
+  lightningBreath: ["eldritchblast"], wyrmlingBreath: ["lightningBreath", "eldritchblast"], fanaticBreath: ["lightningBreath", "eldritchblast"], relicGlass: ["lightningBreath", "eldritchblast"],
+  sandflight: ["sandDive", "burrow"], koboldSnare: ["snare"], callEntheranax: ["spawn-hydra"],
 };
 export function kinOf(templ: string | undefined): Kin {
   const tg = TEMPLATES[templ ?? ""]?.tags ?? [];
   // (stone: things of the plane of earth, which chip and crumble; flame: things of the plane of fire, which gutter out)
-  return tg.includes("vir") ? "hive" : tg.includes("pirate") ? "folk" : tg.includes("earthborn") ? "stone" : tg.includes("fireborn") ? "flame" : tg.includes("sandswim") ? "beast" : "hive";
+  // (the Brotherhood of the Scale are people; an Arcanomechanic Sentinel is iron, and rings and breaks like stone)
+  return tg.includes("vir") ? "hive" : tg.includes("pirate") || tg.includes("scale") ? "folk" : tg.includes("earthborn") || tg.includes("sentinel") ? "stone" : tg.includes("fireborn") ? "flame" : tg.includes("sandswim") ? "beast" : "hive";
 }
 const EMBER_BLOOD = ["#8a1c10", "#c8401a", "#ff9a3a", "#3a0c06"];
 const STONE_CHIPS = ["#8a7a62", "#5a4e3e", "#b8a888", "#3a322a"];
@@ -278,7 +282,14 @@ export function playEvents(events: any[], units: ViewUnit[]) {
       case "zap": {
         // a spell that lights up a set of tiles: Borc's Sunbeam (op "sun")
         const sun = e.op === "sun", gun = e.op === "gun"; // (gun: the Felis Margarita's swivel gun)
-        R.fx.push({ kind: "zap", tiles: e.tiles, from: e.from, op: e.op, start: at + 120, dur: sun ? 900 : 460, color: e.color ?? "#ffffff" });
+        const bolt = e.op === "breath" || e.op === "strike"; // (a blue dragon's lightning, and the lightning of his hoard)
+        R.fx.push({ kind: "zap", tiles: e.tiles, from: e.from, op: e.op, start: at + 120, dur: sun ? 900 : bolt ? 560 : 460, color: e.color ?? "#ffffff" });
+        if (bolt) {
+          if (e.big) { shakeAt(at + 120, e.op === "strike" ? 6 : 8, 360); flashScreen(at + 120, "190,232,255", 0.22, 240); }
+          later(at + 140, () => { for (const p of e.tiles) if (Math.random() < 0.5) spray(p.x, p.y, 3, ["#ffffff", "#bfe8ff", "#5aa8ff"], { speed: 2.4, life: 380, size: 0.05, glow: true, up: 0.4 }); });
+          cursor += 360;
+          break;
+        }
         if (gun) {
           shakeAt(at + 120, 7, 300);
           flashScreen(at + 120, "255,220,160", 0.16, 220);
@@ -825,7 +836,7 @@ const artKey = (templ: string) => (templ === "echo" ? "knife" : CONDUIT_LOOK[tem
  * carries it (muddle_mounted). Without that file the hero's ordinary picture is used.
  */
 export const lookOf = (u: { templ: string; form?: string; mounted?: boolean }) => (u.mounted ? u.templ + "_mounted" : u.form ? u.templ + "_" + u.form : u.templ);
-function drawArtToken(ctx: CanvasRenderingContext2D, templ: string, s: number, t: number, look?: string): boolean {
+function drawArtToken(ctx: CanvasRenderingContext2D, templ: string, s: number, t: number, look?: string, ally = false): boolean {
   const echo = templ === "echo";
   const im = (look && ART.get(look)) || ART.get(artKey(templ));
   if (!im) return false;
@@ -833,8 +844,8 @@ function drawArtToken(ctx: CanvasRenderingContext2D, templ: string, s: number, t
   const boss = !!tpl?.tags?.includes("boss");
   const conduit = CONDUIT_LOOK[templ];
   const r = s * (boss ? 0.78 : conduit ? 0.44 : 0.4);
-  const hero = tpl?.side === "hero";
-  const rim = echo ? "#8eeeee" : hero ? HERO_COLOR[templ] ?? "#e8dcc0" : conduit ? conduit.color : boss ? "#ff5a3a" : "#d0483a";
+  const hero = tpl?.side === "hero" || ally; // (ally: Entheranax fighting for the party, in his own colour)
+  const rim = echo ? "#8eeeee" : hero ? HERO_COLOR[templ] ?? tpl?.color ?? "#e8dcc0" : conduit ? conduit.color : boss ? "#ff5a3a" : "#d0483a";
   if (conduit) {
     // a slow pulse of its own colour: these are the things to break
     const pulse = 0.5 + 0.5 * Math.sin(t / 420);
@@ -892,7 +903,7 @@ export function drawToken(ctx: CanvasRenderingContext2D, templ: string, cx: numb
   ctx.save();
   ctx.translate(cx, cy + bob);
   if (opts.down) ctx.rotate(Math.PI / 2);
-  if (drawArtToken(ctx, templ, s, t, opts.look)) { ctx.restore(); return; }
+  if (drawArtToken(ctx, templ, s, t, opts.look, opts.id === "entheranax")) { ctx.restore(); return; }
   const o = { face, ph };
   // sickly glow under every Vir creature so they read clearly against the dark
   if (!TEMPLATES[templ]?.tags?.includes("hero") && templ !== "echo") {
@@ -901,7 +912,7 @@ export function drawToken(ctx: CanvasRenderingContext2D, templ: string, cx: numb
     const gg = ctx.createRadialGradient(0, s * 0.1, 1, 0, s * 0.1, gr);
     // each boss in its own light: the fiend red, the lich violet, the Warden brass, the rest hive-green
     const pirate = kinOf(templ) === "folk"; // not Vir: a plain dark footing, no hive glow
-    const hue = kinOf(templ) !== "hive" ? KIN_HUE[kinOf(templ)] : templ === "pitfiend" ? "255,80,55" : templ === "lich" || templ === "phylactery" ? "180,120,255" : templ === "warden" || templ === "drone" ? "255,190,90" : "140,255,80";
+    const hue = TEMPLATES[templ]?.tags?.includes("dragon") ? "90,170,255" : kinOf(templ) !== "hive" ? KIN_HUE[kinOf(templ)] : templ === "pitfiend" ? "255,80,55" : templ === "lich" || templ === "phylactery" ? "180,120,255" : templ === "warden" || templ === "drone" ? "255,190,90" : "140,255,80";
     gg.addColorStop(0, `rgba(${hue},${pirate ? 0.45 : 0.28})`); gg.addColorStop(1, "rgba(0,0,0,0)");
     ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(0, s * 0.1, gr, 0, TAU); ctx.fill();
     if (big) { // slow breathing aura ring
@@ -1429,6 +1440,48 @@ export function drawToken(ctx: CanvasRenderingContext2D, templ: string, cx: numb
       }
       break;
     }
+    case "entheranax": case "blueWyrmling": {
+      // a blue dragon (drawn until there is a picture): a horned head on a long neck, scales catching the light
+      const k = templ === "entheranax" ? 1.2 : 0.78;
+      const bg = ctx.createLinearGradient(-s * 0.3 * k, -s * 0.3 * k, s * 0.3 * k, s * 0.3 * k);
+      bg.addColorStop(0, "#7cc4ff"); bg.addColorStop(0.5, "#2a6ab8"); bg.addColorStop(1, "#0e2a52");
+      ctx.fillStyle = bg; ctx.strokeStyle = "#06121f"; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.ellipse(-face * s * 0.08 * k, s * 0.12 * k, s * 0.26 * k, s * 0.17 * k, 0, 0, TAU); ctx.fill(); ctx.stroke(); // body
+      for (const sd of [-1, 1]) { // wings folded
+        ctx.fillStyle = "#1c4a86"; ctx.beginPath(); ctx.moveTo(-face * s * 0.05 * k, s * 0.02 * k); ctx.lineTo(-face * s * (0.32 + 0.06 * sd) * k, -s * (0.22 + 0.06 * sd) * k); ctx.lineTo(-face * s * 0.24 * k, s * 0.12 * k); ctx.closePath(); ctx.fill(); ctx.stroke();
+      }
+      ctx.strokeStyle = bg; ctx.lineWidth = s * 0.11 * k; ctx.lineCap = "round"; // neck
+      ctx.beginPath(); ctx.moveTo(face * s * 0.05 * k, s * 0.06 * k); ctx.quadraticCurveTo(face * s * 0.2 * k, -s * 0.06 * k, face * s * 0.2 * k, -s * 0.2 * k); ctx.stroke();
+      ctx.fillStyle = "#3a86d8"; ctx.strokeStyle = "#06121f"; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.ellipse(face * s * 0.26 * k, -s * 0.24 * k, s * 0.13 * k, s * 0.08 * k, face * 0.2, 0, TAU); ctx.fill(); ctx.stroke(); // head
+      ctx.fillStyle = "#e8e0c8"; ctx.beginPath(); ctx.moveTo(face * s * 0.2 * k, -s * 0.3 * k); ctx.lineTo(face * s * 0.27 * k, -s * 0.42 * k); ctx.lineTo(face * s * 0.26 * k, -s * 0.3 * k); ctx.fill(); // the horn on his snout
+      circ(ctx, face * s * 0.27 * k, -s * 0.26 * k, s * 0.022 * k, "#ffe27a");
+      break;
+    }
+    case "scaleKobold": case "scaleFanatic": {
+      // the Brotherhood of the Scale: a blue robe, a scaled head, a spear or a glaive
+      const k = templ === "scaleFanatic" ? 1.05 : 0.72;
+      ctx.fillStyle = "#24427a"; ctx.strokeStyle = "#0a1220"; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(-s * 0.15 * k, -s * 0.06 * k); ctx.lineTo(-s * 0.2 * k, s * 0.32 * k); ctx.lineTo(s * 0.2 * k, s * 0.32 * k); ctx.lineTo(s * 0.15 * k, -s * 0.06 * k); ctx.closePath(); ctx.fill(); ctx.stroke();
+      circ(ctx, face * s * 0.03 * k, -s * 0.17 * k, s * 0.11 * k, templ === "scaleFanatic" ? "#3a78c0" : "#7a6a4a", "#0a1220", 1.5);
+      ctx.fillStyle = templ === "scaleFanatic" ? "#3a78c0" : "#7a6a4a"; ctx.beginPath(); ctx.moveTo(face * s * 0.08 * k, -s * 0.2 * k); ctx.lineTo(face * s * 0.2 * k, -s * 0.15 * k); ctx.lineTo(face * s * 0.08 * k, -s * 0.11 * k); ctx.fill(); // snout
+      circ(ctx, face * s * 0.08 * k, -s * 0.19 * k, s * 0.018 * k, "#ffe27a");
+      ctx.strokeStyle = "#8a6a3a"; ctx.lineWidth = s * 0.03; ctx.beginPath(); ctx.moveTo(face * s * 0.22, s * 0.3 * k); ctx.lineTo(face * s * 0.3, -s * 0.36 * k); ctx.stroke();
+      ctx.fillStyle = "#d8d8e0"; ctx.beginPath(); ctx.moveTo(face * s * 0.3, -s * 0.36 * k); ctx.lineTo(face * s * (templ === "scaleFanatic" ? 0.4 : 0.34), -s * 0.46 * k); ctx.lineTo(face * s * 0.27, -s * 0.42 * k); ctx.fill();
+      break;
+    }
+    case "arcSentinel": {
+      // an Arcanomechanic Sentinel: an iron giant with a brass-bound eye and a blade as long as itself
+      ctx.fillStyle = "#4a4e56"; ctx.strokeStyle = "#0c0e12"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.roundRect(-s * 0.24, -s * 0.18, s * 0.48, s * 0.5, s * 0.05); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#5a606a"; ctx.beginPath(); ctx.roundRect(-s * 0.14, -s * 0.4, s * 0.28, s * 0.22, s * 0.04); ctx.fill(); ctx.stroke();
+      circ(ctx, face * s * 0.04, -s * 0.29, s * 0.06, "#1a1006", "#c9a24a", 1.5);
+      circ(ctx, face * s * 0.04, -s * 0.29, s * 0.032, "#8fd8ff");
+      for (const [rx, ry] of [[-0.19, -0.13], [0.19, -0.13], [-0.19, 0.27], [0.19, 0.27]]) circ(ctx, s * rx, s * ry, s * 0.02, "#c9a24a");
+      ctx.strokeStyle = "#dfe4ea"; ctx.lineWidth = s * 0.05; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(face * s * 0.28, s * 0.3); ctx.lineTo(face * s * 0.42, -s * 0.46); ctx.stroke();
+      break;
+    }
     default:
       circ(ctx, 0, 0, s * 0.3, "#888");
   }
@@ -1442,7 +1495,8 @@ export function drawToken(ctx: CanvasRenderingContext2D, templ: string, cx: numb
  * (dunesea.jpg, floor_deck.jpg, wall_deck.jpg); otherwise everything is drawn.
  */
 function drawSurfaceBase(b: CanvasRenderingContext2D, room: NonNullable<View["room"]>, ts: number) {
-  const tiles = room.tiles, W = room.w * ts, H = room.h * ts;
+  // (glass is fused sand: the decks and the rock are drawn round it as round the sea, and the glass goes on top)
+  const tiles = room.tiles.replace(/g/g, "d"), W = room.w * ts, H = room.h * ts;
   const at = (x: number, y: number) => (x < 0 || y < 0 || x >= room.w || y >= room.h ? "d" : tiles[y * room.w + x]);
   const fillPic = (pic: HTMLImageElement, across: number) => {
     const p = b.createPattern(pic, "repeat")!;
@@ -1466,7 +1520,7 @@ function drawSurfaceBase(b: CanvasRenderingContext2D, room: NonNullable<View["ro
       b.stroke();
     }
   }
-  if (SITES[siteOfRoom(room.name) ?? ""]?.look === "rock") { drawRockBase(b, room, ts, fillPic); return; }
+  if (SITES[siteOfRoom(room.name) ?? ""]?.look === "rock") { drawRockBase(b, { ...room, tiles }, ts, fillPic); drawGlass(b, room, ts); return; }
   // 2. the decks: a shadow on the sand, then planks, then the hull line
   const deck = new Path2D();
   for (let y = 0; y < room.h; y++) for (let x = 0; x < room.w; x++) if (at(x, y) !== "d") deck.rect(x * ts, y * ts, ts, ts);
@@ -1535,6 +1589,25 @@ function drawSurfaceBase(b: CanvasRenderingContext2D, room: NonNullable<View["ro
         b.stroke();
       }
     }
+  drawGlass(b, room, ts);
+}
+
+/** Open sand a blue dragon's lightning fused: a pale sheet of glass, cracked, with a glint on it. */
+function drawGlass(b: CanvasRenderingContext2D, room: NonNullable<View["room"]>, ts: number) {
+  for (let y = 0; y < room.h; y++) for (let x = 0; x < room.w; x++) {
+    if (room.tiles[y * room.w + x] !== "g") continue;
+    const px = x * ts, py = y * ts;
+    const gr = b.createLinearGradient(px, py, px + ts, py + ts);
+    gr.addColorStop(0, "rgba(220,240,255,0.78)"); gr.addColorStop(0.5, "rgba(150,190,215,0.72)"); gr.addColorStop(1, "rgba(90,120,150,0.78)");
+    b.fillStyle = gr; b.fillRect(px, py, ts, ts);
+    b.strokeStyle = "rgba(255,255,255,0.55)"; b.lineWidth = Math.max(1, ts * 0.03); b.beginPath();
+    for (let i = 0; i < 3; i++) { // cracks
+      const sx = px + ts * hash(x, y, 200 + i), sy = py + ts * hash(x, y, 210 + i);
+      b.moveTo(sx, sy); b.lineTo(sx + ts * (hash(x, y, 220 + i) - 0.5) * 0.7, sy + ts * (hash(x, y, 230 + i) - 0.5) * 0.7);
+    }
+    b.stroke();
+    b.strokeStyle = "rgba(40,60,80,0.35)"; b.lineWidth = 1; b.strokeRect(px + 0.5, py + 0.5, ts - 1, ts - 1);
+  }
 }
 
 /**
@@ -1974,6 +2047,24 @@ export function draw(cv: HTMLCanvasElement, view: View | null, ui: Ui, t: number
   // The Clockwork Warden's announced instructions: a wash now, a dashed outline and a number over everything later.
   const progSets = (ui.programs ?? []).map((p) => ({ ...p, set: tileSet(p.tiles) }));
   for (const p of progSets) fillTiles(p.set, hexA(PROGRAM_COL[p.slot % PROGRAM_COL.length], "30"));
+  // Entheranax's hoard: where lightning will strike when his side's turn begins (a crackling blue wash)
+  for (const patch of room.charged ?? []) {
+    const set = tileSet(patch);
+    fillTiles(set, `rgba(70,160,255,${(0.3 + 0.16 * Math.abs(Math.sin(t / 140))).toFixed(3)})`);
+    // its edge, crackling: a dashed bright line round the patch that crawls
+    ctx.save();
+    ctx.strokeStyle = "rgba(200,236,255,0.9)"; ctx.lineWidth = Math.max(1.5, ts * 0.06); ctx.setLineDash([ts * 0.18, ts * 0.12]); ctx.lineDashOffset = -t / 40;
+    ctx.beginPath();
+    for (const i of set) {
+      const x = i % room.w, y = (i / room.w) | 0, px = x * ts, py = y * ts;
+      if (!set.has(i - room.w)) { ctx.moveTo(px, py); ctx.lineTo(px + ts, py); }
+      if (!set.has(i + room.w)) { ctx.moveTo(px, py + ts); ctx.lineTo(px + ts, py + ts); }
+      if (x === 0 || !set.has(i - 1)) { ctx.moveTo(px, py); ctx.lineTo(px, py + ts); }
+      if (x === room.w - 1 || !set.has(i + 1)) { ctx.moveTo(px + ts, py); ctx.lineTo(px + ts, py + ts); }
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
   if (ui.aoe?.tiles) {
     for (const i of tileSet(ui.aoe.tiles)) aoeSet.add(i);
     fillTiles(aoeSet, hexA(ui.aoe.color ?? "#ff7a32", "47"));
@@ -2031,7 +2122,7 @@ export function draw(cv: HTMLCanvasElement, view: View | null, ui: Ui, t: number
         bg.addColorStop(0, "#3a332c"); bg.addColorStop(1, "#14110e");
         ctx.fillStyle = bg;
         ctx.beginPath(); ctx.ellipse(cx, by, bw, bh, 0, 0, TAU); ctx.fill();
-        const rim = u.side === "hero" ? HERO_COLOR[u.templ] ?? "#8ee" : boss ? "#ff5a3a" : "#b8392b";
+        const rim = u.side === "hero" ? HERO_COLOR[u.templ] ?? TEMPLATES[u.templ]?.color ?? "#8ee" : boss ? "#ff5a3a" : "#b8392b";
         ctx.strokeStyle = rim; ctx.lineWidth = Math.max(1.5, ts * 0.045);
         ctx.globalAlpha = down ? 0.35 : 0.9;
         ctx.beginPath(); ctx.ellipse(cx, by, bw, bh, 0, 0, TAU); ctx.stroke();
