@@ -84,12 +84,27 @@ function showOffline(on: boolean) {
 }
 setInterval(() => showOffline(!connected && offlineSince > 0 && Date.now() - offlineSince > OFFLINE_GRACE), 500);
 
+/**
+ * A message at the foot of the board. Several stack (the newest at the bottom, three at most) instead of one wiping
+ * out the last, and each stays long enough to read: longer messages stay longer. A click puts one away; the same
+ * message again just starts its clock over.
+ */
 function toast(text: string) {
-  const el = $("toast");
-  el.textContent = text;
-  el.style.display = "block";
-  clearTimeout((toast as any)._t);
-  (toast as any)._t = setTimeout(() => (el.style.display = "none"), 2600);
+  const box = $("toast");
+  const ms = Math.min(9000, 3500 + text.length * 45);
+  let el = [...box.children].find((c) => c.textContent === text) as HTMLElement | undefined;
+  if (el) { clearTimeout(Number(el.dataset.t)); box.appendChild(el); }
+  else {
+    el = document.createElement("div");
+    el.textContent = text;
+    el.title = "Click to dismiss";
+    const gone = el;
+    el.onclick = () => gone.remove();
+    box.appendChild(el);
+    while (box.children.length > 3) box.firstElementChild!.remove();
+  }
+  const mine = el;
+  el.dataset.t = String(setTimeout(() => mine.remove(), ms));
 }
 
 // A small in-page question window (instead of the browser's own pop-up, which looks foreign and blocks the page).
@@ -154,7 +169,7 @@ function resetSeats(taken: Record<string, string>, away: string[]) {
   ask("Reset all seats?", `${live.map(escHtml).join(", ")} will be sent back to choose a hero. Nothing else changes.`, [{ label: "Reset seats", fn: go }, { label: "Cancel" }]);
 }
 function askOpen() { return $("ask").className === "show"; }
-function closeAsk() { const el = $("ask"); el.className = ""; el.innerHTML = ""; }
+function closeAsk() { const el = $("ask"); el.className = ""; el.innerHTML = ""; endTurnAsk = null; }
 function askAbandon() {
   const v = view;
   if (!v?.delve) return;
@@ -691,7 +706,11 @@ function handleArmedClick(u: ViewUnit, p: Pos) {
 }
 
 window.addEventListener("keydown", (e) => {
-  if (askOpen()) { if (e.key === "Escape") closeAsk(); return; } // no hotkeys reach the game behind a question
+  if (askOpen()) { // no hotkeys reach the game behind a question
+    if (e.key === "Escape") closeAsk();
+    else if (endTurnAsk && (e.key.toLowerCase() === "e" || e.key === "Enter") && !e.repeat) { const go = endTurnAsk; closeAsk(); go(); }
+    return;
+  }
   // typing in a box (a name, a lore card's text or notes) is never a hotkey
   if (["INPUT", "SELECT", "TEXTAREA"].includes((e.target as HTMLElement)?.tagName) || (e.target as HTMLElement)?.isContentEditable) return;
   if (e.key === "Escape") {
@@ -711,7 +730,24 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
-function endTurn(u: ViewUnit) {
+/** Set when the player ticked "stop asking" on the end-turn question (this browser only). */
+let endTurnNoAsk = false;
+try { endTurnNoAsk = localStorage.getItem("virband-endturn-noask") === "1"; } catch {}
+/** The end-turn question is up: E or Enter answers it (so a deliberate E, E still takes one keystroke more). */
+let endTurnAsk: (() => void) | null = null;
+function endTurn(u: ViewUnit, sure = false) {
+  // Ending with attacks still in hand is usually a slip (E sits next to the number keys), so ask first.
+  if (!sure && !endTurnNoAsk && u.actions > 0) {
+    const go = () => endTurn(u, true);
+    ask(`End ${escHtml(u.name)}'s turn?`, `${u.actions === 1 ? "An attack is" : `${u.actions} attacks are`} still unused${u.moveLeft > 0 ? `, and ${u.moveLeft} movement` : ""}. Press <b>E</b> again or Enter to end the turn anyway.`, [
+      { label: "End turn", cls: "go", fn: go },
+      { label: "Keep playing", hint: "Esc" },
+      { label: "End turn, stop asking", hint: "This browser won't ask again.", fn: () => { endTurnNoAsk = true; try { localStorage.setItem("virband-endturn-noask", "1"); } catch {} go(); } },
+    ]);
+    endTurnAsk = go;
+    return;
+  }
+  endTurnAsk = null;
   if (me.role === "player") send({ type: "endHeroTurn", unit: u.id });
   else send({ type: "action", action: { type: "endTurn", unit: u.id } });
   armed = null;
@@ -1569,6 +1605,14 @@ function hintText(): { html: string; tone: "act" | "wait" | "" } {
     const dashTip = h.actions > 0 && !h.status.restrained ? " <b>Dash</b> trades your attacks for another move." : "";
     return { html: `<b>${who}</b> No movement left. Click an <b>enemy</b> to attack${atk}, use an ability below, or End turn.${dashTip}${echoTip}`, tone: "act" };
   };
+  // Who the table is waiting on, with who plays them, so nobody has to ask over voice: "Fahar (Sam), Zaxon (DM)".
+  const stillToAct = (skip: string[] = []) => {
+    const taken = v.lobby?.taken ?? {};
+    // (the same units the server waits for before the hive moves: every standing party unit but echoes)
+    const left = v.units.filter((x) => x.side === "hero" && x.templ !== "echo" && !x.done && !x.down && !skip.includes(x.id));
+    const who = (id: string) => taken[id] ?? (ROSTER.includes(id) ? "no player" : "anyone"); // (Entheranax, while hired, is anyone's to move)
+    return left.map((x) => `${escHtml(x.name)} <span style="opacity:.75">(${escHtml(who(x.id))})</span>`).join(", ");
+  };
   if (me.role === "player") {
     if (!mine.length) return { html: "You have no hero. Pick one in the lobby.", tone: "wait" };
     if (v.phase === "dm") return { html: "The hive is moving…", tone: "wait" };
@@ -1577,11 +1621,15 @@ function hintText(): { html: string; tone: "act" | "wait" | "" } {
     if (mine.length === 1) {
       const me_ = own[0];
       if (!me_ || me_.down) return { html: "Your hero is down.", tone: "wait" };
-      if (me_.done) return { html: "Your turn is over. Waiting for the other heroes…", tone: "wait" };
+      if (me_.done) { const w = stillToAct(); return { html: w ? `Your turn is over. Still to act: ${w}.` : "Your turn is over. Waiting for the other heroes…", tone: "wait" }; }
       return heroGuide(me_, true);
     }
     // several heroes in one pair of hands: say whose turn is on screen and who is still to go
-    if (!left.length) return { html: own.every((x) => x.down) ? "Your heroes are down." : "All your heroes have acted. Waiting for the hive…", tone: "wait" };
+    if (!left.length) {
+      if (own.every((x) => x.down)) return { html: "Your heroes are down.", tone: "wait" };
+      const w = stillToAct();
+      return { html: w ? `All your heroes have acted. Still to act: ${w}.` : "All your heroes have acted. Waiting for the hive…", tone: "wait" };
+    }
     const cur = u && left.some((x) => x.id === u.id) ? u : left[0];
     const g0 = heroGuide(cur, false);
     const others = left.filter((x) => x.id !== cur.id).map((x) => x.name);
@@ -1594,8 +1642,8 @@ function hintText(): { html: string; tone: "act" | "wait" | "" } {
       // the DM is holding a hero: say how to let go of it, so a click on the board does not move it by accident
       return { html: g0.html + (armed || echoSel ? "" : ` <span style="opacity:.8"><b>Esc</b> or a right-click lets go of ${u.name}.</span>`), tone: g0.tone };
     }
-    const left = v.units.filter((x) => x.side === "hero" && x.templ !== "echo" && !x.done && !x.down);
-    return { html: `Heroes' turn: ${left.length} still to act. <b>Click a hero</b> to play it yourself, or wait for your players.`, tone: left.length ? "act" : "wait" };
+    const w = stillToAct();
+    return { html: w ? `Heroes' turn. Still to act: ${w}. <b>Click a hero</b> to play it yourself.` : "Heroes' turn: everyone has acted.", tone: w ? "act" : "wait" };
   }
   if (v.phase === "dm") {
     if (armed && u) {
@@ -1784,7 +1832,9 @@ requestAnimationFrame(frame);
     cv.dispatchEvent(new MouseEvent("click", { clientX: c.x, clientY: c.y, bubbles: true }));
     return true;
   },
-  toast() { const el = $("toast"); return el.style.display === "none" ? "" : el.textContent; },
+  toast() { return $("toast").lastElementChild?.textContent ?? ""; },
+  /** Test hook: no "end the turn with attacks left?" question (the bots end turns on purpose). */
+  noEndTurnAsk() { endTurnNoAsk = true; },
   /** Test hook: the tiles the selected unit could aim this ability at right now (what the board outlines). */
   targetTiles(ability: string) { const u = selUnit(); const def = ABILITIES[ability]; return u && def && view?.room ? [...validTargetTiles(u, def).targets].map((i) => ({ x: i % view!.room!.w, y: (i / view!.room!.w) | 0 })) : []; },
   ABILITIES, TEMPLATES, drawToken, R, playEvents, mapClick, get mapState() { return mapState(); }, chartClick, get chartState() { return chartState(); },

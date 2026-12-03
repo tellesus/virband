@@ -371,7 +371,7 @@ function drawPanel(v: View, m: ViewMap) {
         const label = h.kind === "fight" ? "Fight" : h.kind === "delve" ? `Descend (${h.rooms} rooms)` : `Enter the Heart (${h.rooms} rooms)`;
         s += `<button class="btn go big" id="mEnter" ${canAct() && party.length ? "" : "disabled"}>${label}</button>`;
         if (!party.length) s += `<div class="sub">Nobody is seated. Pick heroes below first.</div>`;
-        else if (m.party && party.length < m.party.length) s += `<div class="sub">${party.length} of the party's ${m.party.length} heroes are seated. The rest sit this one out.</div>`;
+        else if (m.party && party.length < m.party.length) s += `<div class="sub">${party.length} of the party's ${m.party.length} heroes are seated. The rest still fight: you or a player can run them.</div>`;
       } else s += `<div class="sub"><i>The party is here.</i></div>`;
       if (v.chart && h.kind === "entrance") s += `<button class="btn go big" id="mOut" ${canAct() ? "" : "disabled"} title="The hive lies a short walk east of Sanspire. The party can only leave it by the hex it came in at.">Walk back to Sanspire</button>`;
     } else {
@@ -440,8 +440,17 @@ function drawPanel(v: View, m: ViewMap) {
   b("mEnter", () => deps.send({ type: "mapEnter" }));
   b("mOut", () => deps.send({ type: "hiveToChart" }));
   b("mHero", () => deps.send({ type: "mapClear", to: h.id, how: "hero" }));
-  b("mForce", () => deps.send({ type: "mapClear", to: h.id, how: "force" }));
-  b("mCamp", () => deps.send({ type: "mapCamp" }));
+  // These two cost the whole table a hive generation, and anyone seated can press them: ask first.
+  b("mForce", () => deps.ask("Force a way through?", "Anyone can get through in the end, but it takes long hours, and the hive breeds another generation meanwhile: every later room is harder.", [
+    { label: "Force it (+1 generation)", cls: "danger", fn: () => deps.send({ type: "mapClear", to: h.id, how: "force" }) }, { label: "Not now" },
+  ]));
+  b("mCamp", () => {
+    const gift = list.find((id) => TEMPLATES[id].tags.includes("godgift"));
+    const hooked = !!m.jelly?.addicted;
+    deps.ask("Make camp?", `Everyone back to full${gift ? `, and ${TEMPLATES[gift].name}'s gift returns` : ""}. The hive breeds another generation while you sleep, and every later room is harder for it.${hooked ? " Addicted, the party also uses up a dose of royal jelly." : ""}`, [
+      { label: "Make camp (+1 generation)", cls: "go", fn: () => deps.send({ type: "mapCamp" }) }, { label: "Not now" },
+    ]);
+  });
   b("mBegin", () => {
     // the party is fixed from here on, so say who it is before it happens
     const p = ROSTER.filter((id) => taken[id]);

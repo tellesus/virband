@@ -53,7 +53,7 @@
      from scratch, every time the wording changed. On a narrow screen the letters get smaller; hover shows all of it.) */
   #stage { container-type: inline-size; }
   #hint { position: absolute; top: 0; left: 0; right: 0; height: 44px; padding: 0 16px; box-sizing: border-box; z-index: 2; overflow: hidden;
-    background: linear-gradient(#1a1210, #0b0807); border-bottom: 1px solid #000; color: #eadcc0; font-size: clamp(11px, 1.55cqw, 14px); text-align: center;
+    background: linear-gradient(#1a1210, #0b0807); border-bottom: 1px solid #000; color: #eadcc0; font-size: clamp(12px, 1.55cqw, 14px); text-align: center;
     box-shadow: inset 0 -1px 0 var(--edge2), 0 4px 12px #000a; display: none; align-items: center; justify-content: center; line-height: 1.28; }
   #hint > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   #hint b { color: #ffcf7a; font-weight: normal; font-family: var(--head); font-size: .9em; letter-spacing: .04em; }
@@ -95,17 +95,17 @@
   /* picture buttons shrink to fit: a hero with ten abilities still shows End turn on a narrow window */
   .abtn.haspic { flex: 1 1 98px; min-width: 60px; max-width: 98px; padding: 6px 4px 4px; text-align: center; }
   .abtn.haspic .pic { width: min(60px, calc(100% - 4px)); height: auto; aspect-ratio: 1; margin: 0 auto 5px; }
-  .abtn.haspic .an { font-size: 10px; line-height: 1.12; }
+  .abtn.haspic .an { font-size: 11.5px; line-height: 1.1; }
   .abtn.haspic .ad { display: none; }
-  .abtn.haspic .ad.why { display: block; font-size: 10px; line-height: 1.1; margin-top: 1px; }
+  .abtn.haspic .ad.why { display: block; font-size: 11px; line-height: 1.1; margin-top: 1px; }
   .abtn.haspic .tag { left: 6px; right: auto; top: 5px; background: #000c; padding: 0 4px; border-radius: 2px; z-index: 1; }
   .abtn.haspic .key { right: 6px; top: 5px; bottom: auto; background: #000c; padding: 0 4px; border-radius: 2px; color: #b8a888; z-index: 1; }
   .abtn.haspic:disabled .pic { filter: grayscale(.85) brightness(.6); }
   .abtn.haspic.armed .pic { box-shadow: 0 0 0 1px #000, 0 0 0 2px #ffcf7a, 0 0 16px #e0762a; }
   .abtn .an { font-family: var(--head); font-size: 11.5px; font-weight: 700; display: block; letter-spacing: .02em; line-height: 1.15; }
   .abtn .ad { font-size: 11px; color: var(--dim); font-style: italic; }
-  .abtn .tag { position: absolute; top: 3px; right: 5px; font-family: var(--head); font-size: 9.5px; color: var(--brass); }
-  .abtn .key { position: absolute; bottom: 3px; right: 5px; font-family: var(--head); font-size: 9px; color: #6a5544; }
+  .abtn .tag { position: absolute; top: 3px; right: 5px; font-family: var(--head); font-size: 11px; color: var(--brass); }
+  .abtn .key { position: absolute; bottom: 3px; right: 5px; font-family: var(--head); font-size: 11px; color: #a08a6a; }
 
   .card { background: linear-gradient(#1b1211, #100a09); border: 1px solid #000; border-radius: 3px; padding: 9px; margin-bottom: 9px; box-shadow: 0 0 0 1px var(--edge), inset 0 1px 0 #5c432628, 0 3px 10px #0008; }
   .card.sel { box-shadow: 0 0 0 1px #ffcf7a, 0 0 16px #c9743055, inset 0 1px 0 #5c432628; }
@@ -118,7 +118,7 @@
   .bar > i { display: block; height: 100%; background: linear-gradient(#d0402e, #7a1810); }
   .bar.ally > i { background: linear-gradient(#a8d86a, #4a8a2e); }
   .chips { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 5px; }
-  .chip { font-size: 10.5px; padding: 1px 6px; border-radius: 2px; background: #1e1412; border: 1px solid var(--edge); color: var(--bone); font-family: var(--head); letter-spacing: .02em; }
+  .chip { font-size: 11.5px; padding: 1px 6px; border-radius: 2px; background: #1e1412; border: 1px solid var(--edge); color: var(--bone); font-family: var(--head); letter-spacing: .02em; }
 
   .btn { padding: 7px 13px; border: 1px solid #000; border-radius: 3px; background: linear-gradient(#2a1c18, #150d0b); color: var(--bone); font-family: var(--head); font-size: 12px; letter-spacing: .05em;
     box-shadow: 0 0 0 1px var(--edge), inset 0 1px 0 #5c432633; }
@@ -127,7 +127,7 @@
   .btn.go { background: linear-gradient(#8a5a1a, #4e300c 60%, #2e1c06); color: #ffe9b8; box-shadow: 0 0 0 1px #c9a24a, inset 0 1px 0 #ffd98a55; text-shadow: 0 1px 0 #000; font-weight: 700; }
   .btn.go:hover:not(:disabled) { box-shadow: 0 0 0 1px #ffd98a, 0 0 18px #e0762a66, inset 0 1px 0 #ffd98a77; }
   .btn.danger { background: linear-gradient(#6a1c16, #36090a); box-shadow: 0 0 0 1px #8a2a22, inset 0 1px 0 #ff8a7a33; }
-  .btn.small { padding: 3px 8px; font-size: 10.5px; }
+  .btn.small { padding: 3px 8px; font-size: 11.5px; }
 
   #log { font-size: 13px; line-height: 1.35; max-height: 240px; overflow: auto; color: #cdbd9c; }
   #log div { padding: 2px 0; border-bottom: 1px solid #1e1512; }
@@ -164,7 +164,7 @@
   .hcard.merc { display: flex; gap: 12px; text-align: left; align-items: flex-start; }
   .hcard.merc > img, .hcard.merc > canvas { width: 112px !important; height: 112px; flex: none; margin: 0 !important; }
   .hcard.merc p { min-height: 0; }
-  .hcard .mtag { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: #d8b56a; border: 1px solid #6a5426; border-radius: 3px; padding: 1px 5px; vertical-align: middle; }
+  .hcard .mtag { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: #d8b56a; border: 1px solid #6a5426; border-radius: 3px; padding: 1px 5px; vertical-align: middle; }
   .hcard p { font-size: 13px; color: var(--dim); margin: 6px 0 0; min-height: 70px; line-height: 1.25; }
   input[type=text], select, input[type=number] { background: #0a0706; color: var(--bone); border: 1px solid #000; box-shadow: 0 0 0 1px var(--edge); border-radius: 3px; padding: 6px 8px; font-family: inherit; font-size: 14px; }
   table { border-collapse: collapse; width: 100%; font-size: 13px; }
@@ -181,13 +181,17 @@
   .askopt { display: flex; align-items: center; gap: 12px; }
   .askopt .btn { flex: 0 0 190px; padding: 8px 10px; }
   .askopt .sub { flex: 1; font-size: 13px; line-height: 1.25; }
-  #toast { position: fixed; left: 50%; bottom: 138px; transform: translateX(-50%); background: linear-gradient(#3a1411, #1e0908); border: 1px solid #000; box-shadow: 0 0 0 1px #a8261d, 0 6px 20px #000c; color: #ffd8d0; padding: 7px 16px; border-radius: 3px; z-index: 20; display: none; font-size: 14px; }
+  /* messages stack upward from just above the ability bar, newest at the bottom; a click puts one away */
+  #toast { position: fixed; left: 50%; bottom: 138px; transform: translateX(-50%); z-index: 20; display: flex; flex-direction: column; align-items: center; gap: 6px; width: max-content; max-width: min(720px, 92vw); pointer-events: none; }
+  #toast > div { background: linear-gradient(#3a1411, #1e0908); border: 1px solid #000; box-shadow: 0 0 0 1px #a8261d, 0 6px 20px #000c; color: #ffd8d0; padding: 7px 16px; border-radius: 3px; font-size: 14px; line-height: 1.3; text-align: center; pointer-events: auto; cursor: pointer; animation: toastin .18s ease-out; }
+  #toast > div:not(:last-child) { opacity: .8; }
+  @keyframes toastin { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
   #tip { position: fixed; z-index: 15; pointer-events: none; background: linear-gradient(#17100ef5, #0a0706f5); border: 1px solid #000; box-shadow: 0 0 0 1px var(--edge2), 0 8px 26px #000d; border-radius: 3px; padding: 9px 11px; max-width: 280px; font-size: 13px; display: none; }
   #tip b { color: #ffcf7a; font-family: var(--head); font-weight: 700; }
   /* the hover card of a button (abilities, the DM's tools): same look as the board's, a little wider */
   #uitip { position: fixed; z-index: 40; pointer-events: none; background: linear-gradient(#17100ef8, #0a0706f8); border: 1px solid #000; box-shadow: 0 0 0 1px var(--edge2), 0 8px 26px #000d; border-radius: 3px; padding: 9px 12px; max-width: 340px; font-size: 13px; line-height: 1.35; display: none; }
   #uitip b { color: #ffcf7a; font-family: var(--head); font-weight: 700; font-size: 13.5px; letter-spacing: .02em; }
-  #uitip .tkey { font-family: var(--head); font-size: 10px; color: #b8a888; border: 1px solid #5c4326; border-radius: 3px; padding: 0 5px; margin-left: 4px; }
+  #uitip .tkey { font-family: var(--head); font-size: 11px; color: #b8a888; border: 1px solid #5c4326; border-radius: 3px; padding: 0 5px; margin-left: 4px; }
   #uitip .tmeta { font-family: var(--head); font-size: 10.5px; letter-spacing: .03em; color: var(--brass); margin: 2px 0 5px; text-transform: uppercase; }
   #uitip .tsub { color: var(--dim); font-style: italic; font-size: 12px; margin-top: 5px; }
   #uitip .twhy { color: #e08a70; margin-top: 6px; padding-top: 5px; border-top: 1px solid #3a2820; }

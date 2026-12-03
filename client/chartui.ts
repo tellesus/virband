@@ -423,7 +423,10 @@ function drawPanel(v: View, ch: ViewChart, m: ViewMap) {
   b("cDragonNo", () => send({ type: "chartDragon", what: "refuse" }));
   b("cFight", () => send({ type: "chartFight" }));
   b("cOutrun", () => send({ type: "chartOutrun" }));
-  b("cRest", () => send({ type: "chartRest" }));
+  // a day costs the whole table (the hive breeds on days), and anyone seated can press it: ask first
+  b("cRest", () => deps().ask("A day ashore?", `Everyone back to full, and whatever is once between camps comes back. It costs a day, and days are what the hive breeds on.${m.jelly?.addicted ? " Addicted, the party also uses up a dose of royal jelly." : ""}`, [
+    { label: "Rest a day (+1 day)", cls: "go", fn: () => send({ type: "chartRest" }) }, { label: "Not now" },
+  ]));
   b("cChurch", () => send({ type: "chartChurch" }));
   b("cHive", () => send({ type: "chartToHive" }));
   b("cArrHive", () => send({ type: "chartToHive" }));

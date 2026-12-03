@@ -387,10 +387,14 @@ export async function run() {
   rec("clicking rock keeps the hero selected", V.sel === "zaxon", V.toast() || "");
 
   // ---------- End turn button, then the hive phase by buttons
+  // (a hero with attacks left is asked "End turn?" first: answer it with its own button)
+  const endAnyway = async () => { const b = [...document.querySelectorAll("#ask button")].find((x) => x.textContent.trim() === "End turn"); if (b) { b.click(); await w(300); } return !!b; };
   await select("zaxon");
+  const zaxAttacks = unit("zaxon").actions;
   document.getElementById("endbtn").click(); await w(300);
-  rec("End turn button", unit("zaxon").done === true);
-  for (const id of ["knife", "fahar", "zidrani"]) { if (!unit(id).done) { await select(id); document.getElementById("endbtn").click(); await w(300); } }
+  const asked = await endAnyway();
+  rec("End turn button (asks first while attacks are left)", unit("zaxon").done === true && asked === zaxAttacks > 0, `attacks ${zaxAttacks}, asked ${asked}`);
+  for (const id of ["knife", "fahar", "zidrani"]) { if (!unit(id).done) { await select(id); document.getElementById("endbtn").click(); await w(300); await endAnyway(); } }
   rec("all heroes done -> hive phase", view().phase === "dm");
   if (view().phase === "dm") {
     const b = brute();
@@ -600,7 +604,9 @@ export async function runMap() {
   rec("a tonic on the map", hp().knife.hp === k0 + 35 && view().inventory.reagents === reag - 1);
   const camp = document.getElementById("mCamp");
   rec("camp is offered to a hurt party", !!camp && !camp.disabled);
-  camp?.click(); await w(400);
+  camp?.click(); await w(200);
+  rec("camp asks first: it costs the table a generation", map().clock === 1 && !![...document.querySelectorAll("#ask button")].find((b) => b.textContent.trim().startsWith("Make camp")));
+  [...document.querySelectorAll("#ask button")].find((b) => b.textContent.trim().startsWith("Make camp"))?.click(); await w(400);
   rec("camping heals everyone and costs a generation", Object.values(hp()).every((x) => x.hp === x.maxHp) && map().clock === 2 && document.getElementById("mCamp").disabled);
 
   // ---- go in again, then erase the fight: back to the map as it was
@@ -1931,7 +1937,9 @@ export async function runChart() {
   const dayR = ch().day;
   V.chartClick(0); await w(300);
   rec("in port the wounded party can rest, and Sanspire has the walk to the hive", !!q("#cRest") && !q("#cRest").disabled && !!q("#cHive") && !q("#cChurch"));
-  await click(q("#cRest"), 600);
+  await click(q("#cRest"), 200);
+  rec("a day ashore asks first", ch().day === dayR && !![...document.querySelectorAll("#ask button")].find((b) => b.textContent.trim().startsWith("Rest a day")));
+  await click([...document.querySelectorAll("#ask button")].find((b) => b.textContent.trim().startsWith("Rest a day")), 600);
   rec("a day ashore makes everyone whole, for a day", ch().day === dayR + 1 && view().map.heroes.knife.hp === view().map.heroes.knife.maxHp);
 
   // ---- the dungeon on the first mark
