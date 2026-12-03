@@ -1,0 +1,2 @@
+# Batch files keep Windows line endings in the repository itself (and so in GitHub's ZIP): cmd can misread LF-only ones.
+*.bat -text

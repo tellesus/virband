@@ -13,9 +13,22 @@ if not errorlevel 1 (
   exit /b 0
 )
 
-if not exist node_modules (
+where node >nul 2>nul
+if errorlevel 1 (
+  echo Node.js is not installed on this PC. Double-click install.bat in this folder to set everything up,
+  echo then start the game again.
+  pause
+  exit /b 1
+)
+
+REM Install packages the first time, and again whenever an update changed them (package-lock.json newer than the install).
+set NEED_INSTALL=0
+if not exist node_modules\.package-lock.json set NEED_INSTALL=1
+if %NEED_INSTALL%==0 powershell -NoProfile -Command "if ((Get-Item package-lock.json).LastWriteTime -gt (Get-Item node_modules\.package-lock.json).LastWriteTime) { exit 1 }"
+if errorlevel 1 set NEED_INSTALL=1
+if %NEED_INSTALL%==1 (
   echo Installing dependencies...
-  call npm install
+  call npm ci --no-audit --no-fund
 )
 call npm run build
 if errorlevel 1 (

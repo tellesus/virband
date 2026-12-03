@@ -8,7 +8,8 @@
     "start": "node scripts/build.mjs && tsx server/index.ts",
     "server": "tsx server/index.ts",
     "sim": "tsx scripts/sim.ts",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "test": "node scripts/test-all.mjs"
   },
   "dependencies": {
     "ws": "^8.23.0"

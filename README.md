@@ -3,8 +3,21 @@
 A creepy, D&D-inspired tactics game for one Dungeon Master and four players, played in the browser.
 Heroes delve through the Vir hive a few miles east of Sanspire, hired by Primordia, Queen of the Thri-Kreen; the DM spends a per-room budget on enemies, traps, hazards and treasure.
 
+## Set it up on a new PC (Windows)
+Either paste this into PowerShell:
+
+    irm https://raw.githubusercontent.com/tellesus/virband/main/install.ps1 | iex
+
+or download the ZIP from GitHub (Code → Download ZIP), unpack it, and double-click `install.bat` inside.
+Setup installs Node.js, Git and cloudflared if they're missing (Windows asks for permission for each), installs the
+game's packages, and puts **Virband** and **Virband tunnel** shortcuts on the desktop. It is safe to run again.
+The first time the game starts, Windows Firewall may ask about Node.js: allow it on private networks so friends on
+your Wi-Fi can join (the tunnel works either way).
+
+To get the latest version later: close the game, then double-click `update.bat`. Saves and `lore.json` are kept.
+
 ## Run it (DM)
-1. Double-click `start.bat`. It builds the client and starts the server.
+1. Double-click `start.bat` (or the **Virband** desktop shortcut). It builds the client and starts the server.
 2. It prints two links: the **player** link and your **DM** link (it ends with `?dm=TOKEN`).
 3. Friends on your network use the LAN link. For friends elsewhere, run `tunnel.bat` in a second window
    (needs `winget install Cloudflare.cloudflared` once). Send them the `https://...trycloudflare.com` link.
