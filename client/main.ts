@@ -779,7 +779,15 @@ const ICON_SHEETS: Record<string, string[]> = {
   icons4: ["bite", "blade2", "acidSpit", "erupt", "burrow", "useTunnel", "rotBlessing", "maggotBolt", "brood"],
   icons5: ["rotBurst", "larvalBolt", "maul", "cleave3", "imp", "archer", "fiendClaws", "wail", "burstOpen"],
   icons6: ["hellfire", "acidLash", "eggBarrage", "echoCmd"],
+  // the Dune Sea (2026-12-03): the party's relics and gear, then the things met on the sand
+  icons7: ["grapple", "frostFlask", "swivelGun", "relicFlag", "hurlFlame", "relicGlass", "relicHide", "relicStride", "callEntheranax"],
+  icons8: ["cutlass", "musket", "harpoon", "powderBomb", "thrownKnife", "sabre", "captainPistol", "rally", "priceOnHead"],
+  icons9: ["broadside", "boardingSabre", "hydraBite", "fireBreath", "sandDive", "hatchlingBite", "yearlingBite", "efreetScimitar", "pillarOfFire"],
+  icons10: ["dragonRend", "lightningBreath", "sandflight", "wyrmlingBite", "wyrmlingBreath", "koboldSpear", "koboldSnare", "fanaticGlaive", "fanaticBreath"],
+  icons11: ["sentinelBlade", "mephitClaws", "xornClaws", "stoneSlam", "tremor", "magminTouch", "flameTouch", "hotSpear", "tailCoil"],
 };
+/** Abilities that show another one's picture: the same thing in other hands. */
+const ICON_SAME: Record<string, string> = { dashAll: "dash", relicHurlFlame: "hurlFlame" };
 /** CSS that shows one cell of a 3 x 3 sheet: a square from the middle of the cell (`keep` of its width), so the cell's border is cropped away. */
 function cellStyle(sheet: string, i: number, keep = 0.86): string | null {
   const url = artUrl(sheet), g = sheetGrid(sheet);
@@ -794,7 +802,7 @@ function cellStyle(sheet: string, i: number, keep = 0.86): string | null {
 function iconStyle(id: string): string | null {
   const own = artUrl("icon_" + id.toLowerCase());
   if (own) return `background-image:url('${own}');background-size:108% 108%;background-position:center`;
-  if (id === "dashAll") id = "dash"; // everyone's Dash borrows the running-boots picture until it has its own
+  id = ICON_SAME[id] ?? id; // (everyone's Dash borrows the running boots until it has a picture of its own)
   for (const [sheet, ids] of Object.entries(ICON_SHEETS)) {
     const i = ids.indexOf(id);
     if (i >= 0) return cellStyle(sheet, i);

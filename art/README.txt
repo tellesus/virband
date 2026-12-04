@@ -41,6 +41,17 @@ Icon sheets (square pictures holding a 3 x 3 grid of equal cells, read left to r
   icons5.jpg     (the Vir) Rot Burst, Larval Bolt, Rending Maul, Dissolving Cleave, Vir-Venom Sting, Splinter Shot,
                  Maggot-Riddled Claws, Maggot Wail, Burst Open
   icons6.jpg     Hellfire Pulse, Acid Lash, Egg Barrage, Command Echo, then five spare emblems the game does not use yet
+  The Dune Sea (2026-12-03; until the sheet is there its buttons show the old emoji):
+  icons7.jpg     the party's gear and relics: Grappling Hook, Frost Flask, Swivel Gun, the Commodore's Flag, Hurl Flame
+                 (the efreet's, and the Brass Bangle's), Stormglass Scale, Dusk Cloak, Warden's Mainspring, Call Entheranax
+  icons8.jpg     the sand pirates: Cutlass, Musket, Harpoon, Powder Bomb, Thrown Knife, Captain's Sabre, Brace of Pistols,
+                 Rally, Price on Your Head
+  icons9.jpg     Broadside, Boarding Sabre, the hydra's Bite, Fire Breath and Dive, a hatchling's Snap, a yearling's Bite,
+                 the efreet's Scimitar and Pillar of Fire
+  icons10.jpg    Entheranax's Rend, Lightning Breath and Through the Sand, a wyrmling's Bite and Breath, a kobold's Spear
+                 and Snare, a fanatic's Glaive and Breath
+  icons11.jpg    a sentinel's Greatblade, a mephit's Claws, a xorn's Claws and Bite, an earth elemental's Slam and Tremor,
+                 a magmin's Burning Touch, a fire snake's Touch of Flame, a salamander's Hot Spear and Tail Coil
   items.jpg      ruby, sapphire, topaz, emerald, jet, gold, reagent vial, Vir remains, barbed snare
   The game finds the dark lines between the cells by itself, so the cells of an icon sheet need not be exact thirds,
   but there must be a thin near-black line between them.
@@ -76,6 +87,12 @@ Replacing one ability picture
     icons4: bite blade2 acidSpit erupt burrow useTunnel rotBlessing maggotBolt brood
     icons5: rotBurst larvalBolt maul cleave3 imp archer fiendClaws wail burstOpen
     icons6: hellfire acidLash eggBarrage echoCmd
+    icons7: grapple frostFlask swivelGun relicFlag hurlFlame relicGlass relicHide relicStride callEntheranax
+    icons8: cutlass musket harpoon powderBomb thrownKnife sabre captainPistol rally priceOnHead
+    icons9: broadside boardingSabre hydraBite fireBreath sandDive hatchlingBite yearlingBite efreetScimitar pillarOfFire
+    icons10: dragonRend lightningBreath sandflight wyrmlingBite wyrmlingBreath koboldSpear koboldSnare fanaticGlaive fanaticBreath
+    icons11: sentinelBlade mephitClaws xornClaws stoneSlam tremor magminTouch flameTouch hotSpear tailCoil
+  To find what still has no picture:  npx tsx scripts/artaudit.ts
   Capital letters in the file name do not matter. Delete the file to go back to the sheet.
 
 Interface surfaces
