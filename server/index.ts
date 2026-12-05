@@ -22,7 +22,7 @@ import type { ChartResult } from "../shared/chart";
 import { DEFAULT_LORE } from "../shared/lore";
 import { autoActAll, autoActUnit } from "../shared/ai";
 import { chartBuy, chartGamble, chartJelly, shareJelly, waitWithdrawal } from "../shared/shop";
-import { PARTY_MAX, ROSTER, SITES, TEMPLATES } from "../shared/data";
+import { ABILITIES, PARTY_MAX, ROSTER, SITES, TEMPLATES, allAbilities } from "../shared/data";
 import { makeView } from "../shared/view";
 import type { Campaign, Game, GameEvent, LoreCard } from "../shared/types";
 
@@ -139,6 +139,15 @@ const resumed = loadDelve();
 if (resumed) {
   for (const k of Object.keys(game)) delete (game as any)[k];
   Object.assign(game, resumed.game);
+  // An ability added since this fight was saved (Zaxon's Translocate, 2026-12-05) starts with its uses, rather than
+  // with none until the next delve.
+  for (const u of game.units ?? []) {
+    if (!u.uses) continue;
+    for (const id of allAbilities(u.templ)) {
+      const d = ABILITIES[id], k = d?.param?.group ?? id;
+      if (d?.uses && u.uses[k] === undefined) u.uses[k] = d.uses;
+    }
+  }
   game.log.push(game.phase === "map" ? "The server restarted. The map is as you left it." : game.phase === "chart" ? "The server restarted. The chart is as you left it." : game.delve?.site ? "The server restarted. The fight resumes where it stopped." : "The server restarted. The delve resumes where it stopped.");
   console.log(`Resumed the ${game.phase === "map" ? "map" : game.phase === "chart" ? "chart" : "delve"} in progress (${game.room?.name ?? "between rooms"}, phase ${game.phase}).`);
 }

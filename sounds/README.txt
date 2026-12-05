@@ -96,6 +96,7 @@ More exact sounds (all optional; each falls back to the general sound above, or 
     death-conduit   a conduit shattering (falls back to "collapse", then "boom")
     ping            the "look here" marker (built-in: two rising notes)
     eldritchBlast   Zaxon's Eldritch Blast (falls back to "cast")
+    translocate     Zaxon's Translocate, his misty step (falls back to "tele")
 
   Muddle (recorded 2026-11-19; the first three also have a built-in version if you delete the files)
     growth          Plant Growth taking root

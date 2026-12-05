@@ -601,6 +601,9 @@ Every hero can **Dash**: give up every attack left this turn (at least one) to m
   he has left that turn (at least one). No smite or frost rides on it, and a plain click on a far enemy never fires it: pick it from the bar.
   **Spider climb:** only he can walk onto a tall wall (rock with bone rungs). Up there he has the high ground: +2 to hit and +2 defense,
   and nothing on the floor can follow him, though enemies beside the wall can still strike at him. Tall walls block sight like any wall.
+  **Translocate** (a misty step, added 2026-12-05): a bonus action, **twice a delve** (the uses do not come back between rooms), to any
+  open tile he can see within 6, whatever lies between. He keeps his attacks and his walk. It shakes off a hold (restrained, or sinking in
+  quicksand), and he can step up onto a tall wall.
 - **Muddle** (mercenary) - gnome druid with a staff. As a gnome: **Thorn Whip** (3d6+6 at 6 tiles, and a hit drags the target 2 tiles toward him;
   brutes come 1, bosses none), **Conjure Animals** (twice a room: a pack of spirit animals appears on a tile within 10 and stays for the whole room;
   a second casting is a second pack), **Conjure Elemental** (once a room: an earth spirit, see below),

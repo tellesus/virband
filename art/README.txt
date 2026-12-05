@@ -92,6 +92,7 @@ Replacing one ability picture
     icons9: broadside boardingSabre hydraBite fireBreath sandDive hatchlingBite yearlingBite efreetScimitar pillarOfFire
     icons10: dragonRend lightningBreath sandflight wyrmlingBite wyrmlingBreath koboldSpear koboldSnare fanaticGlaive fanaticBreath
     icons11: sentinelBlade mephitClaws xornClaws stoneSlam tremor magminTouch flameTouch hotSpear tailCoil
+  icon_translocate.jpg   Zaxon's Translocate (2026-12-05): until it exists the button shows ✧
   To find what still has no picture:  npx tsx scripts/artaudit.ts
   Capital letters in the file name do not matter. Delete the file to go back to the sheet.
 

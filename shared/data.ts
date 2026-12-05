@@ -133,6 +133,11 @@ const A: AbilityDef[] = [
     id: "challenge", name: "Iron Challenge", icon: "⛨", cost: "bonus", target: "none", range: 6, uses: 2, kind: "challenge",
     desc: "Every foe within 6 tiles that can see you must target you or suffer -4 to hit, for 2 rounds (hover the button to see the area).",
   },
+  {
+    // The DM's addition (2026-12-05): a misty step.
+    id: "translocate", name: "Translocate", icon: "✧", cost: "bonus", target: "tile", range: 6, uses: 2, perDelve: true, kind: "translocate", needsLos: true,
+    desc: "Twice a delve, a bonus action: you vanish and step out of the air on any open tile you can see within 6 tiles. Nothing between matters but your line of sight: no pits, no walls, no one in the way. It shakes off anything holding you (restrained, or sinking in quicksand). Spider climb still works: you can land on a tall wall. The uses do not come back between rooms.",
+  },
   // ---- Zidrani
   {
     id: "pagecut", name: "Page Cut", icon: "📖", cost: "action", target: "enemy", range: 11, kind: "attack", needsLos: true,
@@ -700,7 +705,7 @@ const T: UnitTemplate[] = [
   },
   {
     templ: "zaxon", name: "Zaxon", side: "hero", hp: 185, def: 23, speed: 5, save: 10, atk: 13, cost: 0, actions: 2,
-    abilities: ["frostbrand", "haste", "smite", "challenge", "eldritchBlast", "dashAll"], tags: ["hero", "warforged", "aura", "climber"], ai: "hero",
+    abilities: ["frostbrand", "haste", "smite", "challenge", "eldritchBlast", "translocate", "dashAll"], tags: ["hero", "warforged", "aura", "climber"], ai: "hero",
     resist: { poison: 0.5 },
     color: "#9aa6b4",
     talents: { climb: "Zaxon walks down the wall like a spider and anchors a line for the others." },

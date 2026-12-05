@@ -524,7 +524,8 @@ function validTargetTiles(u: ViewUnit, def: AbilityDef): { range: Set<number>; t
       const code = tileCode(x, y);
       const at = view!.units.filter((o) => o.pos.x === x && o.pos.y === y && !o.burrowed && o.templ !== "echo");
       // rock is never a target, except a tall wall with somebody standing on it (Zaxon can be healed, or attacked, up there)
-      if (code === "?" || (code === "w") || (code === "c" && !at.length)) continue;
+      // (and Zaxon's Translocate, which can set him down on top of one)
+      if (code === "?" || (code === "w") || (code === "c" && !at.length && def.kind !== "translocate")) continue;
       if (def.needsLos && !losC(origin, { x, y })) continue;
       const i = y * r.w + x;
       range.add(i);
@@ -540,6 +541,8 @@ function validTargetTiles(u: ViewUnit, def: AbilityDef): { range: Set<number>; t
         if ((def.kind === "breathLine" || def.kind === "glassRoad") && x === origin.x && y === origin.y) continue;
         // Entheranax comes up on an open tile the party can see
         if (def.kind === "callDragon" && (occupied({ x, y }) || code === "c" || !view!.room!.visible.includes(i))) continue;
+        // Translocate: an open tile in sight, with nobody on it, that he can stand on
+        if (def.kind === "translocate" && (occupied({ x, y }) || at.length || code === "p" || code === "d" || (x === origin.x && y === origin.y) || !view!.room!.visible.includes(i))) continue;
         targets.add(i);
       }
     }
@@ -1592,6 +1595,7 @@ function hintText(): { html: string; tone: "act" | "wait" | "" } {
       if (def.kind === "sunbeam") return { html: `<b>${def.name}</b>: move the mouse over one of the four lanes to see what it burns, then click. It passes over the party, and carries on past the outline into any dark beyond, as far as the wall. Right-click or Esc cancels.`, tone: "act" };
       if (def.kind === "gunLine") return { html: `<b>${def.name}</b>: stand at the gun, move the mouse over one of its four lines to see what the shot goes through, then click. One shot a fight, whoever fires it. Right-click or Esc cancels.`, tone: "act" };
       if (def.kind === "grapple") return { html: `<b>${def.name}</b>: click any highlighted tile to swing there. The hook needs a high place within 7 tiles and lands you within 7 of that. Right-click or Esc cancels.`, tone: "act" };
+      if (def.kind === "translocate") return { html: `<b>${def.name}</b>: click any highlighted tile to step out of the air there. ${h.uses.translocate ?? 0} left this delve. Right-click or Esc cancels.`, tone: "act" };
       const what = def.target === "enemy" ? "click an <b>enemy</b>" : def.target === "tile" ? "click a <b>tile</b>" : def.target === "downedAlly" ? "click a <b>downed ally</b>" : "click an <b>ally</b>";
       return { html: `<b>${def.name}</b>: ${what} in the highlighted range${def.radius ? ` (blast radius ${def.radius})` : ""}. Right-click or Esc cancels.`, tone: "act" };
     }

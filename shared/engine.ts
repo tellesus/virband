@@ -2229,6 +2229,29 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
       enterTile(g, u);
       break;
     }
+    case "translocate": {
+      // Zaxon's misty step: any open tile he can see within range. It is not a walk, so nothing in between matters.
+      if (!a.target) return "Click where to step out.";
+      const r = g.room!, to = { ...a.target };
+      if (to.x < 0 || to.y < 0 || to.x >= r.w || to.y >= r.h) return "Pick a tile.";
+      if (samePos(to, u.pos)) return "You are already there.";
+      if (dist(u.pos, to) > def.range) return "Out of range.";
+      if (!visibleSet(g).has(to.y * r.w + to.x) || !los(g, u.pos, to)) return "You can only step to a tile you can see.";
+      const t = r.tiles[to.y * r.w + to.x].t;
+      if (t === "wall" || (t === "climb" && !isClimber(u))) return "Solid rock.";
+      if (!overGapOk(u, t)) return t === "dune" ? "The open sand would swallow you." : "Nothing to stand on there.";
+      if (unitAt(g, to, true) || bodyAt(g, to) || echoAt(g, to)) return "Someone is already there.";
+      const from = { ...u.pos };
+      const freed = !!u.status.restrained || !!u.status.sunk;
+      delete u.status.restrained;
+      delete u.status.sunk;
+      u.pos = to;
+      emit({ t: "tele", id: u.id, ability: def.id, from, to: { ...to } }); // its own recording if there is one, else "tele"
+      if (freed) emit({ t: "text", pos: to, msg: "Slips free", color: "#cfe8ff" });
+      if (freed) log(g, `${u.name} slips out of what held him.`); // (the usual "uses Translocate" line follows)
+      enterTile(g, u);
+      break;
+    }
     case "recycle": {
       // Borc's Recycle: 1d6 of the reagents the party holds each stretch into two. The extra ones are reagents like any other.
       const inv = g.campaign.inventory;
