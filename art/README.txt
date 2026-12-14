@@ -132,6 +132,17 @@ How characters are shown
   and shows it as a round token in a metal frame. Portrait-shaped character art works well.
   If the face gets cut off, crop the picture to a square around the face first.
 
+Standing figures (instead of the round token)
+  fig_<unit>.png   the whole body, head to feet, on a SEE-THROUGH background, facing RIGHT, feet at the bottom.
+                   With this file the unit stands on its base like a painted miniature and the game moves it:
+                   it breathes, rocks from foot to foot as it walks (and turns to face its path), leans into
+                   its blows, flashes and reels when hit, thins to a line and back when it teleports, and
+                   topples over when it falls. Without the file the round token is used, as before.
+  Margins are trimmed by the game. About 320 pixels tall is plenty (fig_zaxon.png is 206 x 320, 120 KB).
+  A shape needs its own file: fig_muddle_monkey.png, fig_muddle_mounted.png, fig_borc_tree.png.
+  The round portrait (zaxon.png) still shows in the party panel, the lobby and the hover card.
+  fig_zaxon.png   Zaxon (2026-12-14, the first one)
+
 After adding or changing a picture, everyone refreshes the page. No restart needed.
 Remove the file to go back to the built-in look.
 

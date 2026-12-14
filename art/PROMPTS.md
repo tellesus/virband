@@ -294,3 +294,20 @@ Dune Sea splashes ("cinematic painterly fantasy art ... Dramatic and adventurous
 | `splash_anchorRock.jpg` | A dark weathered rock rising out of the dunes with pirate sandships moored in its lee, their patched tan sails furled; a camp of tents, lanterns and stacked crates on a ledge, pirates with muskets watching the brass paddlewheel sandship come in. Dusk. |
 | `splash_shore.jpg` | The paddlewheel sandship tied up to warm dark rock, heat shimmer in the air; on the rock, things of the plane of earth are standing up out of the stone: a hulking figure of boulders, a stony beast with a gem-toothed maw, small swirling mephits of dust. |
 | `splash_fissures.jpg` | Deep inside the burning rock: a cleft lit orange from below by glowing fissures, gemstones glittering in the walls, and things of fire coming up out of the cracks: small magma people, a fire snake, a salamander with a red-hot spear. |
+
+## Standing figures (2026-12-14)
+
+`fig_<unit>.png` replaces the round token with a cut-out miniature that the game animates (see README.txt).
+Attach the unit's existing portrait to the chat so the figure matches, then:
+
+> Generate an image: this same character (<name>, the <what> in the attached picture) as a FULL-BODY standing figure,
+> head to boots, like a painted tabletop miniature. Same painterly dark fantasy style, same <armor, colours, weapon>.
+> Three-quarter view, body turned to face the RIGHT side of the picture, standing upright in a firm wide stance, both
+> feet flat at the very bottom of the image, nothing cut off. Tall portrait image. TRANSPARENT background: no ground,
+> no floor, no shadow, no scenery, no frame, just the figure alone with clean edges.
+
+ChatGPT returns a real see-through 1024 x 1536 PNG. Trim it and shrink it to about 320 pixels tall (about 120 KB).
+
+| file | what |
+|---|---|
+| `fig_zaxon.png` | Zaxon, frost greatsword held ready in both hands, red cloak, white tabard with the red star |

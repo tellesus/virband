@@ -46,6 +46,7 @@ export const R = {
   lastT: 0,
   hpLater: [] as { id: string; at: number; delta: number }[], // wounds and healing already in the view but not yet played
   downAt: new Map<string, number>(), // unit id -> the moment its fall is played
+  blink: new Map<string, number>(), // unit id -> the moment it teleports (a standing figure winks out and back)
 };
 /** The pause before each next monster acts when the hive's turn is played back (the DM asked for half a second). */
 export const MONSTER_BEAT = 500;
@@ -177,6 +178,7 @@ export function playEvents(events: any[], units: ViewUnit[]) {
       }
       case "tele": {
         R.anim.set(e.id, { path: [e.from, e.to], start: at + 120, per: 1 });
+        R.blink.set(e.id, at);
         R.fx.push({ kind: "ring", x: e.from.x, y: e.from.y, start: at, dur: 450, color: "#8ee", r: 1.2 });
         R.fx.push({ kind: "ring", x: e.to.x, y: e.to.y, start: at + 120, dur: 450, color: "#8ee", r: 1.2 });
         sfx("tele", e.ability); // an ability that moves its caster can have its own recording (Phylactery's Call)
@@ -893,6 +895,124 @@ function drawArtToken(ctx: CanvasRenderingContext2D, templ: string, s: number, t
     ctx.fillStyle = conduit.color; ctx.font = `700 ${Math.round(br * 1.3)}px Georgia, serif`;
     ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(conduit.glyph, bx, by + br * 0.06);
   }
+  return true;
+}
+
+// ---- standing figures
+// A unit with a cut-out picture (art/fig_<unit>.png: the whole body, see-through around it, facing right, feet at the
+// bottom) stands on its base like a painted miniature instead of showing the round token, and the code moves it: it
+// breathes, rocks from foot to foot as it walks, leans into its blows and reels back from hits, winks out and back
+// when it teleports, and topples over when it falls. Another shape needs its own file (fig_muddle_monkey); a unit
+// without one keeps its round token. Nothing is drawn frame by frame: one picture per unit, so the download stays small.
+const FIG_CACHE = new Map<string, HTMLCanvasElement>();
+const FIG_BOX = new Map<HTMLImageElement, { x: number; y: number; w: number; h: number }>();
+const fellAt = new Map<string, number>();
+function figureOf(u: ViewUnit): HTMLImageElement | undefined {
+  const look = lookOf(u);
+  return look !== u.templ ? ART.get("fig_" + look.toLowerCase()) : ART.get("fig_" + artKey(u.templ));
+}
+/** Where the body is in the picture: the box round everything that is not see-through (found once per picture). */
+function figBox(im: HTMLImageElement) {
+  let b = FIG_BOX.get(im);
+  if (b) return b;
+  b = { x: 0, y: 0, w: im.naturalWidth, h: im.naturalHeight };
+  try {
+    const W = Math.min(256, im.naturalWidth), k = W / im.naturalWidth, H = Math.max(1, Math.round(im.naturalHeight * k));
+    const c = document.createElement("canvas"); c.width = W; c.height = H;
+    const g = c.getContext("2d", { willReadFrequently: true })!;
+    g.drawImage(im, 0, 0, W, H);
+    const d = g.getImageData(0, 0, W, H).data;
+    let x0 = W, y0 = H, x1 = -1, y1 = -1;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (d[(y * W + x) * 4 + 3] > 24) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x1 >= x0) b = { x: x0 / k, y: y0 / k, w: (x1 - x0 + 1) / k, h: (y1 - y0 + 1) / k };
+  } catch {}
+  FIG_BOX.set(im, b);
+  return b;
+}
+/** The figure at a given height in device pixels, with a dark outline so it reads on any floor (white: a hit's flash). */
+function figCanvas(im: HTMLImageElement, h: number, white = false): HTMLCanvasElement {
+  h = Math.max(16, Math.min(720, Math.ceil(h / 8) * 8));
+  const key = im.src + "|" + h + (white ? "|w" : "");
+  let out = FIG_CACHE.get(key);
+  if (out) return out;
+  const b = figBox(im), w = Math.max(1, Math.round((b.w * h) / b.h)), pad = Math.max(1, Math.round(h * 0.012));
+  const body = document.createElement("canvas"); body.width = w; body.height = h;
+  const bg = body.getContext("2d")!;
+  bg.imageSmoothingQuality = "high";
+  bg.drawImage(im, b.x, b.y, b.w, b.h, 0, 0, w, h);
+  const ink = document.createElement("canvas"); ink.width = w; ink.height = h;
+  const ig = ink.getContext("2d")!;
+  ig.drawImage(body, 0, 0); ig.globalCompositeOperation = "source-in"; ig.fillStyle = white ? "#fff" : "#050302"; ig.fillRect(0, 0, w, h);
+  out = document.createElement("canvas"); out.width = w + pad * 2; out.height = h + pad; out.dataset.pad = String(pad);
+  const og = out.getContext("2d")!;
+  if (white) og.drawImage(ink, pad, pad);
+  else {
+    for (let a = 0; a < 8; a++) og.drawImage(ink, pad + Math.round(Math.cos((a * TAU) / 8) * pad), pad + Math.round(Math.sin((a * TAU) / 8) * pad));
+    og.drawImage(body, pad, pad);
+  }
+  if (FIG_CACHE.size > 120) FIG_CACHE.clear();
+  FIG_CACHE.set(key, out);
+  return out;
+}
+/** Draw a unit as its standing figure; false when it has no figure picture (the caller draws the round token). */
+function drawFigure(ctx: CanvasRenderingContext2D, u: ViewUnit, cx: number, cy: number, ts: number, t: number, face: number, down: boolean): boolean {
+  const im = figureOf(u);
+  if (!im || !im.naturalWidth) return false;
+  const boss = u.tags.includes("boss");
+  const H = ts * (boss ? 1.9 : 1.08), feet = cy + ts * (boss ? 0.34 : 0.3);
+  const ph = hid(u.id);
+  let rot = 0, sx = 1, sy = 1, alpha = 1;
+  // breathing, and a slow sway on the feet
+  const br = Math.sin(t / 650 + ph * 6);
+  sy += br * 0.014; sx -= br * 0.007;
+  rot += Math.sin(t / 1400 + ph * 4) * 0.018;
+  // walking: it rocks from one foot to the other with each tile and settles a little as it lands
+  const a = R.anim.get(u.id);
+  if (a && a.per > 1) {
+    const f = (t - a.start) / a.per;
+    if (f >= 0 && f < a.path.length - 1) {
+      const k = f % 1, land = 1 - Math.sin(k * Math.PI);
+      const step = a.path[Math.floor(f) + 1].x - a.path[Math.floor(f)].x;
+      if (step) face = Math.sign(step); // it looks where it is going
+      rot += Math.sin(f * Math.PI) * 0.14;
+      sy *= 1 - land * 0.05; sx *= 1 + land * 0.035;
+    }
+  }
+  // a lunge into a blow, or a recoil from one: it leans with the push (sideways is a tilt, up or down a squash)
+  const nd = nudgeOf(u.id, t);
+  rot += nd.x * 0.9;
+  sy *= 1 - Math.abs(nd.y) * 0.25;
+  // teleporting: it thins to a line, and steps out of one at the far end
+  const bl = R.blink.get(u.id);
+  if (bl !== undefined) {
+    const dt = t - bl;
+    if (dt > 300) R.blink.delete(u.id);
+    else if (dt >= 0) { const k = Math.min(1, Math.abs(dt - 140) / 140); sx *= k; sy *= 1 + (1 - k) * 0.3; alpha *= 0.25 + 0.75 * k; }
+  }
+  // falling: it topples away from the foe with a small bounce, and lies there
+  if (down) {
+    const da = R.downAt.get(u.id); // (the moment the fall is played; an old one from earlier in the room does not count)
+    if (!fellAt.has(u.id)) fellAt.set(u.id, da !== undefined && da > t - 600 ? da : t);
+    const k = clamp01((t - fellAt.get(u.id)!) / 420);
+    rot = -face * (Math.PI / 2) * (1 - (1 - k) ** 3 + Math.sin(k * Math.PI * 2) * 0.06 * (1 - k));
+    sx = 1; sy = 1;
+  } else fellAt.delete(u.id);
+  const dpr = Math.abs(ctx.getTransform().d) || 1;
+  const fig = figCanvas(im, H * dpr);
+  const k = H / (fig.height - Number(fig.dataset.pad ?? 0)), w = fig.width * k, h = fig.height * k;
+  ctx.save();
+  ctx.translate(cx, feet);
+  ctx.rotate(rot);
+  ctx.scale(sx * face, sy);
+  ctx.globalAlpha *= alpha;
+  ctx.drawImage(fig, -w / 2, -h, w, h);
+  // struck: a white flash over the whole body
+  const fl = R.flash.get(u.id);
+  if (fl !== undefined && t - fl >= 0 && t - fl < 160) {
+    ctx.globalAlpha *= 0.75 * (1 - (t - fl) / 160);
+    ctx.drawImage(figCanvas(im, H * dpr, true), -w / 2, -h, w, h);
+  }
+  ctx.restore();
   return true;
 }
 
@@ -2155,8 +2275,9 @@ export function draw(cv: HTMLCanvasElement, view: View | null, ui: Ui, t: number
         ctx.restore();
       }
     }
-    drawToken(ctx, u.templ, cx, u.mounted && !down ? cy - ts * 0.06 : cy, flashing ? ts * 1.1 : ts, t, { face, id: u.id, down, look: lookOf(u) });
-    if (flashing) {
+    const fig = drawFigure(ctx, u, cx, cy, ts, t, face, down);
+    if (!fig) drawToken(ctx, u.templ, cx, u.mounted && !down ? cy - ts * 0.06 : cy, flashing ? ts * 1.1 : ts, t, { face, id: u.id, down, look: lookOf(u) });
+    if (flashing && !fig) {
       ctx.globalCompositeOperation = "lighter";
       circ(ctx, cx, cy, ts * 0.4, "rgba(255,235,220,0.75)");
       ctx.globalCompositeOperation = "source-over";
@@ -2231,7 +2352,7 @@ export function draw(cv: HTMLCanvasElement, view: View | null, ui: Ui, t: number
     }
     // hp bar
     if (u.templ !== "echo" && !down) {
-      const bw = ts * 0.8, bx = cx - bw / 2, by = cy - ts * 0.62;
+      const bw = ts * 0.8, bx = cx - bw / 2, by = figureOf(u) ? cy - ts * (u.tags.includes("boss") ? 1.56 : 0.78) - 8 : cy - ts * 0.62; // (a standing figure: over its head)
       ctx.fillStyle = "#000a"; ctx.fillRect(bx - 1, by - 1, bw + 2, 6);
       let hpNow = u.hp;
       for (const p of R.hpLater) if (p.id === u.id && p.at > t) hpNow += p.delta; // wounds still to be played
