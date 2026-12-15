@@ -198,6 +198,16 @@ let echoSel = false; // true while the selected hero's echo is the thing being c
 let placing: { kind: "spawn" | "trap" | "terrain" | "treasure" | "teleport"; key: string; label: string } | null = null;
 let ambushToggle = false;
 let hoverTile: Pos | null = null;
+// Touch screens (a tablet): there is no mouse to hover with, so a first tap on the board shows what the mouse would
+// (the card, the path, the blast) and a second tap on the same tile does it. Mouse players never see any of this.
+let touchUi = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+/** What the last pointer was: a finger, a pen or a mouse. Browsers follow a tap with pretend mouse events; this tells them apart. */
+let lastPointer = "mouse";
+/** The tile tapped once, and what was armed and selected then: tapping it again with nothing changed does it. */
+let tapPending: string | null = null;
+/** The board pinched larger on a touch screen (see render.ts zoomLayout). */
+const zoom = { k: 1, tx: 0, ty: 0 };
+let zoomRoom = "";
 let mouse = { x: 0, y: 0 };
 let layout: Layout | null = null;
 let lastOverlayKey = "";
@@ -561,6 +571,7 @@ function eventTile(e: MouseEvent): Pos | null {
 }
 
 cv.addEventListener("mousemove", (e) => {
+  if (lastPointer === "touch") return; // (a tap's pretend mouse event: the tap itself decides what is previewed)
   hoverTile = eventTile(e);
   mouse = { x: e.clientX, y: e.clientY };
   updateTip();
@@ -568,6 +579,7 @@ cv.addEventListener("mousemove", (e) => {
 cv.addEventListener("mouseleave", () => { hoverTile = null; updateTip(); });
 cv.addEventListener("contextmenu", (e) => {
   e.preventDefault();
+  if (lastPointer === "touch") return; // a long press on a tablet is not a right-click: it must not throw away what is armed
   // right-click cancels what is armed; with nothing armed, the DM's right-click lets go of the selected unit
   if (!armed && !placing && !echoSel && me.role === "dm" && sel) { select(null); renderAll(); return; }
   armed = null; placing = null; echoSel = false; renderBottom(); renderRight();
@@ -576,6 +588,18 @@ cv.addEventListener("click", (e) => {
   if (!view?.room) return;
   const p = eventTile(e);
   if (!p) return;
+  if (lastPointer === "touch") {
+    if (dragged) { dragged = false; return; } // the end of a drag or a pinch is not a tap
+    if (!pingMode && !tapSelects(p)) {
+      const key = tapKey(p);
+      if (tapPending !== key) { // the first tap only shows: the card, the path, the blast
+        tapPending = key; hoverTile = p; mouse = { x: e.clientX, y: e.clientY };
+        updateTip();
+        return;
+      }
+    }
+    tapPending = null; hoverTile = null; updateTip();
+  }
   if (e.altKey || pingMode) return pingTile(p); // a ping never moves, attacks or places anything
   sfx("click");
   if (placing) return handlePlace(p);
@@ -708,6 +732,123 @@ function handleArmedClick(u: ViewUnit, p: Pos) {
   renderBottom();
 }
 
+// ------------------------------------------------------------- touch screens
+/** What a tap on this tile means now; a second tap on it acts only if none of this has changed. */
+function tapKey(p: Pos): string {
+  const at = view?.units.filter((o) => o.pos.x === p.x && o.pos.y === p.y).map((o) => o.id).join(",") ?? "";
+  return [p.x, p.y, at, sel, armed?.ability, echoSel, placing?.kind, placing?.key].join("|");
+}
+/** A tap that only picks up one of your own units goes through at once: there is nothing to preview. */
+function tapSelects(p: Pos): boolean {
+  if (!view?.room || armed || placing) return false;
+  const u = selUnit();
+  const here = view.units.find((o) => o.pos.x === p.x && o.pos.y === p.y && !o.burrowed && o.templ !== "echo");
+  if (!here) {
+    const echo = view.units.find((o) => o.templ === "echo" && o.pos.x === p.x && o.pos.y === p.y);
+    const owner = echo && view.units.find((o) => o.id === echo.owner);
+    return !!owner && (me.role === "dm" || mine.includes(owner.id)) && !(echoSel && u?.id === owner.id);
+  }
+  if (u && controllable(u) && here.side !== u.side && !here.down) return false; // that tap attacks
+  return me.role === "dm" || mine.includes(here.id);
+}
+/** The line under the card after a first tap: what a second tap on the tile will do. */
+function tapWhat(p: Pos): string {
+  if (!view?.room) return "";
+  const idx = p.y * view.room.w + p.x;
+  if (placing) return placing.kind === "teleport" ? "Tap again to move it here." : `Tap again to place ${escHtml(placing.label)} here.`;
+  const u = selUnit();
+  if (!u || !controllable(u)) return "";
+  if (armed && armed.ability !== "feed") {
+    const def = ABILITIES[armed.ability];
+    return def && validTargetTiles(u, def).targets.has(idx) ? `Tap again: <b>${def.name}</b> here.` : "";
+  }
+  const here = view.units.find((o) => o.pos.x === p.x && o.pos.y === p.y && !o.burrowed && o.templ !== "echo");
+  const myEcho = u.side === "hero" ? view.units.find((o) => o.templ === "echo" && o.owner === u.id) : undefined;
+  if (echoSel && myEcho) return here ? (here.side !== u.side && !here.down && dist(myEcho.pos, here.pos) <= 1 ? "Tap again to strike it from the echo." : "") : validTargetTiles(u, ABILITIES["echoPlace"]).targets.has(idx) ? "Tap again to move the echo here." : "";
+  if (here) return here.side !== u.side && !here.down ? "Tap again to attack." : "";
+  if (u.side === "hero" && view.room.items.some((i) => i.kind === "remains" && i.pos.x === p.x && i.pos.y === p.y) && dist(p, u.pos) <= 1) return "Tap again to harvest.";
+  return u.moveLeft > 0 && reachC(u).has(idx) && !occupied(p, u.id) ? "Tap again to move here." : "";
+}
+/** Esc, a right-click, or the Cancel button on a touch screen: drop what is armed (or, for the DM, let go of the unit). */
+function cancelArmed() {
+  if (!armed && !placing && !echoSel && !pingMode && me.role === "dm" && sel) { select(null); renderAll(); return; }
+  armed = null; placing = null; echoSel = false; if (pingMode) setPing(false);
+  tapPending = null; if (lastPointer === "touch") { hoverTile = null; updateTip(); }
+  renderBottom(); renderRight();
+}
+function setTouchUi(on: boolean) {
+  if (touchUi === on && document.body.classList.contains("touch") === on) return;
+  touchUi = on;
+  document.body.classList.toggle("touch", on);
+  lastHint = ""; renderAll();
+}
+
+// One finger drags the board once it is pinched larger; two fingers pinch it. A tap is still a tap.
+const fingers = new Map<number, { x: number; y: number }>();
+let tapFrom: { x: number; y: number } | null = null;
+let dragged = false;
+cv.addEventListener("pointerdown", (e) => {
+  if (e.pointerType !== "touch") return;
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  try { cv.setPointerCapture(e.pointerId); } catch {}
+  if (fingers.size === 1) { tapFrom = { x: e.clientX, y: e.clientY }; dragged = false; }
+  else dragged = true;
+});
+cv.addEventListener("pointermove", (e) => {
+  const was = fingers.get(e.pointerId);
+  if (!was) return;
+  const rect = cv.getBoundingClientRect();
+  if (fingers.size >= 2) {
+    const [a, b] = [...fingers.entries()].slice(0, 2);
+    const other = a[0] === e.pointerId ? b[1] : b[0] === e.pointerId ? a[1] : null;
+    if (other) {
+      const d0 = Math.hypot(was.x - other.x, was.y - other.y), d1 = Math.hypot(e.clientX - other.x, e.clientY - other.y);
+      const m0x = (was.x + other.x) / 2 - rect.left, m0y = (was.y + other.y) / 2 - rect.top;
+      const m1x = (e.clientX + other.x) / 2 - rect.left, m1y = (e.clientY + other.y) / 2 - rect.top;
+      const k = Math.max(1, Math.min(4, zoom.k * (d0 > 0 ? d1 / d0 : 1)));
+      const s = k / zoom.k;
+      if (k <= 1.01) { zoom.k = 1; zoom.tx = 0; zoom.ty = 0; }
+      else { zoom.tx = m1x - s * (m0x - zoom.tx); zoom.ty = m1y - s * (m0y - zoom.ty); zoom.k = k; }
+    }
+  } else {
+    if (!dragged && tapFrom && Math.hypot(e.clientX - tapFrom.x, e.clientY - tapFrom.y) > 12) dragged = true;
+    if (dragged && zoom.k > 1.01) { zoom.tx += e.clientX - was.x; zoom.ty += e.clientY - was.y; }
+  }
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+});
+const fingerUp = (e: PointerEvent) => { fingers.delete(e.pointerId); };
+cv.addEventListener("pointerup", fingerUp);
+cv.addEventListener("pointercancel", (e) => { fingerUp(e); dragged = false; });
+
+// Anywhere on the page: learn whether this is a finger or a mouse, and let a long press on a button show its card.
+let pressTimer: number | undefined, pressAt: { x: number; y: number } | null = null, pressShown = false, swallowClickUntil = 0;
+document.addEventListener("pointerdown", (e) => {
+  lastPointer = e.pointerType;
+  if (e.pointerType !== "touch") return;
+  if (!touchUi) setTouchUi(true);
+  // a new touch puts away the card a long press showed, and the board's preview when the tap is somewhere else
+  if (uiMouse) { uiMouse = null; updateUiTip(); }
+  if (e.target !== cv && hoverTile) { hoverTile = null; tapPending = null; updateTip(); }
+  pressShown = false; clearTimeout(pressTimer); pressAt = null;
+  if (!tipTarget(e.clientX, e.clientY)) return;
+  pressAt = { x: e.clientX, y: e.clientY };
+  pressTimer = window.setTimeout(() => { if (!pressAt) return; uiMouse = { ...pressAt }; pressShown = true; updateUiTip(); }, 420);
+}, true);
+document.addEventListener("pointermove", (e) => {
+  if (e.pointerType !== "mouse" || lastPointer === "mouse") { if (pressAt && Math.hypot(e.clientX - pressAt.x, e.clientY - pressAt.y) > 12) { clearTimeout(pressTimer); pressAt = null; } return; }
+  lastPointer = "mouse"; // a real mouse after a finger (a laptop with a touch screen): back to the mouse's ways
+  if (touchUi) setTouchUi(false);
+}, true);
+const pressEnd = () => { clearTimeout(pressTimer); pressAt = null; if (pressShown) swallowClickUntil = performance.now() + 700; pressShown = false; };
+document.addEventListener("pointerup", pressEnd, true);
+document.addEventListener("pointercancel", pressEnd, true);
+// the tap that ends a long press only showed the card: it must not also press the button
+document.addEventListener("click", (e) => { if (performance.now() < swallowClickUntil) { swallowClickUntil = 0; e.stopPropagation(); e.preventDefault(); } }, true);
+document.addEventListener("contextmenu", (e) => {
+  if (lastPointer === "touch" && !(e.target as HTMLElement)?.closest?.("input, textarea")) e.preventDefault(); // no copy/save menu over a held button
+});
+if (touchUi) document.body.classList.add("touch");
+
 window.addEventListener("keydown", (e) => {
   if (askOpen()) { // no hotkeys reach the game behind a question
     if (e.key === "Escape") closeAsk();
@@ -718,8 +859,7 @@ window.addEventListener("keydown", (e) => {
   if (["INPUT", "SELECT", "TEXTAREA"].includes((e.target as HTMLElement)?.tagName) || (e.target as HTMLElement)?.isContentEditable) return;
   if (e.key === "Escape") {
     // Esc cancels what is armed. With nothing to cancel, the DM's Esc lets go of the selected unit.
-    if (!armed && !placing && !echoSel && !pingMode && me.role === "dm" && sel) { select(null); renderAll(); return; }
-    armed = null; placing = null; echoSel = false; if (pingMode) setPing(false); renderBottom(); renderRight(); return;
+    cancelArmed(); return;
   }
   if (e.key.toLowerCase() === "p" && !e.ctrlKey && !e.metaKey && view && (view.phase === "map" || view.phase === "chart" || view.room) && me.role !== "spectator") { setPing(!pingMode); return; }
   const u = selUnit();
@@ -1123,7 +1263,7 @@ function renderRightInner() {
     else if (view.phase === "setup") html += `The DM is arranging the room. Brace yourselves.`;
     else html += `Waiting…`;
     html += `</div>`;
-    html += `<h3>Controls</h3><div class="card sub">Click a tile to move · Click an ability, then a target · Right-click / Esc cancels · 1-9 and 0 hotkeys · E ends turn · <b>Alt+click</b> a tile (or 📍 / P, then click) to ping it for everyone · Hover anything for details.</div>`;
+    html += touchUi ? `<h3>Controls</h3><div class="card sub">Tap a tile once to see it, again to move there or act · Tap an ability, then a target (twice) · <b>Cancel</b> drops it · Hold any button to read it · Pinch the board to zoom, drag to look around · 📍 then a tile pings it for everyone.</div>` : `<h3>Controls</h3><div class="card sub">Click a tile to move · Click an ability, then a target · Right-click / Esc cancels · 1-9 and 0 hotkeys · E ends turn · <b>Alt+click</b> a tile (or 📍 / P, then click) to ping it for everyone · Hover anything for details.</div>`;
   }
   html += `<h3>Chronicle</h3><div id="log" class="card">${view.log.slice(-40).map((l) => `<div>${escHtml(l)}</div>`).join("")}</div>`;
   r.innerHTML = html;
@@ -1526,12 +1666,20 @@ function updateTip() {
     const left = Math.max(...view.room.fx.filter((f) => f.kind === kind && f.pos.x === hoverTile!.x && f.pos.y === hoverTile!.y).map((f) => f.turns));
     h += `<div style="margin-top:5px;color:#bfe8a0">${ZONES[kind].tip} <span class="sub">(${left} more round${left === 1 ? "" : "s"})</span></div>`;
   }
+  const touched = lastPointer === "touch";
+  if (touched) { const what = tapWhat(hoverTile); if (what) h += `<div class="tapagain">${what}</div>`; }
   tip.innerHTML = h;
   tip.style.display = "block";
-  tip.style.left = Math.min(window.innerWidth - 300, mouse.x + 16) + "px";
   // keep all of the card on screen, however tall it is (a picture that has not loaded yet is allowed for)
   const tall = Math.max(tip.offsetHeight, hasPic ? 330 : 0);
-  tip.style.top = Math.max(4, Math.min(window.innerHeight - tall - 6, mouse.y + 16)) + "px";
+  if (touched) { // beside the finger and above it, where the hand is not
+    const right = mouse.x + 40 + 290 < window.innerWidth;
+    tip.style.left = Math.max(4, right ? mouse.x + 40 : mouse.x - 40 - 290) + "px";
+    tip.style.top = Math.max(4, Math.min(window.innerHeight - tall - 6, mouse.y - tall / 2)) + "px";
+  } else {
+    tip.style.left = Math.min(window.innerWidth - 300, mouse.x + 16) + "px";
+    tip.style.top = Math.max(4, Math.min(window.innerHeight - tall - 6, mouse.y + 16)) + "px";
+  }
 }
 
 // ------------------------------------------------------------- hover cards for buttons
@@ -1567,7 +1715,7 @@ function updateUiTip() {
   tip.style.left = Math.max(6, Math.min(window.innerWidth - w - 6, left)) + "px";
   tip.style.top = Math.max(6, Math.min(window.innerHeight - hgt - 6, top)) + "px";
 }
-document.addEventListener("mousemove", (e) => { uiMouse = { x: e.clientX, y: e.clientY }; updateUiTip(); });
+document.addEventListener("mousemove", (e) => { if (lastPointer === "touch") return; uiMouse = { x: e.clientX, y: e.clientY }; updateUiTip(); });
 document.addEventListener("mouseleave", () => { uiMouse = null; updateUiTip(); });
 window.addEventListener("blur", () => { uiMouse = null; updateUiTip(); });
 
@@ -1673,7 +1821,8 @@ function hintText(): { html: string; tone: "act" | "wait" | "" } {
 }
 function updateHint() {
   const h = $("hint");
-  const { html, tone } = hintText();
+  const { html: said, tone } = hintText();
+  const html = touchUi ? touchWords(said) : said;
   const key = html + tone;
   if (key !== lastHint) {
     lastHint = key;
@@ -1694,7 +1843,21 @@ function updateHint() {
   const u = selUnit();
   const show = !!(view && view.phase === "players" && u && u.side === "hero" && controllable(u));
   eb.style.display = show ? "block" : "none";
+  // a tablet has no Esc and no right button: these stand in for them
+  $("cancelbtn").style.display = touchUi && view?.room && (armed || placing || echoSel || pingMode) ? "block" : "none";
+  $("fitbtn").style.display = touchUi && view?.room && zoom.k > 1.01 ? "block" : "none";
 }
+/** The guidance strip in a tablet's words: taps, the Cancel button, no keys. */
+function touchWords(h: string): string {
+  return h
+    .replace(/Right-click or Esc (cancels|to cancel)\.?/g, "<b>Cancel</b> (bottom right) stops.")
+    .replace(/<b>Esc<\/b> or a right-click lets go of ([^.<]+)\./g, "<b>✕ deselect</b> (right) lets go of $1.")
+    .replace(/move the mouse over one of (the four lanes|its four lines) to see (what it burns|what the shot goes through), then click/g, "tap one of $1 to see $2, then tap it again")
+    .replace(/ <b>E<\/b> ends the turn\./g, "")
+    .replace(/\bClick\b/g, "Tap").replace(/\bclick\b/g, "tap");
+}
+$("cancelbtn").onclick = () => cancelArmed();
+$("fitbtn").onclick = () => { zoom.k = 1; zoom.tx = 0; zoom.ty = 0; };
 setInterval(updateHint, 120);
 $("endbtn").onclick = () => { const u = selUnit(); if (u && controllable(u)) endTurn(u); };
 
@@ -1724,6 +1887,10 @@ function aoeOf(u: ViewUnit, def: AbilityDef, center: Pos): NonNullable<Ui["aoe"]
 function buildUi(): Ui {
   const ui: Ui = { sel, hover: hoverTile, role: me.role, myHeroId: me.heroId };
   if (!view?.room) return ui;
+  // a new room starts fitted to the screen again
+  const rk = (view.delve?.site ?? "") + "|" + view.room.name;
+  if (rk !== zoomRoom) { zoomRoom = rk; zoom.k = 1; zoom.tx = 0; zoom.ty = 0; }
+  ui.zoom = zoom;
   ui.programs = programsUi();
   const u = selUnit();
   if (placing) { return ui; }

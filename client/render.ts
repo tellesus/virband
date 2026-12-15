@@ -1880,6 +1880,9 @@ export interface Ui {
   dmFogDim?: boolean;
   myHeroId?: string | null;
   role?: string;
+  /** Touch screens: the board pinched larger. `k` is how much larger, `tx`/`ty` where it has been dragged (screen pixels).
+   *  Kept on screen here: drawing may nudge tx/ty so some of the room always covers the middle of the board. */
+  zoom?: { k: number; tx: number; ty: number } | null;
 }
 
 export interface Layout { ts: number; ox: number; oy: number; w: number; h: number }
@@ -1890,6 +1893,17 @@ export function computeLayout(cw: number, ch: number, rw: number, rh: number, bo
   const bw = b.x1 - b.x0, bh = b.y1 - b.y0;
   const ts = Math.max(12, Math.min(56, Math.floor(Math.min((cw - 16) / bw, (ch - 16) / bh))));
   return { ts, ox: Math.floor((cw - ts * bw) / 2 - b.x0 * ts), oy: Math.floor((ch - ts * bh) / 2 - b.y0 * ts), w: rw, h: rh };
+}
+
+/** The board as pinched on a touch screen: the fitted layout, scaled by z.k and moved by z.tx/z.ty. */
+function zoomLayout(L: Layout, z: { k: number; tx: number; ty: number }, cw: number, ch: number, b: { x0: number; y0: number; x1: number; y1: number }): Layout {
+  // (whole pixels: the figures are cached by size, and that cache is bounded)
+  const ts = Math.max(L.ts, Math.round(L.ts * z.k)), k = ts / L.ts;
+  let ox = z.tx + k * L.ox, oy = z.ty + k * L.oy;
+  // the middle of the board must stay over the known part of the room, or a stray drag could lose the room off screen
+  const fx = Math.min(cw / 2 - b.x0 * ts, Math.max(cw / 2 - b.x1 * ts, ox)), fy = Math.min(ch / 2 - b.y0 * ts, Math.max(ch / 2 - b.y1 * ts, oy));
+  z.tx += fx - ox; z.ty += fy - oy;
+  return { ...L, ts, ox: Math.round(fx), oy: Math.round(fy) };
 }
 
 function knownBox(room: NonNullable<View["room"]>) {
@@ -1930,8 +1944,14 @@ export function draw(cv: HTMLCanvasElement, view: View | null, ui: Ui, t: number
     return null;
   }
   const room = view.room;
-  const L = computeLayout(cw, ch, room.w, room.h, knownBox(room));
+  const box = knownBox(room);
+  const L0 = computeLayout(cw, ch, room.w, room.h, box);
+  const zoomed = !!ui.zoom && ui.zoom.k > 1.01;
+  const L = zoomed ? zoomLayout(L0, ui.zoom!, cw, ch, box) : L0;
   const ts = L.ts;
+  // The floor is one cached picture. Pinched larger it is drawn a little sharper, but never past 2x or 8192 px a side
+  // (a tablet has little memory for canvases, and the floor of a big room at full zoom would not fit).
+  const sharp = zoomed ? Math.max(1, Math.min(2, Math.round((L.ts / L0.ts) * 2) / 2, 8192 / (Math.max(room.w, room.h) * L0.ts * dpr))) : 1;
   ctx.save();
   if (R.shake.until > t) {
     const k = (R.shake.until - t) / 300;
@@ -1942,7 +1962,7 @@ export function draw(cv: HTMLCanvasElement, view: View | null, ui: Ui, t: number
   const vis = new Set(room.visible);
   const at = (x: number, y: number) => (x < 0 || y < 0 || x >= room.w || y >= room.h ? "w" : tiles[y * room.w + x]);
   const biome = biomeOf(room.name);
-  ctx.drawImage(getBase(room, ts, dpr), 0, 0, room.w * ts, room.h * ts);
+  ctx.drawImage(getBase(room, L0.ts, dpr * sharp), 0, 0, room.w * ts, room.h * ts);
   for (let y = 0; y < room.h; y++)
     for (let x = 0; x < room.w; x++) {
       const c = tiles[y * room.w + x];
