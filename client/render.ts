@@ -908,8 +908,35 @@ const FIG_CACHE = new Map<string, HTMLCanvasElement>();
 const FIG_BOX = new Map<HTMLImageElement, { x: number; y: number; w: number; h: number }>();
 const fellAt = new Map<string, number>();
 function figureOf(u: ViewUnit): HTMLImageElement | undefined {
+  if (CONDUIT_LOOK[u.templ]) return undefined; // (the Heart's conduits keep their round tokens, with their colour and sign)
   const look = lookOf(u);
   return look !== u.templ ? ART.get("fig_" + look.toLowerCase()) : ART.get("fig_" + artKey(u.templ));
+}
+/**
+ * How tall a figure stands, in tiles (the base is about four tenths of a tile across). A grub is knee-high to a
+ * paladin, a brute towers over him, and a boss stands nearly two tiles tall. Long, low creatures are held to a width.
+ */
+const FIG_TALL: Record<string, number> = {
+  maggotling: 0.62, eggsac: 0.62, imp: 0.72, hatchling: 0.7, dustmephit: 0.72, magmin: 0.7, scalekobold: 0.74, drone: 0.66,
+  muddle: 0.74, muddle_monkey: 0.7, bluewyrmling: 0.9, phylactery: 0.66, burrower: 0.9, spitter: 0.95, salamander: 1.0,
+  brute: 1.3, champion: 1.22, earthel: 1.35, xorn: 1.12, borc: 1.22, borc_tree: 1.45, arcsentinel: 1.32, yearling: 1.3,
+  captain: 1.12, fireel: 1.3, guncrew: 1.1, muddle_mounted: 1.1, scalefanatic: 1.14,
+  lich: 1.6, commodore: 1.55, warden: 1.8,
+};
+function figSize(u: ViewUnit, im: HTMLImageElement, ts: number): { H: number; boss: boolean } {
+  const boss = u.tags.includes("boss");
+  const look = lookOf(u).toLowerCase();
+  let H = ts * (FIG_TALL[look] ?? FIG_TALL[artKey(u.templ)] ?? (boss ? 1.9 : 1.08));
+  const b = figBox(im), maxW = ts * (boss ? 2.7 : 1.55); // (a worm or a hydra is long, not tall)
+  if ((H * b.w) / b.h > maxW) H = (maxW * b.h) / b.w;
+  return { H, boss };
+}
+/** How far above the centre of its tile the top of a unit's figure is (for the health bar over its head), or null. */
+function figTop(u: ViewUnit, ts: number): number | null {
+  const im = figureOf(u);
+  if (!im || !im.naturalWidth) return null;
+  const { H, boss } = figSize(u, im, ts);
+  return H - ts * (boss ? 0.34 : 0.3);
 }
 /** Where the body is in the picture: the box round everything that is not see-through (found once per picture). */
 function figBox(im: HTMLImageElement) {
@@ -929,10 +956,14 @@ function figBox(im: HTMLImageElement) {
   FIG_BOX.set(im, b);
   return b;
 }
-/** The figure at a given height in device pixels, with a dark outline so it reads on any floor (white: a hit's flash). */
-function figCanvas(im: HTMLImageElement, h: number, white = false): HTMLCanvasElement {
+/**
+ * The figure at a given height in device pixels, with a dark outline so it reads on any floor. "white" is a hit's
+ * flash; "echo" is Knife Handle's echo, his own figure washed in pale blue light.
+ */
+function figCanvas(im: HTMLImageElement, h: number, mode: "" | "white" | "echo" = ""): HTMLCanvasElement {
+  const white = mode === "white";
   h = Math.max(16, Math.min(720, Math.ceil(h / 8) * 8));
-  const key = im.src + "|" + h + (white ? "|w" : "");
+  const key = im.src + "|" + h + "|" + mode;
   let out = FIG_CACHE.get(key);
   if (out) return out;
   const b = figBox(im), w = Math.max(1, Math.round((b.w * h) / b.h)), pad = Math.max(1, Math.round(h * 0.012));
@@ -940,6 +971,7 @@ function figCanvas(im: HTMLImageElement, h: number, white = false): HTMLCanvasEl
   const bg = body.getContext("2d")!;
   bg.imageSmoothingQuality = "high";
   bg.drawImage(im, b.x, b.y, b.w, b.h, 0, 0, w, h);
+  if (mode === "echo") { bg.globalCompositeOperation = "source-atop"; bg.fillStyle = "rgba(110,230,230,0.5)"; bg.fillRect(0, 0, w, h); }
   const ink = document.createElement("canvas"); ink.width = w; ink.height = h;
   const ig = ink.getContext("2d")!;
   ig.drawImage(body, 0, 0); ig.globalCompositeOperation = "source-in"; ig.fillStyle = white ? "#fff" : "#050302"; ig.fillRect(0, 0, w, h);
@@ -958,10 +990,10 @@ function figCanvas(im: HTMLImageElement, h: number, white = false): HTMLCanvasEl
 function drawFigure(ctx: CanvasRenderingContext2D, u: ViewUnit, cx: number, cy: number, ts: number, t: number, face: number, down: boolean): boolean {
   const im = figureOf(u);
   if (!im || !im.naturalWidth) return false;
-  const boss = u.tags.includes("boss");
-  const H = ts * (boss ? 1.9 : 1.08), feet = cy + ts * (boss ? 0.34 : 0.3);
+  const { H, boss } = figSize(u, im, ts), feet = cy + ts * (boss ? 0.34 : 0.3);
+  const echo = u.templ === "echo";
   const ph = hid(u.id);
-  let rot = 0, sx = 1, sy = 1, alpha = 1;
+  let rot = 0, sx = 1, sy = 1, alpha = echo ? 0.55 + 0.12 * Math.sin(t / 250) : 1;
   // breathing, and a slow sway on the feet
   const br = Math.sin(t / 650 + ph * 6);
   sy += br * 0.014; sx -= br * 0.007;
@@ -998,7 +1030,7 @@ function drawFigure(ctx: CanvasRenderingContext2D, u: ViewUnit, cx: number, cy: 
     sx = 1; sy = 1;
   } else fellAt.delete(u.id);
   const dpr = Math.abs(ctx.getTransform().d) || 1;
-  const fig = figCanvas(im, H * dpr);
+  const fig = figCanvas(im, H * dpr, echo ? "echo" : "");
   const k = H / (fig.height - Number(fig.dataset.pad ?? 0)), w = fig.width * k, h = fig.height * k;
   ctx.save();
   ctx.translate(cx, feet);
@@ -1010,7 +1042,7 @@ function drawFigure(ctx: CanvasRenderingContext2D, u: ViewUnit, cx: number, cy: 
   const fl = R.flash.get(u.id);
   if (fl !== undefined && t - fl >= 0 && t - fl < 160) {
     ctx.globalAlpha *= 0.75 * (1 - (t - fl) / 160);
-    ctx.drawImage(figCanvas(im, H * dpr, true), -w / 2, -h, w, h);
+    ctx.drawImage(figCanvas(im, H * dpr, "white"), -w / 2, -h, w, h);
   }
   ctx.restore();
   return true;
@@ -2265,7 +2297,7 @@ export function draw(cv: HTMLCanvasElement, view: View | null, ui: Ui, t: number
     let face = 1;
     const foe = view.units.find((o) => o.side !== u.side && !o.down);
     if (foe) face = foe.pos.x < u.pos.x ? -1 : 1;
-    if (u.mounted && !down) {
+    if (u.mounted && !down && !figureOf(u)) { // (a standing figure of the rider on its mount has the wings already)
       // carried through the air: wings beat behind the token and it rides a little above its base
       const flap = Math.sin(t / 130) * 0.3;
       for (const side of [-1, 1]) {
@@ -2352,7 +2384,7 @@ export function draw(cv: HTMLCanvasElement, view: View | null, ui: Ui, t: number
     }
     // hp bar
     if (u.templ !== "echo" && !down) {
-      const bw = ts * 0.8, bx = cx - bw / 2, by = figureOf(u) ? cy - ts * (u.tags.includes("boss") ? 1.56 : 0.78) - 8 : cy - ts * 0.62; // (a standing figure: over its head)
+      const bw = ts * 0.8, bx = cx - bw / 2, by = Math.min(cy - ts * 0.62, cy - (figTop(u, ts) ?? 0) - 8); // (a tall standing figure: over its head)
       ctx.fillStyle = "#000a"; ctx.fillRect(bx - 1, by - 1, bw + 2, 6);
       let hpNow = u.hp;
       for (const p of R.hpLater) if (p.id === u.id && p.at > t) hpNow += p.delta; // wounds still to be played

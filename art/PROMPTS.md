@@ -306,8 +306,32 @@ Attach the unit's existing portrait to the chat so the figure matches, then:
 > feet flat at the very bottom of the image, nothing cut off. Tall portrait image. TRANSPARENT background: no ground,
 > no floor, no shadow, no scenery, no frame, just the figure alone with clean edges.
 
-ChatGPT returns a real see-through 1024 x 1536 PNG. Trim it and shrink it to about 320 pixels tall (about 120 KB).
+ChatGPT returns a real see-through PNG. Trim it, shrink it to about 320 pixels tall (420 for a boss) and save it as WEBP.
 
-| file | what |
-|---|---|
-| `fig_zaxon.png` | Zaxon, frost greatsword held ready in both hands, red cloak, white tabard with the red star |
+Three at a time is faster and keeps them in one style: attach three portraits and ask for "a wide landscape picture
+with THREE separate full-body figures standing side by side in a row ... in the same order, left to right: 1) ...
+2) ... 3) ... Leave WIDE empty gaps between the figures: they must not touch or overlap, weapons and cloaks included."
+Then each next set in the same chat: "Next three, same rules (...): 1) ... 2) ... 3) ...". Cut them apart by connected
+shape, not by empty columns: a wing can reach over its neighbour's column without touching it. One wording was refused
+("an undead sorcerer-king crawling with grubs"); "a skeletal lich sorcerer in tattered robes", with the same picture
+attached, was not, and the grubs came anyway.
+
+All 48, made 2026-12-14 in sixteen pictures (each line one picture):
+
+- zaxon (alone, the first one)
+- knife, fahar, zidrani
+- muddle, muddle_monkey, borc
+- borc_tree, muddle_mounted (the monkey riding Bill), eggsac
+- maggotling, soldier, spitter
+- burrower, archer, priest
+- mage, brute, champion
+- imp, drone, phylactery
+- pirate, musketeer, harpooner
+- grenadier, captain, guncrew
+- hatchling, yearling, salamander
+- dustmephit, xorn, earthel
+- magmin, fireel, bluewyrmling
+- scalekobold, scalefanatic, arcsentinel
+- commodore, lich, warden
+- hydra, efreet
+- entheranax, pitfiend, matriarch

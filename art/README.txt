@@ -138,10 +138,13 @@ Standing figures (instead of the round token)
                    it breathes, rocks from foot to foot as it walks (and turns to face its path), leans into
                    its blows, flashes and reels when hit, thins to a line and back when it teleports, and
                    topples over when it falls. Without the file the round token is used, as before.
-  Margins are trimmed by the game. About 320 pixels tall is plenty (fig_zaxon.png is 206 x 320, 120 KB).
-  A shape needs its own file: fig_muddle_monkey.png, fig_muddle_mounted.png, fig_borc_tree.png.
-  The round portrait (zaxon.png) still shows in the party panel, the lobby and the hover card.
-  fig_zaxon.png   Zaxon (2026-12-14, the first one)
+  Margins are trimmed by the game. About 320 pixels tall is plenty (420 for a boss). Save them as WEBP:
+  a see-through PNG of a figure is 150-450 KB, the same picture as WEBP 30-110 KB, and it looks the same.
+  A shape needs its own file: fig_muddle_monkey, fig_muddle_mounted (with Bill), fig_borc_tree.
+  Knife Handle's echo uses fig_knife, washed pale blue. The Heart's three conduits keep their round tokens.
+  How tall each one stands is set in client/render.ts (FIG_TALL): a grub is knee-high, a boss nearly two tiles.
+  The round portrait (zaxon.jpg) still shows in the party panel, the lobby and the hover card.
+  Every unit in the game has one (2026-12-14, 48 files, 2.5 MB in all). `npx tsx scripts/artaudit.ts` lists any missing.
 
 After adding or changing a picture, everyone refreshes the page. No restart needed.
 Remove the file to go back to the built-in look.

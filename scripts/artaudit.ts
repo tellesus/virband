@@ -29,6 +29,14 @@ const gap = (s: string) => { gaps++; console.log("  " + s); };
 console.log("== units with no token picture ==");
 for (const id of Object.keys(TEMPLATES)) if (!has(artKey(id))) gap(id);
 
+console.log("\n== units with no standing figure (they show their round token; the Heart's conduits keep theirs) ==");
+for (const [id, t] of Object.entries(TEMPLATES) as [string, any][]) {
+  if (/^conduit/.test(id)) continue;
+  if (!has("fig_" + artKey(id))) gap(`fig_${artKey(id)}`);
+  for (const f of Object.keys(t.forms ?? {})) if (!has(`fig_${id}_${f}`.toLowerCase())) gap(`fig_${id}_${f}`.toLowerCase());
+}
+if (!has("fig_muddle_mounted")) gap("fig_muddle_mounted");
+
 console.log("\n== ability buttons with no picture (the button shows its emoji) ==");
 for (const [id, d] of Object.entries(ABILITIES) as [string, any][]) {
   const pic = same[id] ?? id;
