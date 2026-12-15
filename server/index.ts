@@ -993,7 +993,13 @@ wss.on("connection", (ws, req) => {
   for (const [hid, s] of Object.entries(seats)) if (s.clientId === clientId) client.heroId = hid;
   if (role === "dm") {
     // kick any previous DM connection
-    for (const [w, c] of clients) if (c.role === "dm" && c.id !== clientId) { c.role = "spectator"; }
+    // and tell that page, or it goes on saying "Dungeon Master" while every click it makes is ignored (2026-12-15: a
+    // second DM page opened to check the game left the DM's own page unable to pick a hero, with no word why)
+    for (const [w, c] of clients) if (c.role === "dm" && c.id !== clientId) {
+      c.role = "spectator";
+      send(c, { type: "hello", role: "spectator", id: c.id, heroId: c.heroId });
+      send(c, { type: "error", error: "Another Dungeon Master page has taken over the game, so this one only watches now. Refresh this page to take it back." });
+    }
     dmClientId = clientId;
     // the heroes the DM was holding follow the DM to this page
     for (const s of Object.values(seats)) if (isDmSeat(s)) s.clientId = clientId;
