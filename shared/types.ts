@@ -61,6 +61,8 @@ export interface Room {
   traps: Trap[];
   fx: Fx[];
   start: Pos[]; // hero start tiles
+  /** Where the party may stand when the fight starts: a 3 x 3 square at the start (see startBox in engine.ts). */
+  startBox?: Pos[];
   mouths: Pos[];
   kind: RoomKind;
   name: string;
@@ -101,6 +103,8 @@ export interface Unit {
   bonus: number;
   free: number; // free "swap" style actions
   done: boolean;
+  /** Setup: this hero's player has placed them and said they're ready. */
+  ready?: boolean;
   status: Record<string, number>; // status -> rounds left
   uses: Record<string, number>; // ability id -> uses left
   resist: Record<string, number>; // damage type -> multiplier
@@ -316,6 +320,8 @@ export interface Campaign {
   adaptations: string[]; // approved adaptation ids
   /** `flasks` and `jelly`: frost flasks bought at Midhaven and doses of royal jelly from Primordia (shop.ts). */
   inventory: { gems: Record<GemType, number>; reagents: number; gold: number; flasks?: number; jelly?: number };
+  /** The gems Knife Handle's sword has eaten at least once: what each of these does is known. The rest are a mystery until he tries one. */
+  gemsKnown?: GemType[];
   lifetime: Record<string, HeroStats>;
   history: { date: string; result: string; rooms: number; summary: string }[];
   map?: Overworld | null;
@@ -449,7 +455,10 @@ export type Action =
   | { type: "endTurn"; unit: string }
   | { type: "harvest"; unit: string; item: string }
   | { type: "useReagent"; unit: string; target?: string }
-  | { type: "freeAlly"; unit: string; target: string }; // pull a restrained ally beside you loose (one action)
+  | { type: "freeAlly"; unit: string; target: string } // pull a restrained ally beside you loose (one action)
+  // ---- while the DM sets a room up: each player stands their hero somewhere in the start box, then says they're ready
+  | { type: "place"; unit: string; to: Pos }
+  | { type: "ready"; unit: string; ready: boolean };
 
 export interface GameEvent {
   t: string; // move | hit | miss | cast | heal | spawn | death | text | shake | proj | burst | status | down | revive | loot | tele

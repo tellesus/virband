@@ -1,6 +1,6 @@
 import type { Campaign, Chart, ChartLane, Game, Item, Pos, Trap, Fx, Phase, Unit, HeroStats, HexKind, LoreCard, MapHex, MapPath, Overworld, Instr, SeaKind } from "./types";
 import { ABILITIES, ADAPTATIONS, ENTHERANAX, TEMPLATES, headsOf } from "./data";
-import { alive, isHero, visibleSet, conduits, surgeIn, DEVICE, lichOf, wavesOf, waveIn, expeditionMap, SEA_RULES } from "./engine";
+import { alive, isHero, visibleSet, conduits, surgeIn, DEVICE, lichOf, wavesOf, waveIn, expeditionMap, SEA_RULES, DICE_MARK } from "./engine";
 import { CHART_PLAN, DUNGEONS, PLACE_INFO, TRAVEL_INFO, canLand, chartMoves, daysToGeneration, dragonOffer, hasLanes, placeLook, tripBetween } from "./chart";
 import { GOODS, SHOP_RULES, buyBlocked, flasksLeft, goodText, waitBlocked, waitCost } from "./shop";
 import { JELLY, addicted, dosesToday } from "./jelly";
@@ -37,6 +37,8 @@ export interface ViewUnit {
   bonus: number;
   free: number;
   done: boolean;
+  /** Setup: placed, and the player has said they're ready. */
+  ready?: boolean;
   hidden?: boolean;
   burrowed?: boolean;
   /** Entheranax fighting for the party: his turns still to come, this one included. */
@@ -102,9 +104,13 @@ export interface View {
     gun?: Pos; // the ship's swivel gun, when she carries one
     /** Entheranax's hoard: the patches where lightning strikes when his side's next turn begins (everyone sees them). */
     charged?: Pos[][];
+    /** Setup only: the squares the party may start on (each player places their own hero there). */
+    startBox?: Pos[];
   };
   units: ViewUnit[];
   log: string[];
+  /** Beside `log`, line for line: the dice rolled for it, one roll a line ("" when none). The detailed chronicle shows them. */
+  logDice?: string[];
   /** `site`: set for a fight on the surface (a key of SITES in data.ts), missing for a delve into the hive. */
   delve: null | { rooms: number; index: number; result?: string; kinds?: string[]; pending?: string[]; site?: string;
     /** A surface fight in waves: which is on the board (1-based), of how many, its name, and the rounds until the next comes by itself (null: this is the last). */
@@ -112,6 +118,8 @@ export interface View {
     /** Set for a fight at sea that is part of the campaign on the chart: what kind it is. */
     sea?: SeaKind };
   inventory: Campaign["inventory"];
+  /** The gems whose effect the party has found out (Knife Handle has fed one of each to his sword). */
+  gemsKnown: string[];
   lifetime: Record<string, HeroStats>;
   ledger: { gems: any; reagents: number; gold: number; heroStats: Record<string, HeroStats>; dmgByType: Record<string, number>; roomsCleared: number; lines: string[] };
   adaptations: { id: string; name: string; desc: string; why: string }[];
@@ -399,6 +407,7 @@ export function makeView(g: Game, role: "dm" | "player" | "spectator", heroId?: 
       tags: u.tags,
       ...(u.tags.includes("heads") ? { heads: headsOf(u) } : {}),
       ...(u.hired !== undefined ? { hiredLeft: Math.max(1, u.hired - g.round) } : {}),
+      ...(g.phase === "setup" && u.ready ? { ready: true } : {}),
     };
     if (isDm) vu.ambush = u.ambush;
     if (exact) {
@@ -445,6 +454,7 @@ export function makeView(g: Game, role: "dm" | "player" | "spectator", heroId?: 
       mouths: r.mouths.filter((m) => isDm || r.explored[m.y * r.w + m.x] || vis.has(m.y * r.w + m.x)),
       ...(r.open ? { open: true } : {}), ...(r.gun ? { gun: { ...r.gun } } : {}), ...(r.charged?.length ? { charged: r.charged.map((p) => p.map((q) => ({ ...q }))) } : {}),
       ...(isDm && !r.open ? { unknown: r.tiles.map((_t, i) => i).filter((i) => !r.explored[i] && !vis.has(i)) } : {}),
+      ...(g.phase === "setup" && r.startBox?.length ? { startBox: r.startBox.map((p) => ({ ...p })) } : {}),
     };
   }
 
@@ -452,9 +462,12 @@ export function makeView(g: Game, role: "dm" | "player" | "spectator", heroId?: 
   const v: View = {
     role, heroId, phase: g.phase, round: g.round,
     room, units,
-    log: g.log.slice(-60),
+    // (each line's dice ride behind DICE_MARK in the game's log: split off here, so nothing else has to know)
+    log: g.log.slice(-60).map((l) => l.split(DICE_MARK)[0]),
+    logDice: g.log.slice(-60).map((l) => l.split(DICE_MARK)[1] ?? ""),
     delve: d ? { rooms: d.rooms, index: d.index, result: d.result, kinds: isDm ? d.kinds : undefined, pending: isDm ? d.pending : undefined, ...(d.site ? { site: d.site } : {}), ...(d.sea ? { sea: d.sea.kind } : {}), ...(wavesOf(g) ? { wave: { n: (d.wave ?? 0) + 1, of: wavesOf(g)!.length, name: wavesOf(g)![d.wave ?? 0].name, next: waveIn(g) } } : {}) } : null,
     inventory: g.campaign.inventory,
+    gemsKnown: g.campaign.gemsKnown ?? [],
     lifetime: g.campaign.lifetime,
     ledger: {
       gems: g.ledger.gems, reagents: g.ledger.reagents, gold: g.ledger.gold, heroStats: g.ledger.heroStats,

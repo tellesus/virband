@@ -7,12 +7,13 @@ import {
   ABILITIES, ADAPTATIONS, BOSSES, CHARGE, ENTHERANAX, GEM_INFO, HYDRA, headCount, headsOf, regrowOf, MAIN_HEROES, PARTY_MAX, ROSTER, SITES, siteRoster, SPAWNABLE, SURFACE_UNITS, TEMPLATES, TERRAIN_COSTS, TRAP_COSTS,
   TREASURE, TREASURE_COSTS, ZONES, allAbilities, kitOf, treasureGold,
 } from "./data";
-import { d20, pick, rand, randInt, rollDice } from "./rng";
+import { clearTape, d20, pick, rand, randInt, rollDice, takeTape, tapeNote } from "./rng";
 import { generateRoom, generateSite } from "./mapgen";
 import { GROWTH_RULES, gearOf, growthOn, hoardRelic, owePicks, unfoundRelic } from "./growth";
 import { DIR_NAMES, GLITCH_ACT, GLITCH_HIDE, PROGRAM_SLOTS, dirToward, laneTiles, programOrigin, programShape, type Grid } from "./program";
 import { between, grappleAnchor } from "./grapple";
 import { JELLY, addicted, jellyNights } from "./jelly";
+import { findReach, pathSteps } from "./path";
 
 // ================================================================ helpers
 export const VISION = 9;
@@ -25,8 +26,11 @@ const emit = (e: GameEvent) => EV.push(e);
 export const dist = (a: Pos, b: Pos) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 export const samePos = (a: Pos, b: Pos) => a.x === b.x && a.y === b.y;
 
+/** The dice behind a line ride along after this mark (see LOG_DICE in view.ts, which splits them off again). */
+export const DICE_MARK = "\u001f";
 export function log(g: Game, msg: string) {
-  g.log.push(msg);
+  const dice = takeTape();
+  g.log.push(dice.length ? msg + DICE_MARK + dice.join("\n") : msg);
   if (g.log.length > 200) g.log.splice(0, g.log.length - 200);
 }
 
@@ -308,7 +312,7 @@ function dropForm(g: Game, u: Unit) {
 }
 
 // ================================================================ movement
-type PathNode = { cost: number; prev: number };
+type PathNode = import("./path").PathNode;
 
 function isFlyer(u: Unit) {
   return hasTag(u, "flying");
@@ -398,36 +402,24 @@ function blockedByUnit(g: Game, u: Unit, x: number, y: number): boolean {
   return false;
 }
 
+/** Where this unit can walk with `budget` movement, each tile by the way it would take (shared/path.ts says which way). */
 export function reachable(g: Game, u: Unit, budget = u.moveLeft): Map<number, PathNode> {
   const r = g.room!;
-  const best = new Map<number, PathNode>();
-  const start = u.pos.y * r.w + u.pos.x;
-  best.set(start, { cost: 0, prev: -1 });
-  const open: [number, number][] = [[0, start]];
-  while (open.length) {
-    open.sort((a, b) => a[0] - b[0]);
-    const [c, cur] = open.shift()!;
-    if (best.get(cur)!.cost < c) continue;
-    const cx = cur % r.w, cy = (cur / r.w) | 0;
-    const ct = r.tiles[cur].t;
-    if (cur !== start && !u.burrowed && ct === "quicksand" && !isFlyer(u) && !isClimber(u)) continue; // terminal
-    for (let dy = -1; dy <= 1; dy++)
-      for (let dx = -1; dx <= 1; dx++) {
-        if (!dx && !dy) continue;
-        const nx = cx + dx, ny = cy + dy;
-        const sc = stepCost(g, u, nx, ny);
-        if (!isFinite(sc)) continue;
-        if (blockedByUnit(g, u, nx, ny)) continue;
-        const nc = c + sc;
-        if (nc > budget) continue;
-        const ni = ny * r.w + nx;
-        const ex = best.get(ni);
-        if (ex && ex.cost <= nc) continue;
-        best.set(ni, { cost: nc, prev: cur });
-        open.push([nc, ni]);
-      }
+  // what hurts to step on: acid, magma (unless it is proof against it), and a trap the party has found (a hero only)
+  const onFoot = !u.burrowed && !isFlyer(u);
+  const sore = new Set<number>();
+  if (onFoot) {
+    for (const f of r.fx) if (f.kind === "acidpool") sore.add(f.pos.y * r.w + f.pos.x);
+    if (isHero(u)) for (const t of r.traps) if (t.revealed) sore.add(t.pos.y * r.w + t.pos.x);
   }
-  return best;
+  const hot = onFoot && !magmaProof(u);
+  return findReach({
+    w: r.w, h: r.h, start: u.pos.y * r.w + u.pos.x, budget,
+    step: (x, y) => stepCost(g, u, x, y),
+    blocked: (x, y) => blockedByUnit(g, u, x, y),
+    hazard: (i) => onFoot && (sore.has(i) || r.tiles[i].t === "acid" || (hot && r.tiles[i].t === "magma")),
+    stops: (i) => !u.burrowed && r.tiles[i].t === "quicksand" && !isFlyer(u) && !isClimber(u),
+  });
 }
 
 function occupiedForEnd(g: Game, u: Unit, p: Pos): boolean {
@@ -440,13 +432,7 @@ export function canEndAt(g: Game, u: Unit, p: Pos): boolean {
 
 export function pathFromMap(g: Game, map: Map<number, PathNode>, to: Pos): Pos[] {
   const r = g.room!;
-  const out: Pos[] = [];
-  let cur = to.y * r.w + to.x;
-  while (cur !== -1) {
-    out.push({ x: cur % r.w, y: (cur / r.w) | 0 });
-    cur = map.get(cur)!.prev;
-  }
-  return out.reverse();
+  return pathSteps(map, to.y * r.w + to.x, r.w).map((s) => ({ x: s.x, y: s.y }));
 }
 
 function doMove(g: Game, u: Unit, to: Pos): string | null {
@@ -456,7 +442,9 @@ function doMove(g: Game, u: Unit, to: Pos): string | null {
   const wasHigh = onHighGround(g, u);
   if (!map.has(key)) return "Can't reach that tile.";
   if (!canEndAt(g, u, to)) return "That tile is occupied.";
-  const path = pathFromMap(g, map, to);
+  const steps = pathSteps(map, key, r.w);
+  const path: Pos[] = steps.map((s) => ({ x: s.x, y: s.y }));
+  const costAt = new Map(steps.map((s) => [s.y * r.w + s.x, s.cost])); // (along this way: the map may hold a shorter one to a tile on it)
   const walked: Pos[] = [path[0]];
   const startCost = 0;
   let spent = startCost;
@@ -468,7 +456,7 @@ function doMove(g: Game, u: Unit, to: Pos): string | null {
       emit({ t: "text", pos: u.pos, msg: "Trap ahead!", color: "#ffd25a" });
       break;
     }
-    spent = map.get(p.y * r.w + p.x)!.cost;
+    spent = costAt.get(p.y * r.w + p.x)!;
     u.pos = { ...p };
     walked.push({ ...p });
     const stop = enterTile(g, u);
@@ -481,7 +469,7 @@ function doMove(g: Game, u: Unit, to: Pos): string | null {
   while (walked.length > 1 && occupiedForEnd(g, u, u.pos)) {
     walked.pop();
     u.pos = { ...walked[walked.length - 1] };
-    spent = map.get(u.pos.y * r.w + u.pos.x)?.cost ?? 0;
+    spent = costAt.get(u.pos.y * r.w + u.pos.x) ?? 0;
   }
   u.moveLeft = Math.max(0, u.moveLeft - spent);
   if (u.status.sunk && false) u.moveLeft = 0;
@@ -849,6 +837,9 @@ export function damage(
   if (tgt.templ !== "echo" && !tgt.isObject) {
     const who = opts.via ?? (src ? (src.ambush || src.hidden ? "Something" : src.name) : opts.label ? opts.label : "Something");
     log(g, `${who} hits ${tgt.name} for ${dealt} ${type}${opts.crit ? " (critical!)" : ""}${mult < 1 ? " (resisted)" : mult > 1 ? " (vulnerable)" : ""}.`);
+  } else if (tgt.templ === "echo" && src && src.side !== tgt.side) {
+    // (the small fry go for the echo now: the party should see it soaking up the blows)
+    log(g, `${src.ambush || src.hidden ? "Something" : src.name} hits the echo for ${dealt} (${Math.max(0, tgt.hp)} left).`);
   }
   // stats
   if (src && isHero(src) && tgt.side === "enemy" && !opts.noStats) {
@@ -1534,10 +1525,16 @@ function attackAbility(g: Game, u: Unit, def: AbilityDef, target: Unit): string 
     // Guiding Bolt leaves its target glowing: the next attack against it is far easier, hit or miss.
     const guided = !!target.status.guided;
     if (guided) delete target.status.guided;
-    const total = nat + u.atk + p.atk + hitBonus(g, u, target) + (guided ? 5 : 0);
+    const hb = hitBonus(g, u, target);
+    const total = nat + u.atk + p.atk + hb + (guided ? 5 : 0);
+    const sgn = (n: number, what: string) => (n ? ` ${n > 0 ? "+" : "−"} ${Math.abs(n)} ${what}` : "");
+    const unseen = u.ambush || hiddenAtk; // (the log calls it "Something": so do its dice)
+    tapeNote(`to hit: d20 ${nat}${sgn(u.atk, unseen ? "attack" : u.name)}${sgn(p.atk, unseen ? "weapon" : def.name)}${sgn(hb, "situational")}${guided ? " + 5 guided" : ""} = ${total} vs DEF ${tdef}`
+      + (nat === 1 ? " · natural 1: miss" : crit ? ` · ${nat === 20 ? "natural 20" : `${nat}+ crits`}: critical hit` : total >= tdef ? " · hit" : " · miss"), true);
     if (nat === 1 || (!crit && total < tdef)) {
       emit({ t: "miss", id: target.id, pos: target.pos });
-      log(g, `${u.ambush ? "Something" : u.name} misses ${target.name} with ${def.name} (rolled ${total} vs DEF ${tdef}).`);
+      // (a natural 1 misses whatever the total: say so, or "rolled 22 vs DEF 16" reads like a bug, as it did on 2026-12-15)
+      log(g, `${u.ambush ? "Something" : u.name} misses ${target.name} with ${def.name} (${nat === 1 ? `a natural 1 always misses; ${total} total` : `rolled ${total}`} vs DEF ${tdef}).`);
       continue;
     }
     landed = true;
@@ -2690,6 +2687,13 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
       emit({ t: "burst", pos: u.pos, color: GEM_INFO[gem].color, radius: 1 });
       emit({ t: "sfx", name: "feed", pos: u.pos, id: u.id });
       log(g, `The sword gulps down a ${GEM_INFO[gem].name} and gleams (${GEM_INFO[gem].type}).`);
+      // The first of a kind: now he knows what it does (the gem picker shows it from here on, for the whole campaign).
+      const known = g.campaign.gemsKnown ?? (g.campaign.gemsKnown = []);
+      if (!known.includes(gem)) {
+        known.push(gem);
+        emit({ t: "gemLearned", gem, id: u.id } as any);
+        log(g, `First taste of ${GEM_INFO[gem].name}: ${GEM_INFO[gem].blurb} (+${GEM_INFO[gem].dice} ${GEM_INFO[gem].type} on each sword hit, until the room is done.)`);
+      }
       break;
     }
     case "shove": {
@@ -3162,11 +3166,89 @@ export function actionShapeError(a: any): string | null {
   if (a.type === "harvest") return isWord(a.item) ? null : "Nothing to harvest.";
   if (a.type === "useReagent") return a.target == null || isWord(a.target) ? null : "Pick an ally.";
   if (a.type === "freeAlly") return isWord(a.target) ? null : "Pick an ally.";
+  if (a.type === "place") return isCell(a.to) ? null : "Pick a tile.";
+  if (a.type === "ready") return typeof a.ready === "boolean" ? null : "That is not an action.";
   return "That is not an action.";
 }
 
+// ================================================================ setup: the party takes its places
+// While the DM arms a room, each player stands their hero on a square of the start box (a 3 x 3 square where the party
+// comes in), then says they're ready. Until the whole party is ready anyone may move again (2026-12-15, the DM's ask).
+
+const START_OK = (t: Terrain | undefined) => !!t && !["wall", "climb", "pit", "dune", "mouth", "acid", "magma", "quicksand"].includes(t);
+
+/** The squares the party may start on: the 3 x 3 square round the room's first start tile, what of it is open ground.
+ *  Where walls take too much of it for the whole party, the nearest open squares beyond it are added. */
+export function startBox(g: Game): Pos[] {
+  const r = g.room!;
+  const ok = (p: Pos) => START_OK(tileAt(g, p)?.t);
+  // the middle: the square that takes in most of the room's own start tiles, then most open ground, then the one
+  // furthest toward the side the party comes in from (the left: a ship's stern, a cave's mouth)
+  let c = r.start[0] ?? { x: 2, y: Math.floor(r.h / 2) };
+  let best = -Infinity;
+  for (const s of r.start) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    const m = { x: s.x + dx, y: s.y + dy };
+    let score = r.start.filter((q) => dist(q, m) <= 1).length * 100 - m.x;
+    for (let ey = -1; ey <= 1; ey++) for (let ex = -1; ex <= 1; ex++) if (ok({ x: m.x + ex, y: m.y + ey })) score += 10;
+    if (score > best) { best = score; c = m; }
+  }
+  const box: Pos[] = [];
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const p = { x: c.x + dx, y: c.y + dy }; if (ok(p)) box.push(p); }
+  const need = Math.max(heroes(g).length, 4);
+  for (let d = 2; box.length < need && d < 6; d++) {
+    const ring: Pos[] = [];
+    for (let y = c.y - d; y <= c.y + d; y++) for (let x = c.x - d; x <= c.x + d; x++) {
+      const p = { x, y };
+      if (dist(p, c) === d && ok(p)) ring.push(p);
+    }
+    ring.sort((a, b) => Math.abs(a.x - c.x) + Math.abs(a.y - c.y) - (Math.abs(b.x - c.x) + Math.abs(b.y - c.y)));
+    box.push(...ring.slice(0, need - box.length));
+  }
+  return box;
+}
+
+/** Stand the party in the start box as the room is built, nearest the middle first, nobody ready yet. */
+function standPartyInBox(g: Game) {
+  const r = g.room!;
+  r.startBox = startBox(g);
+  const c = r.start[0] ?? r.startBox[0];
+  const spots = [...r.startBox].sort((a, b) => dist(a, c) - dist(b, c) || a.y - b.y || a.x - b.x);
+  for (const h of heroes(g)) {
+    h.ready = false;
+    const spot = spots.find((p) => !g.units.some((o) => o !== h && samePos(o.pos, p)));
+    if (spot) h.pos = { ...spot };
+  }
+}
+
+/** The whole party has placed itself and said so: the places are fixed. */
+export const partyReady = (g: Game) => g.phase === "setup" && heroes(g).length > 0 && heroes(g).every((h) => h.ready);
+
+function setupStep(g: Game, u: Unit, a: Extract<Action, { type: "place" | "ready" }>): string | null {
+  if (g.phase !== "setup" || !g.room) return "Heroes take their places before the fight starts.";
+  if (!isHero(u)) return "Only heroes take places.";
+  if (partyReady(g)) return "The party is in position: the places are fixed now.";
+  if (a.type === "ready") {
+    u.ready = a.ready;
+    if (partyReady(g)) {
+      log(g, "The party is in position.");
+      emit({ t: "text", pos: u.pos, msg: "Party ready", color: "#9fe0a0" });
+    }
+    return null;
+  }
+  if (u.ready) return "You said you were ready. Press Not ready to move again.";
+  const box = g.room.startBox ?? [];
+  if (!box.some((p) => samePos(p, a.to))) return "Start inside the gold square.";
+  if (samePos(u.pos, a.to)) return null;
+  if (g.units.some((o) => o !== u && samePos(o.pos, a.to) && o.hp > 0)) return "Someone is already standing there.";
+  if (!isFinite(stepCost(g, u, a.to.x, a.to.y))) return "You can't stand there.";
+  emit({ t: "move", id: u.id, path: [{ ...u.pos }, { ...a.to }], slide: true });
+  u.pos = { ...a.to };
+  markExplored(g);
+  return null;
+}
+
 export function applyAction(g: Game, actor: string, a: Action): Result {
-  EV = [];
+  EV = []; clearTape();
   const ok = (): Result => ({ ok: true, events: EV });
   const fail = (error: string): Result => ({ ok: false, error, events: [] });
   const shape = actionShapeError(a);
@@ -3178,6 +3260,7 @@ export function applyAction(g: Game, actor: string, a: Action): Result {
     if (!u) return fail("Unknown unit.");
     if (!actorOwnsUnit(g, actor, u)) return fail("Not your unit.");
     if (u.down || u.hp <= 0) return fail("That unit is down.");
+    if (a.type === "place" || a.type === "ready") { const err = setupStep(g, u, a); return err ? fail(err) : ok(); }
     if (u.side === "hero" && g.phase !== "players") return fail("Not the players' phase.");
     if (u.side === "enemy" && g.phase !== "dm") return fail("Not the DM's phase.");
     if (u.done && u.side === "hero") return fail("That hero already ended their turn.");
@@ -3259,7 +3342,7 @@ function ensureHeroes(g: Game) {
 export interface EncounterOpts { hex: number; kinds: RoomKind[]; bonus?: number; boss?: string }
 
 export function startDelve(g: Game, rooms: number, heroIds: string[], seed?: number, enc?: EncounterOpts): Result {
-  EV = [];
+  EV = []; clearTape();
   let kinds: RoomKind[] = [];
   if (enc) {
     kinds = [...enc.kinds];
@@ -3291,7 +3374,7 @@ export function startDelve(g: Game, rooms: number, heroIds: string[], seed?: num
  * now; the campaign chart will start these on a sailing leg.
  */
 export function startSurface(g: Game, site: string, heroIds: string[], seed?: number, sea?: { kind: SeaKind; place?: number; bonus?: number; rooms?: { site: string; kind: RoomKind; budget: number }[] }): Result {
-  EV = [];
+  EV = []; clearTape();
   const rooms = sea?.rooms?.length ? sea.rooms : undefined; // a dungeon of several rooms, fought one after another
   if (rooms) site = rooms[0].site;
   const s = SITES[site];
@@ -3429,6 +3512,7 @@ function buildRoom(g: Game, fresh: boolean) {
   }
   g.round = 0;
   g.phase = "setup";
+  standPartyInBox(g); // (each player may move their hero within the box while the DM sets the room up)
   const ad = adaptationBonus(g);
   // More to work with in the first rooms, a gentler climb after that, and a flat trickle per round. (It was
   // 10 + 3 per room with +6 in a boss room and +3 a round late on, which starved room one and flooded the last.)
@@ -3485,7 +3569,7 @@ function buildRoom(g: Game, fresh: boolean) {
 
 /** Heal and refresh heroes between rooms, then build the next room. */
 export function nextRoom(g: Game): Result {
-  EV = [];
+  EV = []; clearTape();
   const d = g.delve!;
   const carry: Record<string, any> = {};
   for (const hu of heroes(g)) {
@@ -3511,7 +3595,7 @@ export function nextRoom(g: Game): Result {
 export function beginCombat(g: Game): Result {
   if (g.phase !== "setup") return { ok: false, error: "Not in setup.", events: [] };
   if (enemies(g).length === 0) return { ok: false, error: "Place at least one enemy first.", events: [] };
-  EV = [];
+  EV = []; clearTape();
   g.round = 1;
   g.phase = "players";
   for (const e of g.units.filter((u) => u.side === "enemy")) {
@@ -3539,7 +3623,7 @@ function startPlayersPhase(g: Game) {
 }
 
 export function endPlayersPhase(g: Game): Result {
-  EV = [];
+  EV = []; clearTape();
   if (g.phase !== "players") return { ok: false, error: "Not the players' phase.", events: [] };
   g.phase = "dm";
   const surge = surgeIn(g) === 0;
@@ -3568,7 +3652,7 @@ export function endPlayersPhase(g: Game): Result {
 }
 
 export function endDmPhase(g: Game): Result {
-  EV = [];
+  EV = []; clearTape();
   if (g.phase !== "dm") return { ok: false, error: "Not the DM's phase.", events: [] };
   for (const w of enemies(g).filter((u) => hasTag(u, "program"))) { autoProgram(g, w); announce(g, w); } // slots the DM left empty fill themselves
   for (const c of enemies(g).filter((u) => hasTag(u, "gunner") && !u.program?.length)) autoLay(g, c); // (a gun the DM did not lay lays itself)
@@ -3667,7 +3751,7 @@ function tickRound(g: Game) {
 }
 
 export function concedeRoom(g: Game): Result {
-  EV = [];
+  EV = []; clearTape();
   if (g.phase !== "players" && g.phase !== "dm" && g.phase !== "setup") return { ok: false, error: "Nothing to end.", events: [] };
   g.units = g.units.filter((u) => u.side === "hero" || u.templ === "echo");
   log(g, g.delve?.site ? "What is left of them breaks off." : "The remaining Vir retreat into the tunnels.");
@@ -3702,6 +3786,8 @@ function dmCanPlaceHere(g: Game, pos: Pos, kind: string, templ?: string): string
   const t = tileAt(g, pos);
   if (!t) return "Off the map.";
   if (t.t === "wall" || t.t === "climb") return "That's solid rock.";
+  // (the party's start box is theirs to stand in while they choose their places)
+  if (g.phase === "setup" && kind !== "treasure" && g.room!.startBox?.some((p) => samePos(p, pos))) return "That square is where the party starts.";
   if (kind === "spawn") {
     if (unitAt(g, pos, true)) return "Tile occupied.";
     if (g.phase === "setup") return null;
@@ -3717,7 +3803,7 @@ function dmCanPlaceHere(g: Game, pos: Pos, kind: string, templ?: string): string
 }
 
 export function dmAction(g: Game, a: DmAction): Result {
-  EV = [];
+  EV = []; clearTape();
   const fail = (error: string): Result => ({ ok: false, error, events: [] });
   const r = g.room;
   if (!r) return fail("No active room.");
@@ -3867,7 +3953,7 @@ export function approveAdaptations(g: Game, ids: string[]): Result {
 
 /** The party walks out mid-delve: no win, no loss, loot and stats so far are kept, the hive still learns. */
 export function retreatDelve(g: Game): Result {
-  EV = [];
+  EV = []; clearTape();
   if (!g.delve || !["setup", "players", "dm", "cleared"].includes(g.phase)) return { ok: false, error: "No delve is running.", events: [] };
   g.delve.result = "retreat";
   g.phase = "delveEnd";

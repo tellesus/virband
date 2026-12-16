@@ -1869,6 +1869,8 @@ export interface Ui {
   reach?: Map<number, number> | null;
   path?: Pos[] | null;
   range?: Set<number> | null;
+  /** Setup: the squares the party may start on (drawn gold with a border). */
+  startBox?: Set<number> | null;
   targets?: Set<number> | null;
   /** A spell's area. `square`: a square of tiles round the caster (auras, shouts) rather than a round blast. `side`: the
    *  caster's side, so friends can be told from foes. `mark`: whom to ring inside it. `warnFriends`: it hurts whoever
@@ -2201,6 +2203,21 @@ export function draw(cv: HTMLCanvasElement, view: View | null, ui: Ui, t: number
     ctx.stroke();
   }
   if (ui.range) fillTiles(ui.range, "rgba(240,190,80,0.20)");
+  if (ui.startBox?.size) {
+    // setup: the party's start square, a gold wash with a bright, slowly pulsing border round the whole of it
+    const sb = ui.startBox;
+    fillTiles(sb, `rgba(240,196,90,${0.22 + 0.06 * Math.sin(t / 400)})`);
+    ctx.strokeStyle = `rgba(255,214,110,${0.8 + 0.2 * Math.sin(t / 400)})`; ctx.lineWidth = Math.max(2, ts * 0.08); ctx.lineCap = "round";
+    ctx.beginPath();
+    for (const i of sb) {
+      const tx = i % room.w, x = tx * ts, y = ((i / room.w) | 0) * ts;
+      if (!sb.has(i - room.w)) { ctx.moveTo(x, y); ctx.lineTo(x + ts, y); }
+      if (!sb.has(i + room.w)) { ctx.moveTo(x, y + ts); ctx.lineTo(x + ts, y + ts); }
+      if (tx === 0 || !sb.has(i - 1)) { ctx.moveTo(x, y); ctx.lineTo(x, y + ts); }
+      if (tx === room.w - 1 || !sb.has(i + 1)) { ctx.moveTo(x + ts, y); ctx.lineTo(x + ts, y + ts); }
+    }
+    ctx.stroke();
+  }
   if (ui.targets) {
     ctx.strokeStyle = `rgba(255,90,70,${0.6 + 0.3 * Math.sin(t / 200)})`;
     ctx.lineWidth = 2;

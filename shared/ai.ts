@@ -58,6 +58,21 @@ function chooseTarget(g: Game, u: Unit, pool: Unit[]): Unit | null {
   return best;
 }
 
+/**
+ * A small minion (challenge 3 or less, nothing elite) goes for Knife Handle's echo when it can get at it this turn: it
+ * takes the phantom for the real thing. That is what the echo is for (2026-12-15: the DM asked for it). A challenge
+ * from Zaxon still comes first.
+ */
+function echoBait(g: Game, u: Unit, attacks: string[]): Unit | null {
+  const t = TEMPLATES[u.templ];
+  if ((t?.cr ?? 99) > 3 || u.manual || ["elite", "boss", "heavy"].some((x) => hasTag(u, x))) return null;
+  if (u.taunt && u.status.challenged) return null;
+  const reach = Math.max(0, ...attacks.map((id) => ABILITIES[id].range));
+  if (!reach) return null;
+  const echoes = g.units.filter((e) => e.templ === "echo" && e.side !== u.side && e.hp > 0 && dist(u.pos, e.pos) <= u.moveLeft + reach);
+  return echoes.sort((a, b) => dist(u.pos, a.pos) - dist(u.pos, b.pos))[0] ?? null;
+}
+
 function attackAbilityFor(u: Unit, maxRange?: number): string[] {
   return TEMPLATES[u.templ].abilities.filter((id) => ABILITIES[id].kind === "attack");
 }
@@ -204,7 +219,7 @@ export function autoActUnit(g: Game, u: Unit, force = false): GameEvent[] {
     if (!alive(u)) break;
     if (u.actions <= 0 && u.bonus <= 0 && u.moveLeft <= 0) break;
     const pool = targetable(g, u);
-    const target = chooseTarget(g, u, pool) ?? chooseTarget(g, u, partyUnits(g));
+    const target = echoBait(g, u, attacks) ?? chooseTarget(g, u, pool) ?? chooseTarget(g, u, partyUnits(g));
     if (!target) break;
 
     // --- a blue dragon (or a wyrmling) goes through the open sand to whoever it is after, and comes up biting.

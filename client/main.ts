@@ -7,6 +7,7 @@ import {
 import { GEM_TYPES } from "../shared/types";
 import { DIRS, DIR_NAMES, GLITCH_ACT, PROGRAM_SLOTS, dirToward, laneTiles, programOrigin, programShape, type Grid } from "../shared/program";
 import { between, grappleSpots, viewGrappleGrid } from "../shared/grapple";
+import { findReach, pathSteps, type PathNode } from "../shared/path";
 import { R, draw, drawToken, lookOf, playEvents, computeLayout, displayPos, HERO_COLOR, loadArt, artUrl, frameUrl, sheetGrid, biomeOf, BIOME_INFO, CONDUIT_LOOK, PROGRAM_COL } from "./render";
 import type { Layout, Ui } from "./render";
 import { sfx, setMuted, muted, loadSounds, sfxLog, soundNames, soundInfo, outputPeak, ignoredFiles } from "./sfx";
@@ -278,6 +279,11 @@ function onView(v: View, events: any[]) {
     lastRoomKey = roomKey;
   }
   try { renderAll(); } catch (e) { console.error("renderAll failed", e); toast("UI error: " + (e as Error).message); }
+  // The first time the sword eats a kind of gem, whoever is playing Knife Handle is told what it does.
+  for (const e of events) if (e.t === "gemLearned" && GEM_INFO[e.gem as GemType] && (mine.includes(e.id) || (me.role === "dm" && v.lobby?.taken[e.id] === "DM"))) {
+    const gi = GEM_INFO[e.gem as GemType];
+    ask(`<span style="color:${gi.color}">◆</span> ${gi.name}: first taste`, `${gi.blurb}<br/>Every sword hit (and every blow from the echo) adds <b>${gi.dice} ${gi.type}</b> until this room is done. The gem picker will show this from now on.`, [{ label: "Got it", cls: "go" }]);
+  }
 }
 
 let lastRoomKey: string | null = null;
@@ -364,36 +370,26 @@ function stepCostC(u: ViewUnit, x: number, y: number): number {
   return base;
 }
 
-function reachC(u: ViewUnit): Map<number, { cost: number; prev: number }> {
+/** Where this unit can walk this move, each tile by the way it would take: the server's own rules (shared/path.ts). */
+function reachC(u: ViewUnit): Map<number, PathNode> {
   const r = view!.room!;
-  const best = new Map<number, { cost: number; prev: number }>();
-  const start = u.pos.y * r.w + u.pos.x;
-  best.set(start, { cost: 0, prev: -1 });
-  const open: [number, number][] = [[0, start]];
   const blockers = view!.units.filter((o) => o.id !== u.id && !o.down && !o.burrowed && o.templ !== "echo");
   const blocked = (x: number, y: number) => blockers.some((o) => o.pos.x === x && o.pos.y === y && (o.isObject || o.side !== u.side));
-  while (open.length) {
-    open.sort((a, b) => a[0] - b[0]);
-    const [c, cur] = open.shift()!;
-    if (best.get(cur)!.cost < c) continue;
-    const cx = cur % r.w, cy = (cur / r.w) | 0;
-    if (cur !== start && !u.burrowed && tileCode(cx, cy) === "q" && !u.tags.includes("flying") && !u.tags.includes("climber")) continue;
-    for (let dy = -1; dy <= 1; dy++)
-      for (let dx = -1; dx <= 1; dx++) {
-        if (!dx && !dy) continue;
-        const nx = cx + dx, ny = cy + dy;
-        const sc = stepCostC(u, nx, ny);
-        if (!isFinite(sc) || blocked(nx, ny)) continue;
-        const nc = c + sc;
-        if (nc > u.moveLeft) continue;
-        const ni = ny * r.w + nx;
-        const ex = best.get(ni);
-        if (ex && ex.cost <= nc) continue;
-        best.set(ni, { cost: nc, prev: cur });
-        open.push([nc, ni]);
-      }
+  const flyer = u.tags.includes("flying");
+  const onFoot = !u.burrowed && !flyer;
+  const sore = new Set<number>();
+  if (onFoot) {
+    for (const f of r.fx) if (f.kind === "acidpool") sore.add(f.pos.y * r.w + f.pos.x);
+    if (u.side === "hero") for (const t of r.traps) if (t.revealed) sore.add(t.pos.y * r.w + t.pos.x);
   }
-  return best;
+  const hot = onFoot && !u.tags.includes("fireborn") && (u.resist?.fire ?? 1) !== 0;
+  return findReach({
+    w: r.w, h: r.h, start: u.pos.y * r.w + u.pos.x, budget: u.moveLeft,
+    step: (x, y) => stepCostC(u, x, y),
+    blocked,
+    hazard: (i) => onFoot && (sore.has(i) || r.tiles[i] === "a" || (hot && r.tiles[i] === "l")),
+    stops: (i) => !u.burrowed && r.tiles[i] === "q" && !flyer && !u.tags.includes("climber"),
+  });
 }
 
 function occupied(p: Pos, except?: string) {
@@ -603,6 +599,7 @@ cv.addEventListener("click", (e) => {
   if (e.altKey || pingMode) return pingTile(p); // a ping never moves, attacks or places anything
   sfx("click");
   if (placing) return handlePlace(p);
+  if (view.phase === "setup" && setupClick(p)) return;
   const u = selUnit();
   if (armed && u) return handleArmedClick(u, p);
   const idx = p.y * view.room.w + p.x;
@@ -679,6 +676,47 @@ cv.addEventListener("click", (e) => {
     toast("The hive is moving.");
   }
 });
+
+/** Setup: a click picks up one of your heroes, or stands the one you hold on a square of the start box. False: not ours to handle. */
+function setupClick(p: Pos): boolean {
+  const v = view!;
+  const box = v.room?.startBox ?? [];
+  const inBox = box.some((q) => q.x === p.x && q.y === p.y);
+  const mineToPlace = (o: ViewUnit) => o.side === "hero" && o.templ !== "echo" && o.hiredLeft === undefined && (me.role === "dm" || mine.includes(o.id));
+  const here = v.units.find((o) => o.pos.x === p.x && o.pos.y === p.y && !o.burrowed && o.templ !== "echo");
+  if (here && mineToPlace(here)) { select(here.id); renderAll(); return true; }
+  const u = selUnit();
+  if (!u || !mineToPlace(u) || !box.length) return false;
+  if (!inBox) { if (me.role === "dm") return false; toast("Start inside the gold square."); return true; }
+  if (partyReadyC()) { toast("The party is in position: the places are fixed now."); return true; }
+  if (u.ready) { toast(`${u.name} is marked ready. Press Not ready to move again.`); return true; }
+  if (here) { toast("Someone is already standing there."); return true; }
+  send({ type: "action", action: { type: "place", unit: u.id, to: p } });
+  return true;
+}
+const setupHeroes = () => (view?.units ?? []).filter((o) => o.side === "hero" && o.templ !== "echo" && o.hiredLeft === undefined);
+const partyReadyC = () => setupHeroes().length > 0 && setupHeroes().every((o) => o.ready);
+
+/** Setup, the right panel: who has taken their place, and the Ready button for your own hero(es). */
+function setupCard(): string {
+  const v = view!;
+  if (v.phase !== "setup" || !v.room?.startBox?.length) return "";
+  const hs = setupHeroes();
+  const ready = hs.filter((o) => o.ready).length;
+  let h = `<div class="card" id="setupCard"><b>${partyReadyC() ? "The party is in position." : "Take your places."}</b>`;
+  if (!partyReadyC()) h += `<div class="sub" style="margin:4px 0 6px">${me.role === "dm" ? "Players are placing their heroes in the gold square while you set up." : `${touchUi ? "Tap" : "Click"} a square inside the <b style="color:#e8c46a">gold square</b> to stand your hero there. Move as often as you like, then press <b>Ready</b>. Once everyone is ready the places are fixed.`}</div>`;
+  h += `<div class="sub">` + hs.map((o) => {
+    const own = me.role === "dm" || mine.includes(o.id);
+    const btn = own && !partyReadyC() ? ` <button class="btn small${o.ready ? "" : " go"}" data-ready="${o.id}" data-on="${o.ready ? "" : "1"}">${o.ready ? "Not ready" : "Ready"}</button>` : "";
+    return `<div style="margin:3px 0">${o.ready ? "✅" : "⏳"} ${escHtml(o.name)}${btn}</div>`;
+  }).join("") + `</div>`;
+  if (me.role === "dm") h += `<div class="sub" style="margin-top:4px">${ready} of ${hs.length} ready.</div>`;
+  return h + `</div>`;
+}
+function bindSetupCard(root: HTMLElement) {
+  root.querySelectorAll<HTMLElement>("[data-ready]").forEach((b) => (b.onclick = () =>
+    send({ type: "action", action: { type: "ready", unit: b.dataset.ready!, ready: b.dataset.on === "1" } })));
+}
 
 function handlePlace(p: Pos) {
   if (!placing) return;
@@ -757,6 +795,10 @@ function tapWhat(p: Pos): string {
   const idx = p.y * view.room.w + p.x;
   if (placing) return placing.kind === "teleport" ? "Tap again to move it here." : `Tap again to place ${escHtml(placing.label)} here.`;
   const u = selUnit();
+  if (view.phase === "setup") {
+    const free = !view.units.some((o) => o.pos.x === p.x && o.pos.y === p.y && !o.burrowed && o.templ !== "echo");
+    return u && (me.role === "dm" || mine.includes(u.id)) && !u.ready && free && view.room.startBox?.some((q) => q.x === p.x && q.y === p.y) ? `Tap again to stand ${escHtml(u.name)} here.` : "";
+  }
   if (!u || !controllable(u)) return "";
   if (armed && armed.ability !== "feed") {
     const def = ABILITIES[armed.ability];
@@ -896,13 +938,36 @@ function endTurn(u: ViewUnit, sure = false) {
   armed = null;
 }
 
+/**
+ * Feed Gem: Knife Handle picks which gem the sword eats. What a gem does is only shown once he has fed one of that kind
+ * (the campaign remembers); until then it is a mystery, and the first taste tells him (2026-12-15, the DM's ask).
+ */
+function feedPicker(u: ViewUnit) {
+  const v = view!;
+  const known = v.gemsKnown ?? [];
+  const have = GEM_TYPES.filter((g) => v.inventory.gems[g] > 0);
+  const none = GEM_TYPES.filter((g) => !(v.inventory.gems[g] > 0));
+  const now = u.imbue ? `The sword holds ${GEM_INFO[u.imbue as GemType].name} now; a new gem takes its place. ` : "";
+  if (!have.length) return toast("The pack holds no gems.");
+  ask(`Feed which gem to ${escHtml(u.name)}'s sword?`,
+    `${now}It keeps that gem's power until the room is done.${none.length ? ` <span style="opacity:.7">(None in the pack: ${none.map((g) => GEM_INFO[g].name).join(", ")}.)</span>` : ""}`,
+    [
+      ...have.map((g) => ({
+        label: `<span style="color:${GEM_INFO[g].color}">◆</span> ${GEM_INFO[g].name} ×${v.inventory.gems[g]}`,
+        hint: known.includes(g) ? `${GEM_INFO[g].blurb} <span style="opacity:.7">+${GEM_INFO[g].dice} ${GEM_INFO[g].type} a hit.</span>` : `<i>Never tried.</i> Feed one to find out what it does.`,
+        fn: () => send({ type: "action", action: { type: "ability", unit: u.id, ability: "feed", opt: g } }),
+      })),
+      { label: "Cancel", hint: "Esc" },
+    ]);
+}
+
 function clickAbility(def: AbilityDef) {
   const u = selUnit();
   if (!u) return;
   const err = abilityUsable(u, def);
   if (err) { toast(err); return; }
   placing = null;
-  if (def.id === "feed") { armed = { ability: "feed" }; renderBottom(); return; }
+  if (def.id === "feed") { armed = null; feedPicker(u); renderBottom(); return; }
   if (def.target === "none" || def.target === "self") {
     send({ type: "action", action: { type: "ability", unit: u.id, ability: def.id } });
     armed = null;
@@ -1263,12 +1328,50 @@ function renderRightInner() {
     else if (view.phase === "setup") html += `The DM is arranging the room. Brace yourselves.`;
     else html += `Waiting…`;
     html += `</div>`;
+    html += setupCard();
     html += touchUi ? `<h3>Controls</h3><div class="card sub">Tap a tile once to see it, again to move there or act · Tap an ability, then a target (twice) · <b>Cancel</b> drops it · Hold any button to read it · Pinch the board to zoom, drag to look around · 📍 then a tile pings it for everyone.</div>` : `<h3>Controls</h3><div class="card sub">Click a tile to move · Click an ability, then a target · Right-click / Esc cancels · 1-9 and 0 hotkeys · E ends turn · <b>Alt+click</b> a tile (or 📍 / P, then click) to ping it for everyone · Hover anything for details.</div>`;
   }
-  html += `<h3>Chronicle</h3><div id="log" class="card">${view.log.slice(-40).map((l) => `<div>${escHtml(l)}</div>`).join("")}</div>`;
+  html += chronicleHtml(view);
   r.innerHTML = html;
   const lg = document.getElementById("log"); if (lg) lg.scrollTop = lg.scrollHeight;
   if (me.role === "dm") bindDm(r);
+  bindSetupCard(r);
+  bindChronicle(r);
+}
+
+// ---- the Chronicle, with the dice behind each line: a line that rolled anything has a 🎲, and a click opens it
+// (the to-hit sum, then each die). "Show dice" opens them all. (2026-12-15: the DM asked for a detailed combat log.)
+let diceAll = (() => { try { return localStorage.getItem("virband-dice-all") === "1"; } catch { return false; } })();
+const diceOpen = new Set<string>();
+function chronicleHtml(v: View): string {
+  const n = 40;
+  const lines = v.log.slice(-n);
+  const dice = (v.logDice ?? []).slice(-n);
+  const off = lines.length - dice.length; // (an older server sends no dice: then none line up)
+  const rows = lines.map((l, i) => {
+    const d = i - off >= 0 ? dice[i - off] : "";
+    if (!d) return `<div class="lline">${escHtml(l)}</div>`;
+    const key = l + "\u0001" + d;
+    return `<div class="lline hasdice${diceOpen.has(key) ? " open" : ""}" data-dk="${escHtml(key)}" title="Click for the dice">${escHtml(l)} <span class="dz">🎲</span><div class="dice">${d.split("\n").map(escHtml).join("<br/>")}</div></div>`;
+  }).join("");
+  const any = dice.some((d) => d);
+  return `<h3>Chronicle${any || diceAll ? ` <button class="btn small" id="diceAll" style="float:right;margin-top:-3px" title="Show the dice behind every line, or click a single line with a 🎲">🎲 ${diceAll ? "Hide dice" : "Show dice"}</button>` : ""}</h3><div id="log" class="card${diceAll ? " all" : ""}">${rows}</div>`;
+}
+function bindChronicle(root: HTMLElement) {
+  const lg = root.querySelector<HTMLElement>("#log");
+  if (lg) lg.onclick = (e) => {
+    const row = (e.target as HTMLElement).closest<HTMLElement>(".hasdice");
+    if (!row || diceAll) return;
+    const key = row.dataset.dk!;
+    if (diceOpen.has(key)) diceOpen.delete(key); else diceOpen.add(key);
+    row.classList.toggle("open"); // (no redraw: the panel would jump back to the newest line)
+  };
+  const btn = root.querySelector<HTMLElement>("#diceAll");
+  if (btn) btn.onclick = () => {
+    diceAll = !diceAll;
+    try { localStorage.setItem("virband-dice-all", diceAll ? "1" : "0"); } catch {}
+    renderRight();
+  };
 }
 
 /** The DM's hover card for something in the spawn list: its numbers, what it carries, and what it can do. */
@@ -1294,7 +1397,7 @@ function dmPanel(): string {
   const v = view!;
   const ph = v.phase;
   let h = `<h3>Phase</h3><div class="card">`;
-  if (ph === "setup") h += `<div class="sub" style="margin-bottom:6px">Spend your budget to arm the room, then begin. Heroes arrive on the left. Treasure is free and raises your budget.</div><button class="btn go" id="dmBegin" style="width:100%"${tipAttr("<b>Begin combat</b><div>Closes setup. The heroes act first, in any order; then the hive moves.</div>")}>Begin combat</button>`;
+  if (ph === "setup") h += `<div class="sub" style="margin-bottom:6px">Spend your budget to arm the room, then begin. The heroes start in the gold square (nothing of yours may go there). Treasure is free and raises your budget.</div>${setupCard()}<button class="btn go" id="dmBegin" style="width:100%"${tipAttr("<b>Begin combat</b><div>Closes setup. The heroes act first, in any order; then the hive moves.</div>")}>Begin combat</button>`;
   if (ph === "players") h += `<div class="sub" style="margin-bottom:6px">Heroes are acting.</div><button class="btn" id="dmEndPlayers" style="width:100%"${tipAttr("<b>Force end of hero phase</b><div>Ends the heroes' turn now, whether or not everyone has acted (an absent player, a hero nobody is running). The hive moves next.</div>")}>Force end of hero phase</button>`;
   if (ph === "dm") h += `<div class="grid2"><button class="btn go" id="dmAuto"${tipAttr("<b>Auto-act minions</b><div>Every Vir that has not acted yet moves and attacks on its own, one after another. Bosses are left for you: click one, move it, and use its abilities from the bar below.</div>")}>Auto-act minions</button><button class="btn" id="dmAutoSel" ${selUnit()?.side === "enemy" ? "" : "disabled"}${tipAttr("<b>Auto-act selected</b><div>Only the Vir you have selected takes its turn on its own (a boss too).</div>")}>Auto-act selected</button></div><button class="btn go" id="dmEndDm" style="width:100%;margin-top:6px"${tipAttr("<b>End hive phase</b><div>The round ends: poison, acid and burning tick, you gain your income of budget, and the heroes act again.</div>")}>End hive phase →</button>`;
   if (ph === "cleared") h += `<button class="btn go" id="dmNext" style="width:100%">${v.delve?.site ? "On to the next room" : "Descend to the next room"}</button>`;
@@ -1339,7 +1442,15 @@ function dmPanel(): string {
 
 function bindDm(r: HTMLElement) {
   const on = (id: string, fn: () => void) => { const el = document.getElementById(id); if (el) el.onclick = fn; };
-  on("dmBegin", () => send({ type: "beginCombat" }));
+  on("dmBegin", () => {
+    // (the players may still be choosing where to stand: ask before the fight starts under them)
+    const waiting = setupHeroes().filter((o) => !o.ready && view?.lobby?.taken[o.id] && view.lobby.taken[o.id] !== "DM");
+    if (!waiting.length || !view?.room?.startBox?.length) return send({ type: "beginCombat" });
+    ask("Begin combat now?", `${waiting.map((o) => escHtml(o.name)).join(", ")} ${waiting.length === 1 ? "hasn't" : "haven't"} said ${waiting.length === 1 ? "they're" : "they're"} ready yet. They will start wherever they stand now.`, [
+      { label: "Begin anyway", cls: "go", fn: () => send({ type: "beginCombat" }) },
+      { label: "Wait for them", hint: "Esc" },
+    ]);
+  });
   on("dmEndPlayers", () => send({ type: "endPlayersPhase" }));
   on("dmAuto", () => send({ type: "autoAct" }));
   on("dmAutoSel", () => { const u = selUnit(); if (u) send({ type: "autoActUnit", id: u.id }); });
@@ -1733,9 +1844,15 @@ function hintText(): { html: string; tone: "act" | "wait" | "" } {
   if (me.role === "spectator") return { html: "Spectating.", tone: "wait" };
   const u = selUnit();
   if (placing) return { html: `<b>Placing: ${placing.label}</b> — click a tile on the map. Right-click or Esc to cancel.`, tone: "act" };
-  if (v.phase === "setup") return me.role === "dm"
-    ? { html: "<b>Setup:</b> spend your budget on enemies and traps in the right panel (treasure is free and adds budget), then press <b>Begin combat</b>.", tone: "act" }
-    : { html: "The DM is preparing the room…", tone: "wait" };
+  if (v.phase === "setup") {
+    if (me.role === "dm") return { html: "<b>Setup:</b> spend your budget on enemies and traps in the right panel (treasure is free and adds budget), then press <b>Begin combat</b>. The players are placing their heroes in the gold square meanwhile.", tone: "act" };
+    const own = setupHeroes().filter((o) => mine.includes(o.id));
+    if (!v.room?.startBox?.length || !own.length) return { html: "The DM is preparing the room…", tone: "wait" };
+    if (partyReadyC()) return { html: "The party is in position. The DM is still preparing the room…", tone: "wait" };
+    const todo = own.find((o) => !o.ready);
+    if (!todo) return { html: "You're ready. Waiting for the rest of the party (and the DM)…", tone: "wait" };
+    return { html: `<b>Place ${own.length > 1 ? escHtml(todo.name) : "your hero"}:</b> ${touchUi ? "tap" : "click"} a square inside the <b style="color:#e8c46a">gold square</b> to stand there (no sharing a square), then press <b>Ready</b> in the right panel. You can move again until the whole party is ready.`, tone: "act" };
+  }
   if (v.phase === "cleared") return { html: "Room cleared.", tone: "wait" };
   const heroGuide = (h: ViewUnit, own: boolean): { html: string; tone: "act" | "wait" | "" } => {
     if (armed && armed.ability !== "feed") {
@@ -1893,6 +2010,11 @@ function buildUi(): Ui {
   ui.zoom = zoom;
   ui.programs = programsUi();
   const u = selUnit();
+  // setup: the party's start square, washed gold for everyone (where the heroes may stand, where the DM may not build)
+  if (view.phase === "setup" && view.room.startBox?.length) {
+    const w = view.room.w;
+    ui.startBox = new Set(view.room.startBox.map((p) => p.y * w + p.x));
+  }
   if (placing) { return ui; }
   const myEcho = u && echoSel ? view.units.find((o) => o.templ === "echo" && o.owner === u.id) : undefined;
   if (u && myEcho && !armed) {
@@ -1938,12 +2060,7 @@ function buildUi(): Ui {
       ui.reach = new Map([...map].filter(([i]) => !occupied({ x: i % view!.room!.w, y: (i / view!.room!.w) | 0 }, u.id)).map(([i, n]) => [i, n.cost]));
       if (hoverTile) {
         const hi = hoverTile.y * view.room.w + hoverTile.x;
-        if (map.has(hi) && !occupied(hoverTile, u.id)) {
-          const path: Pos[] = [];
-          let cur = hi;
-          while (cur !== -1) { path.push({ x: cur % view.room.w, y: (cur / view.room.w) | 0 }); cur = map.get(cur)!.prev; }
-          ui.path = path.reverse();
-        }
+        if (map.has(hi) && !occupied(hoverTile, u.id)) ui.path = pathSteps(map, hi, view.room.w).map((s) => ({ x: s.x, y: s.y }));
       }
     }
   }
