@@ -1,5 +1,5 @@
 import type { Pos, AbilityDef, GemType } from "../shared/types";
-import type { View, ViewUnit } from "../shared/view";
+import type { View, ViewUnit, ViewHiveBoon } from "../shared/view";
 import {
   ABILITIES, TEMPLATES, DAMAGE_COLORS, SPAWNABLE, BOSSES, SITES, siteRoster, headCount, regrowOf, TRAP_COSTS, TRAP_TIPS, TRAP_RULES, TERRAIN_COSTS, TREASURE_COSTS, GEM_INFO, MAIN_HEROES, MERCENARIES, ROSTER, PARTY_MAX, ZONES, kitOf, TREASURE, treasureDice, crText,
   CHARGE,
@@ -421,6 +421,14 @@ function abilityUsable(u: ViewUnit, def: AbilityDef): string | null {
   }
   if (def.kind === "progClear" && !u.program?.length) return "Nothing queued yet";
   if (def.kind === "recycle" && view!.inventory.reagents <= 0) return "No reagents in the pack";
+  if (def.kind === "jump") {
+    if (u.jumped) return "One leap a turn";
+    if (u.status.restrained) return "Restrained";
+    if (u.moveLeft <= 0) return "No movement left";
+  }
+  if (def.kind === "eyeRay" && u.raysUsed?.includes(def.id)) return "This eye has fired this turn";
+  if (def.uses && u.side === "hero" && u.status.gazed) return "Under the Rotting Gaze";
+  if (u.status.asleep) return "Asleep";
   if (def.cost === "action" && u.actions <= 0) return def.id === "dashAll" ? "No attacks left to trade" : def.param?.allActions ? "No attacks left" : "No action left";
   if ((def.id === "dashAll" || def.kind === "dive") && u.status.restrained) return "Restrained";
   if (def.kind === "mount" && u.mounted) return "Already riding";
@@ -481,7 +489,9 @@ const slotText = (sl: { name?: string; dir?: number; hidden?: boolean }, forDm: 
   sl.hidden && !forDm ? "???" : (sl.name ?? "?").toUpperCase() + (sl.dir !== undefined ? " " + DIR_NAMES[sl.dir] : "") + (sl.hidden ? " (players see ???)" : "");
 
 /** Borc's Sunbeam: the tiles one of its four beams would cover (the same lanes the server burns). */
-function sunbeamTiles(u: ViewUnit, def: AbilityDef, dir: number): Pos[] { return laneTiles(lineFrom(u, def), dir, clientGrid, def.param?.half ?? 1); }
+function sunbeamTiles(u: ViewUnit, def: AbilityDef, dir: number): Pos[] { return laneTiles(lineFrom(u, def), dir, clientGrid, def.param?.half ?? 1, def.param?.len); }
+/** Abilities aimed by picking one of four directions: a band of lanes out from whoever uses it (a beam, a gun, the efreet's wave, the beholder's gaze). */
+const isBand = (def: AbilityDef) => def.kind === "sunbeam" || def.kind === "gunLine" || def.kind === "wave" || def.kind === "gaze";
 /** Where a line ability starts: the hero, or (the ship's swivel gun) the gun itself. */
 const lineFrom = (u: ViewUnit, def: AbilityDef): Pos => (def.param?.origin === "gun" && view?.room?.gun) || u.pos;
 /** The arcanomechanic grappling hook: every tile the hero could swing to (shared/grapple.ts, the server's own rule). */
@@ -512,12 +522,12 @@ function breathLineC(from: Pos, to: Pos, len: number): Pos[] {
 function sunbeamAoe(u: ViewUnit, def: AbilityDef, toward: Pos): Ui["aoe"] {
   const from = lineFrom(u, def);
   const tiles = sunbeamTiles(u, def, dirToward(from, toward));
-  return tiles.length ? { center: from, radius: 0, tiles, color: "#ffd86a", side: "hero", mark: "foes" } : null;
+  return tiles.length ? { center: from, radius: 0, tiles, color: def.param?.color ?? "#ffd86a", side: u.side, mark: "foes" } : null;
 }
 
 function validTargetTiles(u: ViewUnit, def: AbilityDef): { range: Set<number>; targets: Set<number> } {
   if (def.kind === "program") return programTargets(u, def);
-  if (def.kind === "sunbeam" || def.kind === "gunLine") return sunbeamTargets(u, def);
+  if (isBand(def)) return sunbeamTargets(u, def);
   if (def.kind === "grapple") return grappleTargets(u);
   const r = view!.room!;
   const range = new Set<number>(), targets = new Set<number>();
@@ -549,6 +559,8 @@ function validTargetTiles(u: ViewUnit, def: AbilityDef): { range: Set<number>; t
         if (def.kind === "callDragon" && (occupied({ x, y }) || code === "c" || !view!.room!.visible.includes(i))) continue;
         // Translocate: an open tile in sight, with nobody on it, that he can stand on
         if (def.kind === "translocate" && (occupied({ x, y }) || at.length || code === "p" || code === "d" || (x === origin.x && y === origin.y) || !view!.room!.visible.includes(i))) continue;
+        // Knife Handle's leap: an open spot he can stand on, no farther than the movement he has left
+        if (def.kind === "jump" && (occupied({ x, y }) || at.length || code === "p" || code === "d" || code === "c" || (x === origin.x && y === origin.y) || dist(origin, { x, y }) > u.moveLeft)) continue;
         targets.add(i);
       }
     }
@@ -689,7 +701,7 @@ function setupClick(p: Pos): boolean {
   if (!u || !mineToPlace(u) || !box.length) return false;
   if (!inBox) { if (me.role === "dm") return false; toast("Start inside the gold square."); return true; }
   if (partyReadyC()) { toast("The party is in position: the places are fixed now."); return true; }
-  if (u.ready) { toast(`${u.name} is marked ready. Press Not ready to move again.`); return true; }
+  if (u.ready) { toast(`${u.name} is marked ready. Press Move again to change places.`); return true; }
   if (here) { toast("Someone is already standing there."); return true; }
   send({ type: "action", action: { type: "place", unit: u.id, to: p } });
   return true;
@@ -707,8 +719,14 @@ function setupCard(): string {
   if (!partyReadyC()) h += `<div class="sub" style="margin:4px 0 6px">${me.role === "dm" ? "Players are placing their heroes in the gold square while you set up." : `${touchUi ? "Tap" : "Click"} a square inside the <b style="color:#e8c46a">gold square</b> to stand your hero there. Move as often as you like, then press <b>Ready</b>. Once everyone is ready the places are fixed.`}</div>`;
   h += `<div class="sub">` + hs.map((o) => {
     const own = me.role === "dm" || mine.includes(o.id);
-    const btn = own && !partyReadyC() ? ` <button class="btn small${o.ready ? "" : " go"}" data-ready="${o.id}" data-on="${o.ready ? "" : "1"}">${o.ready ? "Not ready" : "Ready"}</button>` : "";
-    return `<div style="margin:3px 0">${o.ready ? "✅" : "⏳"} ${escHtml(o.name)}${btn}</div>`;
+    // The button says what pressing it does, and the words before it say how things stand. (Until 2026-12-22 the DM
+    // saw only the button, so a hero who was ready read "Not ready".) The DM's button is a quiet one: it acts for a
+    // player who is away, and must not look like the hero's state.
+    const seated = me.role === "dm" && !mine.includes(o.id);
+    const label = o.ready ? (seated ? "undo" : "Move again") : seated ? "mark ready" : "Ready";
+    const btn = own && !partyReadyC() ? ` <button class="btn small${o.ready || seated ? "" : " go"}" data-ready="${o.id}" data-on="${o.ready ? "" : "1"}"${seated ? ' style="opacity:.75"' : ""}>${label}</button>` : "";
+    const state = o.ready ? `<b style="color:#8fd14f">ready</b>` : `<span style="color:var(--dim)">choosing a place</span>`;
+    return `<div style="margin:3px 0">${o.ready ? "✅" : "⏳"} ${escHtml(o.name)}: ${state}${btn}</div>`;
   }).join("") + `</div>`;
   if (me.role === "dm") h += `<div class="sub" style="margin-top:4px">${ready} of ${hs.length} ready.</div>`;
   return h + `</div>`;
@@ -961,6 +979,19 @@ function feedPicker(u: ViewUnit) {
     ]);
 }
 
+/** The Prism of Changing: its wearer picks what their elemental damage comes out as. */
+const ELEMENT_COL: Record<string, string> = { fire: "#ff8a3a", cold: "#9bdcff", lightning: "#ffe066", acid: "#9be04a", poison: "#7fc46a", radiant: "#fff3a8", necrotic: "#b07cff" };
+function prismPicker(u: ViewUnit) {
+  const pickEl = (el: string) => send({ type: "action", action: { type: "ability", unit: u.id, ability: "prismTune", opt: el } });
+  ask(`Turn the Prism of Changing to which element?`,
+    `Whatever fire, cold, lightning, acid, poison, radiant or necrotic damage ${escHtml(u.name)} deals comes out as the one chosen, until the prism is turned again. ${u.element ? `It is set to <b style="color:${ELEMENT_COL[u.element]}">${u.element}</b> now.` : "It is put away now."}`,
+    [
+      ...Object.keys(ELEMENT_COL).map((el) => ({ label: `<span style="color:${ELEMENT_COL[el]}">◆</span> ${el[0].toUpperCase() + el.slice(1)}`, hint: el === u.element ? "set now" : "", fn: () => pickEl(el) })),
+      ...(u.element ? [{ label: "Put it away", hint: "your elements are your own again", fn: () => pickEl("off") }] : []),
+      { label: "Cancel", hint: "Esc" },
+    ]);
+}
+
 function clickAbility(def: AbilityDef) {
   const u = selUnit();
   if (!u) return;
@@ -968,6 +999,7 @@ function clickAbility(def: AbilityDef) {
   if (err) { toast(err); return; }
   placing = null;
   if (def.id === "feed") { armed = null; feedPicker(u); renderBottom(); return; }
+  if (def.kind === "prism") { armed = null; prismPicker(u); renderBottom(); return; }
   if (def.target === "none" || def.target === "self") {
     send({ type: "action", action: { type: "ability", unit: u.id, ability: def.id } });
     armed = null;
@@ -1070,7 +1102,7 @@ function abilityTip(def: AbilityDef): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 /** A status as people read it: "restrained 2", or for a Vir in the earth spirit's grip (no count of rounds) "held". */
-const statusText = (k: string, n: number, sep = " ") => (k === "withdrawal" ? "royal jelly withdrawal: poisoned, 4 worse to hit" : k === "bounty" ? `a price on their head (${n}): every pirate 3 better to hit` : k === "thief" ? "a thief of the dragon's gold: he and his faithful 3 better to hit" : k === "lastStand" ? "will not fall: dies when its next turn is done" : k === "restrained" && n > 50 ? "held by the earth spirit" : k === "frostbitten" ? "stumps frozen" : k === "blinded" ? `blinded${sep}${sep === "(" ? n + ")" : n}: 4 worse to hit` : `${k}${sep}${sep === "(" ? n + ")" : n}`);
+const statusText = (k: string, n: number, sep = " ") => (k === "asleep" ? "asleep: loses their turn unless hurt or shaken awake" : k === "charmed" ? "the hive's whisper: cannot attack the beholder" : k === "gazed" ? "under the Rotting Gaze: nothing with limited uses works" : k === "frenzied" ? `frenzied${sep}${sep === "(" ? n + ")" : n}: 2 better to hit` : k === "withdrawal" ? "royal jelly withdrawal: poisoned, 4 worse to hit" : k === "bounty" ? `a price on their head (${n}): every pirate 3 better to hit` : k === "thief" ? "a thief of the dragon's gold: he and his faithful 3 better to hit" : k === "lastStand" ? "will not fall: dies when its next turn is done" : k === "restrained" && n > 50 ? "held by the earth spirit" : k === "frostbitten" ? "stumps frozen" : k === "blinded" ? `blinded${sep}${sep === "(" ? n + ")" : n}: 4 worse to hit` : `${k}${sep}${sep === "(" ? n + ")" : n}`);
 /** The hover card of an ability button: what it costs, how far it reaches, what it does, and why it is greyed out. */
 function abilityCard(def: AbilityDef, u: ViewUnit | null, err: string | null, hotkey = ""): string {
   const ul = u ? usesLeft(u, def) : null;
@@ -1290,13 +1322,35 @@ function renderBottomInner() {
       const whyF = u.actions <= 0 ? "No action left." : "";
       html += `<button class="abtn give" data-free="${o.id}" ${whyF ? "disabled" : ""}${tipAttr(`<b>Free ${o.name}</b><div class="tmeta">${kitOf(u).actions > 1 ? "one attack" : "action"} · restrained ally beside you</div><div>Pull ${o.name} loose: they are no longer restrained, and can move half their speed this turn.</div>` + (whyF ? `<div class="twhy">Not now: ${whyF}</div>` : ""))}><span class="tag">A</span><span class="ico">✊</span><span class="an" style="color:${HERO_COLOR[o.templ]}">Free ${o.name.split(" ")[0]}</span><span class="ad why"><span style="color:#d9a8ff">restrained</span></span></button>`;
     }
+    // a friend beside you who is asleep (the beholder's Torpor Ray) can be shaken awake
+    if (u.side === "hero") for (const o of view.units.filter((x) => x.side === "hero" && x.templ !== "echo" && x.id !== u.id && !x.down && x.status.asleep && !x.status.restrained && dist(x.pos, u.pos) <= 1)) {
+      const whyF = u.actions <= 0 ? "No action left." : "";
+      html += `<button class="abtn give" data-free="${o.id}" ${whyF ? "disabled" : ""}${tipAttr(`<b>Wake ${o.name}</b><div class="tmeta">${kitOf(u).actions > 1 ? "one attack" : "action"} · sleeping ally beside you</div><div>Shake ${o.name} awake: they get their turn after all.</div>` + (whyF ? `<div class="twhy">Not now: ${whyF}</div>` : ""))}><span class="tag">A</span><span class="ico">💤</span><span class="an" style="color:${HERO_COLOR[o.templ]}">Wake ${o.name.split(" ")[0]}</span><span class="ad why"><span style="color:#9bb8ff">asleep</span></span></button>`;
+    }
     const ei = iconHtml("endturn", "⏭");
     html += `<button class="abtn ${ei.cls}" id="endturn"${tipAttr("<b>End turn</b> <span class=\"tkey\">key E</span><div>This hero is done for the round. When every hero has ended their turn, the hive moves.</div>")}><span class="tag">E</span>${ei.html}<span class="an">End turn</span><span class="ad">pass to the hive</span></button>`;
     html += `<div style="align-self:center;margin-left:8px;font-size:12px;color:var(--dim)">Move ${u.moveLeft} · Attacks/actions ${u.actions} · Bonus ${u.bonus}${u.free ? " · Free " + u.free : ""}</div>`;
   } else {
     html += `<div style="align-self:center;margin-left:8px;font-size:12px;color:var(--dim)">${u.name}: ${view.phase === "players" ? (me.role === "player" && mine.includes(u.id) ? "turn over" : "") : ""}</div>`;
   }
+  // Stances (2026-12-22): they are not part of a turn, so a hero who has ended theirs can still set them.
+  const stance = view.phase === "players" && u.side === "hero" && u.templ !== "echo" && !u.down && (me.role === "dm" || mine.includes(u.id));
+  if (stance) {
+    const up = view.units.filter((x) => x.side === "hero" && x.templ !== "echo" && !x.down && x.hp > 0 && x.hiredLeft === undefined);
+    const yes = up.filter((x) => x.flee).length;
+    html += `<button class="abtn ${u.overwatch ? "armed" : ""}" id="owatch"${tipAttr(`<b>Overwatch</b><div class="tmeta">a stance · stays on until you turn it off</div><div>Hold your fire. Any attacks you have not used when your turn ends are kept for the hive's turn: when an enemy moves, comes out of the ground or attacks where you can reach it, you strike it at once with your plain attack. One blow for each enemy, until the attacks you held are gone.</div><div class="twhy" style="color:#ffe9a0">${u.overwatch ? `On. ${u.actions} attack${u.actions === 1 ? "" : "s"} held right now.` : "Off."}</div>`)}><span class="tag">${u.overwatch ? "on" : "off"}</span><span class="ico">👁</span><span class="an">Overwatch</span><span class="ad">${u.overwatch ? "holding attacks" : "strike what comes"}</span></button>`;
+    html += `<button class="abtn ${u.flee ? "armed" : ""}" id="fleebtn"${tipAttr(`<b>Flee the fight</b><div class="tmeta">the whole party must agree · ${yes} of ${up.length} so far</div><div>Break off and run. When every hero still standing has called for it, the fight ends at once: each of them loses a quarter of their health on the way out, and the party drops a quarter of the gold and reagents this delve has brought in, plus 2 reagents from the pack. What is left is kept, and wounds stay as they are.</div>`)}><span class="tag">${yes}/${up.length}</span><span class="ico">🏃</span><span class="an">${u.flee ? "Stand fast" : "Flee"}</span><span class="ad">${u.flee ? "take it back" : "costs blood and loot"}</span></button>`;
+  }
   b.innerHTML = html;
+  const ow = document.getElementById("owatch");
+  if (ow) ow.onclick = () => send({ type: "action", action: { type: "overwatch", unit: u.id, on: !u.overwatch } });
+  const fb = document.getElementById("fleebtn");
+  if (fb) fb.onclick = () => {
+    if (u.flee) return send({ type: "action", action: { type: "flee", unit: u.id, on: false } });
+    ask(`${escHtml(u.name)} calls for the party to run?`,
+      "When every hero still standing agrees, the fight ends at once. Each of them loses a quarter of their health, and the party drops a quarter of what this delve has brought in, plus 2 reagents.",
+      [{ label: "Run for it", hint: "this hero's vote", fn: () => send({ type: "action", action: { type: "flee", unit: u.id, on: true } }) }, { label: "Stay and fight", hint: "Esc" }]);
+  };
   b.querySelectorAll<HTMLElement>(".abtn[data-i]").forEach((el) => {
     el.onclick = () => clickAbility(defs[parseInt(el.dataset.i!, 10)]);
   });
@@ -1375,11 +1429,11 @@ function bindChronicle(root: HTMLElement) {
 }
 
 /** The DM's hover card for something in the spawn list: its numbers, what it carries, and what it can do. */
-function spawnCard(key: string): string {
+function spawnCard(key: string, free = false): string {
   const t = TEMPLATES[key];
   const boss = t.tags.includes("boss");
   const cr = t.cr ?? (boss ? 11 : undefined);
-  const meta = [boss ? "boss · free" : `costs ${t.cost} budget`, `HP ${t.hp}`, `DEF ${t.def}`, `ATK +${t.atk}`, `speed ${t.speed}`, `save +${t.save}`];
+  const meta = [boss || free ? "boss · free" : `costs ${t.cost} budget`, `HP ${t.hp}`, `DEF ${t.def}`, `ATK +${t.atk}`, `speed ${t.speed}`, `save +${t.save}`];
   if (t.actions && t.actions > 1) meta.push(`${t.actions} actions a turn`);
   let h = `<b>${t.name}</b><div class="tmeta">${meta.join(" · ")}</div><div>${escHtml(t.desc)}</div>`;
   const rs = Object.entries(t.resist ?? {}).map(([k, m]) => (m === 0 ? "immune to " + k : m < 1 ? "resists " + k : "weak to " + k));
@@ -1415,6 +1469,21 @@ function dmPanel(): string {
       const t = TEMPLATES[s];
       return `<button class="pal ${placing?.kind === "spawn" && placing.key === s ? "on" : ""}" data-spawn="${s}"${tipAttr(spawnCard(s))}>${palThumb(s)}<span class="n">${t.name}</span><span class="c">${t.cost}</span></button>`;
     }).join("") + (site ? "" : `</div><div class="sub" style="margin-top:6px">Bosses (free)</div><div class="grid2">` + BOSSES.map((s) => `<button class="pal ${placing?.kind === "spawn" && placing.key === s ? "on" : ""}" data-spawn="${s}"${tipAttr(spawnCard(s))}>${palThumb(s)}<span class="n">${TEMPLATES[s].name}</span><span class="c">—</span></button>`).join("")) + `</div></div>`;
+    const palBtn = (s: string, cost: string, off = false, free = false) => `<button class="pal ${placing?.kind === "spawn" && placing.key === s ? "on" : ""}" data-spawn="${s}" ${off ? "disabled" : ""}${tipAttr(spawnCard(s, free))}>${palThumb(s)}<span class="n">${TEMPLATES[s].name}</span><span class="c">${cost}</span></button>`;
+    if (v.outcrop) h += `<div class="card"><div class="sub">Something has made this rock its own: <b>one boss, free</b>${ph !== "setup" ? " (only while setting up)" : v.outcrop.used ? " (placed: remove it to choose another)" : ""}</div><div class="grid2">` + v.outcrop.bosses.map((s) => palBtn(s, "—", ph !== "setup" || v.outcrop!.used, true)).join("") + `</div></div>`;
+    if (v.abroad?.length) h += `<div class="card"><div class="sub">The hive, abroad <span style="opacity:.7">(Surface Brood)</span></div><div class="grid2">` + v.abroad.map((s) => palBtn(s, String(TEMPLATES[s].cost))).join("") + `</div></div>`;
+    const hv = v.map?.growth?.hive;
+    if (hv) {
+      const sel0 = selUnit();
+      const charges = hv.boons.filter((b) => b.kind === "fight");
+      h += `<div class="card"><div class="sub">Hive boons ${hv.owed > 0 ? `<b style="color:#ffd25a">· ${hv.owed} to pick</b>` : ""} <button class="btn small" id="hiveOpen" style="float:right;margin-top:-3px">${hv.owed > 0 ? "Choose…" : "Look"}</button></div>` +
+        (hv.boons.some((b) => b.have) ? `<div class="sub" style="margin-top:4px">Lasting: ${hv.boons.filter((b) => b.have).map((b) => `<span${tipAttr(`<b>${escHtml(b.name)}</b><div>${escHtml(b.text)}</div>`)}>${escHtml(b.name)}</span>`).join(", ")}</div>` : "") +
+        `<div class="grid2" style="margin-top:6px">` + charges.map((b) => {
+          const needsSel = b.id === "hf_alpha";
+          const off = !(b.charges ?? 0) || (needsSel && sel0?.side !== "enemy");
+          return `<button class="btn small" data-hive="${b.id}" ${off ? "disabled" : ""}${tipAttr(`<b>${escHtml(b.name)}</b><div class="tmeta">one-fight boon · ${b.charges ?? 0} in hand</div><div>${escHtml(b.text)}</div>${needsSel ? `<div class="tsub">Select the creature first, then press this.</div>` : ""}`)}>${escHtml(b.name)} ×${b.charges ?? 0}</button>`;
+        }).join("") + `</div></div>`;
+    }
     if (!site) h += `<div class="card"><div class="sub">Traps (hidden) & terrain</div><div class="grid2">` +
       Object.entries(TRAP_COSTS).map(([k, t]) => `<button class="pal ${placing?.key === k ? "on" : ""}" data-trap="${k}"${tipAttr(`<b>${t.name}</b><div class="tmeta">trap · costs ${t.cost} budget · hidden</div><div>${TRAP_TIPS[k as keyof typeof TRAP_TIPS]}</div><div class="tsub">${TRAP_RULES}</div>`)}>${palThumb(k)}<span class="n">${t.name}</span><span class="c">${t.cost}</span></button>`).join("") +
       Object.entries(TERRAIN_COSTS).map(([k, t]) => `<button class="pal ${placing?.key === k ? "on" : ""}" data-terrain="${k}"${tipAttr(`<b>${t.name}</b><div class="tmeta">terrain · costs ${t.cost} budget · everyone can see it</div><div>${t.desc}</div><div class="tsub">${k === "vapor" ? "Place it anywhere but solid rock." : "Needs open floor (sand or rubble)."} Unlike monsters, terrain and traps can go down at any time, in sight of the party or not.</div>`)}>${palThumb(k)}<span class="n">${t.name}</span><span class="c">${t.cost}</span></button>`).join("") + `</div></div>`;
@@ -1463,6 +1532,8 @@ function bindDm(r: HTMLElement) {
   ]));
   on("dmAbandon", askAbandon);
   on("dmDeselect", () => { select(null); renderAll(); });
+  on("hiveOpen", hiveDialog);
+  r.querySelectorAll<HTMLElement>("[data-hive]").forEach((el) => (el.onclick = () => { const u = selUnit(); send({ type: "dm", action: { type: "hiveSpend", boon: el.dataset.hive, ...(el.dataset.hive === "hf_alpha" && u ? { id: u.id } : {}) } }); }));
   on("tele", () => { placing = { kind: "teleport", key: "tp", label: "teleport target" }; renderRight(); });
   on("rm", () => { const u = selUnit(); if (u) send({ type: "dm", action: { type: "remove", id: u.id } }); });
   const amb = document.getElementById("ambush") as HTMLInputElement | null;
@@ -1489,6 +1560,7 @@ function ledgerText(): string {
   return t;
 }
 
+let danceWait = 0;
 function renderOverlay() {
   const ov = $("overlay");
   const v = view;
@@ -1499,8 +1571,16 @@ function renderOverlay() {
   const seatless = v.phase !== "lobby" && v.phase !== "map" && v.phase !== "chart" && me.role === "player" && !me.heroId;
   if (seatless) key += "|seatless" + JSON.stringify(v.lobby?.taken);
   if (v.phase === "delveEnd") key += v.pendingAdaptations.length;
+  // A room just won: the party's dance on the board is seen first, and the panel about the room comes up after it.
+  const dancing = v.phase === "cleared" || (v.phase === "delveEnd" && v.delve?.result === "victory") ? R.dance.start + R.dance.dur - performance.now() : 0;
+  if (dancing > 0) {
+    key += "|dance";
+    clearTimeout(danceWait);
+    danceWait = window.setTimeout(renderOverlay, dancing + 60);
+  }
   if (key === lastOverlayKey) return;
   lastOverlayKey = key;
+  if (dancing > 0) { ov.className = ""; return; }
   // key art behind the lobby and the end-of-delve screens, when the art folder has it
   const endArt = v.delve?.result === "victory" ? (v.mapHex === "heart" && artUrl("heartwon") ? "heartwon" : "victory") : v.delve?.result === "retreat" ? (artUrl("retreat") ? "retreat" : "lobby") : "defeat";
   const backdrop = artUrl(v.phase === "lobby" ? "lobby" : v.phase === "delveEnd" ? endArt : "none");
@@ -1653,7 +1733,7 @@ function renderOverlay() {
     const sea = v.delve?.sea; // a fight on the chart: its result goes back to the campaign
     const seaNote = !sea ? "" : win ? (sea === "dungeon" ? " Back on the chart every hero has a boon to choose, and the rest of the day is gone." : sea === "stranded" ? " The boiler is mended, at the cost of a day." : " The party catches its breath.")
       : retreat ? "" : " The party is left at a third of its strength, and a day is lost.";
-    const siteNote = (sdef?.notes[how] ?? "") + seaNote;
+    const siteNote = (sdef?.notes[how] ?? "") + (retreat && v.delve?.fled ? " It ran from the fight: a quarter of everyone's health, and part of what it had taken here." : "") + seaNote;
     const title = site ? sdef?.titles[how] ?? "THE FIGHT IS OVER"
       : heart ? "THE HEART IS CLAIMED"
       : onMap ? (win ? (onMap === "delve" ? "A NODE IS CLAIMED" : "THE NEST IS CLEARED") : retreat ? "THE PARTY FALLS BACK" : "DRIVEN BACK")
@@ -1661,10 +1741,10 @@ function renderOverlay() {
     const mapNote = !onMap ? "" : heart
       ? "The device at the centre of the hive goes dark. The portal to Mechanus gutters shut, and the stolen time drains out of the tunnels like water. All through the hive the Vir stop where they stand, listless, waiting for a voice that is not coming back."
       : win ? (onMap === "delve" ? `The node's primordium is yours: ${v.map?.nodes ?? 0} of ${v.map?.nodesNeeded ?? 2} needed to unseal the Heart. The party catches its breath.` : "The way on is open. The party catches its breath.")
-      : retreat ? "The party pulls back to the tunnel mouth with what it has. The hive still holds this place."
+      : retreat ? (v.delve?.fled ? "The party runs for the tunnel mouth, bleeding, and leaves part of its takings on the floor behind it. The hive still holds this place." : "The party pulls back to the tunnel mouth with what it has. The hive still holds this place.")
       : "The party drags itself back to the tunnel mouth at a third of its strength. Half the gold and reagents from this fight are lost, and the hive has had time to breed another generation.";
     let h = `<div class="modal" style="${backdrop ? "background:linear-gradient(#1a1110e0,#0b0706ec);backdrop-filter:blur(3px)" : ""}"><h1 style="font-size:38px;${headInk}">${title}</h1>`;
-    h += `<div class="sub" ${heart ? `style="font-size:17px;line-height:1.5;color:#eadcc0"` : ""}>${site ? siteNote : onMap ? mapNote : `Rooms cleared ${v.ledger.roomsCleared}/${v.delve?.rooms}. ${win ? "A primordium node lies within reach." : retreat ? "The party left the hive early, with everything it carried." : "Half the delve's gold and reagents were lost in the retreat."}`}</div>`;
+    h += `<div class="sub" ${heart ? `style="font-size:17px;line-height:1.5;color:#eadcc0"` : ""}>${site ? siteNote : onMap ? mapNote : `Rooms cleared ${v.ledger.roomsCleared}/${v.delve?.rooms}. ${win ? "A primordium node lies within reach." : retreat ? (v.delve?.fled ? "The party ran from the fight, and paid for it in blood and in what it dropped." : "The party left the hive early, with everything it carried.") : "Half the delve's gold and reagents were lost in the retreat."}`}</div>`;
     h += `<h2>Spoils</h2><div>🪙 ${v.ledger.gold.toLocaleString("en-US")} gold · 🧪 ${v.ledger.reagents} reagents · ` + GEM_TYPES.filter((g) => v.ledger.gems[g]).map((g) => `<span style="color:${GEM_INFO[g].color}">◆</span> ${v.ledger.gems[g]} ${GEM_INFO[g].name}`).join(" ") + `</div>`;
     if (v.ledger.lines?.length) h += `<div class="lines">${v.ledger.lines.map((l) => `<div>${/relic|boon/.test(l) ? `<span style="color:#c9b4ff">◈</span> ` : ""}${escHtml(l)}</div>`).join("")}</div>`;
     h += `<h2>Heroes</h2><table><tr><th></th><th>damage</th><th>kills</th><th>healing</th><th>crits</th><th>harvested</th><th>downed</th><th>taken</th></tr>` +
@@ -1830,7 +1910,48 @@ document.addEventListener("mousemove", (e) => { if (lastPointer === "touch") ret
 document.addEventListener("mouseleave", () => { uiMouse = null; updateUiTip(); });
 window.addEventListener("blur", () => { uiMouse = null; updateUiTip(); });
 
+/**
+ * The hive's own boons (shared/hive.ts), for the DM alone: a pick each time the party is handed theirs. A lasting boon
+ * changes the hive for good; a one-fight boon is a charge he holds and spends in whichever fight he likes.
+ */
+let hiveStay = false; // (keep the window open while picks are still owed)
+function hiveDialog() {
+  const hv = view?.map?.growth?.hive;
+  if (!hv || me.role !== "dm") return;
+  const btn = (b: ViewHiveBoon): AskBtn => ({
+    label: `${b.have ? "✔ " : ""}${escHtml(b.name)}${b.kind === "fight" ? ` <span style="opacity:.7">×${b.charges ?? 0} in hand</span>` : ""}`,
+    cls: b.why ? "" : "go",
+    hint: `<span style="opacity:.75">${b.kind === "lasting" ? "Lasting." : "One fight."}</span> ${escHtml(b.text)}${b.have ? " <b>The hive has it.</b>" : b.why && hv.owed > 0 ? ` <span style="color:#e08a70">${escHtml(b.why)}</span>` : ""}`,
+    fn: () => { if (b.why) { toast(b.why); return; } hiveStay = true; send({ type: "hiveBoon", boon: b.id }); },
+  });
+  ask("The hive's boons",
+    `${hv.owed > 0 ? `<b style="color:#ffd25a">${hv.owed} pick${hv.owed === 1 ? "" : "s"} to make.</b>` : "Nothing to pick right now."} The hive gets one pick each time the party is handed boons (${hv.picks} taken so far). Only you see this. A one-fight boon is spent from the panel on the right while a fight is on the board.`,
+    [...hv.boons.map(btn), { label: "Close", hint: "Esc", fn: () => { hiveStay = false; } }]);
+}
+/** A button for it on the map and the chart, where there is no DM panel (in a fight the panel has its own card). */
+function renderHiveFab() {
+  const hv = me.role === "dm" ? view?.map?.growth?.hive : undefined;
+  const show = !!hv && (view!.phase === "map" || view!.phase === "chart") && !!view!.map?.started;
+  let el = document.getElementById("hiveFab");
+  if (!show) { el?.remove(); return; }
+  if (!el) {
+    el = document.createElement("button");
+    el.id = "hiveFab";
+    el.className = "btn small";
+    el.style.cssText = "position:fixed;left:12px;bottom:12px;z-index:60;box-shadow:0 2px 10px #000a";
+    el.onclick = hiveDialog;
+    document.body.appendChild(el);
+  }
+  const txt = `🪲 Hive boons${hv!.owed > 0 ? ` · ${hv!.owed} to pick` : ""}`;
+  if (el.textContent !== txt) el.textContent = txt;
+  el.style.borderColor = hv!.owed > 0 ? "#ffd25a" : "";
+  el.style.color = hv!.owed > 0 ? "#ffd25a" : "";
+  el.title = "Only you see this. The hive gets a pick each time the party is handed boons.";
+}
+
 function renderAll() {
+  renderHiveFab();
+  if (hiveStay) { hiveStay = false; if ((view?.map?.growth?.hive?.owed ?? 0) > 0) hiveDialog(); }
   renderTop(); renderLeft(); renderRight(); renderBottom(); renderOverlay(); renderMap(view, me); renderChart(view, me); updateHint();
   // a hover card left over from the board must not sit on top of a window
   if (hoverTile && $("overlay").classList.contains("show")) { hoverTile = null; updateTip(); }
@@ -1860,6 +1981,8 @@ function hintText(): { html: string; tone: "act" | "wait" | "" } {
       if (def.kind === "sunbeam") return { html: `<b>${def.name}</b>: move the mouse over one of the four lanes to see what it burns, then click. It passes over the party, and carries on past the outline into any dark beyond, as far as the wall. Right-click or Esc cancels.`, tone: "act" };
       if (def.kind === "gunLine") return { html: `<b>${def.name}</b>: stand at the gun, move the mouse over one of its four lines to see what the shot goes through, then click. One shot a fight, whoever fires it. Right-click or Esc cancels.`, tone: "act" };
       if (def.kind === "grapple") return { html: `<b>${def.name}</b>: click any highlighted tile to swing there. The hook needs a high place within 7 tiles and lands you within 7 of that. Right-click or Esc cancels.`, tone: "act" };
+      if (def.kind === "jump") return { html: `<b>${def.name}</b>: click a highlighted tile to leap there, over anything in between. It costs 1 movement a tile. Right-click or Esc cancels.`, tone: "act" };
+      if (def.kind === "wave" || def.kind === "gaze") return { html: `<b>${def.name}</b>: move the mouse to one of the four sides to see what it covers, then click. Right-click or Esc cancels.`, tone: "act" };
       if (def.kind === "translocate") return { html: `<b>${def.name}</b>: click any highlighted tile to step out of the air there. ${h.uses.translocate ?? 0} left this delve. Right-click or Esc cancels.`, tone: "act" };
       const what = def.target === "enemy" ? "click an <b>enemy</b>" : def.target === "tile" ? "click a <b>tile</b>" : def.target === "downedAlly" ? "click a <b>downed ally</b>" : "click an <b>ally</b>";
       return { html: `<b>${def.name}</b>: ${what} in the highlighted range${def.radius ? ` (blast radius ${def.radius})` : ""}. Right-click or Esc cancels.`, tone: "act" };
@@ -2028,9 +2151,15 @@ function buildUi(): Ui {
     }
     return ui;
   }
+  // The DM has a monster selected: any hidden hero it cannot notice from where it stands pulses red (2026-12-22).
+  if (me.role === "dm" && u && u.side === "enemy" && !u.isObject) {
+    const detect = view.detect ?? 2;
+    const unseen = view.units.filter((h) => h.side === "hero" && h.hidden && !h.down && dist(h.pos, u.pos) > detect).map((h) => h.id);
+    if (unseen.length) ui.unseen = new Set(unseen);
+  }
   // The mouse is over an ability button: show on the board how far it reaches, or the area it covers, before it is used.
   const peek = u && !armed && hoverAbility && kitOf(u).abilities.includes(hoverAbility) ? ABILITIES[hoverAbility] : null;
-  if (u && peek && (peek.kind === "sunbeam" || peek.kind === "gunLine")) { ui.range = validTargetTiles(u, peek).range; return ui; } // the four lanes it could take
+  if (u && peek && isBand(peek)) { ui.range = validTargetTiles(u, peek).range; return ui; } // the four lanes it could take
   if (u && peek && peek.kind === "program") {
     // an instruction of the Warden: the lines or tiles it can be aimed at, or (Slam, Clamp) the shape itself
     if (peek.target === "tile") ui.range = validTargetTiles(u, peek).range;
@@ -2049,9 +2178,9 @@ function buildUi(): Ui {
       const { range, targets } = validTargetTiles(u, def);
       // An area spell can be aimed at any tile in range: boxing every one of them in red buried the blast itself.
       // The range is washed gold, and the area under the mouse gets its own bright outline.
-      ui.range = range; ui.targets = def.kind === "program" || def.kind === "sunbeam" || def.kind === "gunLine" || (def.target === "tile" && def.radius) ? null : targets;
+      ui.range = range; ui.targets = def.kind === "program" || isBand(def) || (def.target === "tile" && def.radius) ? null : targets;
       if (def.kind === "program") { if (hoverTile && range.has(hoverTile.y * view.room.w + hoverTile.x)) ui.aoe = programAoe(u, def, hoverTile); }
-      else if (def.kind === "sunbeam" || def.kind === "gunLine") { if (hoverTile && range.has(hoverTile.y * view.room.w + hoverTile.x)) ui.aoe = sunbeamAoe(u, def, hoverTile); }
+      else if (isBand(def)) { if (hoverTile && range.has(hoverTile.y * view.room.w + hoverTile.x)) ui.aoe = sunbeamAoe(u, def, hoverTile); }
       else if (def.kind === "breathLine" || def.kind === "glassRoad") { if (hoverTile && range.has(hoverTile.y * view.room.w + hoverTile.x)) { const tl = breathLineC(u.pos, hoverTile, def.param.len); if (tl.length) ui.aoe = { center: u.pos, radius: 0, tiles: tl, color: "#8fd8ff", side: u.side, mark: "foes" }; } }
       else if (def.radius && hoverTile && range.has(hoverTile.y * view.room.w + hoverTile.x)) ui.aoe = aoeOf(u, def, hoverTile);
       if (def.kind === "aoeSelf") ui.aoe = aoeOf(u, def, u.pos);

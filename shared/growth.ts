@@ -74,7 +74,7 @@ export const GROWTH_RULES = {
 export const BOONS: BoonDef[] = [
   // ---- Knife Handle
   { id: "k_surge", hero: "knife", name: "Second Surge", text: "Action Surge twice a room (once before).", uses: { surge: 1 }, abilities: ["surge"] },
-  { id: "k_echo", hero: "knife", name: "Hardened Echo", text: "The echo has 60 HP (30 before).", mods: { echoHp: 30 }, abilities: ["echoPlace"] },
+  { id: "k_echo", hero: "knife", name: "Hardened Echo", text: "The echo has 15 HP (5 before).", mods: { echoHp: 10 }, abilities: ["echoPlace"] },
   { id: "k_shove", hero: "knife", name: "Giant's Heave", text: "Titan Shove throws a foe 6 tiles (4 before).", mods: { shove: 2 }, abilities: ["shove"] },
   // ---- Fahar
   { id: "f_dynamite", hero: "fahar", name: "Second Stick", text: "Dynamite twice a room (once before).", uses: { dynamite: 1 }, abilities: ["dynamite"] },
@@ -121,6 +121,9 @@ export const RELICS: RelicDef[] = [
   { id: "s_firecoat", tier: "shop", name: "Salamander-Hide Coat", text: "Half damage from fire.", resist: { fire: 0.5 }, rarity: "Rare", tabletop: "Resistance to fire damage while worn." },
   { id: "s_respirator", tier: "shop", name: "Resin Respirator", text: "Half damage from poison: spore pods, vapour, venom.", resist: { poison: 0.5 }, rarity: "Rare", tabletop: "Resistance to poison damage while worn." },
   { id: "s_grapple", tier: "shop", name: "Arcanomechanic Grappling Hook", text: "Three times a room, a bonus action: the hook bites on a high place within 7 tiles, and the wearer swings to any open spot within 7 tiles of that high place.", grant: ["grapple"], rarity: "Very rare", tabletop: "Attach to a high place within 7 squares and swing to any spot within 7 squares of that high place." },
+  { id: "s_prism", tier: "shop", name: "Prism of Changing", text: "For free, once a turn: choose an element. Whatever fire, cold, lightning, acid, poison, radiant or necrotic damage the wearer deals comes out as that element instead, until they turn the prism again. It stays set from fight to fight.", grant: ["prismTune"], rarity: "Rare", tabletop: "When you deal acid, cold, fire, lightning, poison, radiant or necrotic damage, you can change it to another type from that list. Choose the type when you attune, and again as a bonus action." },
+  // ---- the Infested Beholder (2026-12-22): found in its hoard
+  { id: "r_beholder", tier: "boss", boss: "beholder", name: "Tyrant's Eyestalk", text: "Once a room, a bonus action: one enemy you can see within 8 tiles is thrown 5 tiles straight away from you.", grant: ["relicFling"], rarity: "Very rare", tabletop: "Once per short rest, as a bonus action, a creature you can see within 40 feet must succeed on a DC 16 Strength save or be hurled 25 feet away from you, taking 3d8 bludgeoning damage if it strikes something." },
   // ---- the Dune Sea's dungeon bosses (2026-12-01): found in that boss's hoard, at the end of its dungeon
   { id: "r_commodore", tier: "boss", boss: "commodore", name: "The Commodore's Flag", text: "Once a room, a bonus action: you and every ally within 5 tiles are 2 better to hit for 2 rounds.", grant: ["relicFlag"], rarity: "Very rare", tabletop: "Once per short rest, as a bonus action, you and allies within 25 feet who can see the flag gain +2 to attack rolls until the end of your next turn." },
   { id: "r_hydra", tier: "boss", boss: "hydra", name: "Hydra's Blood", text: "When your turn begins you heal 5, unless you took cold damage since your last turn.", mods: { regen: 5 }, rarity: "Very rare", tabletop: "At the start of each of your turns you regain 5 hit points if you have at least 1, unless you took cold damage since the start of your last turn." },

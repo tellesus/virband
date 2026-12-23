@@ -60,6 +60,10 @@ const A: AbilityDef[] = [
     id: "shove", name: "Titan Shove", icon: "✋", cost: "action", target: "enemy", range: 1, kind: "shove",
     desc: "Belt-of-giants strength. Hurl a foe up to 4 tiles away. Walls, pits and acid hurt. Uses one of your three attacks.",
   },
+  {
+    id: "jump", name: "Leap", icon: "🦘", cost: "none", target: "tile", range: 3, kind: "jump", needsLos: true,
+    desc: "Once a turn, as part of your movement: leap up to 3 tiles to any open spot you can see, over pits, acid, rubble and anyone in the way. It costs 1 movement for each tile, and no attack or bonus action. Not while restrained.",
+  },
   // ---- Fahar
   {
     id: "rifle", name: "Fel Shot", icon: "🔫", cost: "action", target: "enemy", range: 16, kind: "attack", needsLos: true,
@@ -360,6 +364,22 @@ const A: AbilityDef[] = [
     id: "fiendClaws", name: "Maggot-Riddled Claws", icon: "", cost: "action", target: "enemy", range: 2, kind: "attack",
     desc: "", param: { hits: 2, dmg: "3d8+9", type: "slashing", atk: 0, melee: true },
   },
+  // The big ones throw people (the DM's ask of 2026-12-22): each has one way to clear the ground around it, a few times a fight.
+  {
+    id: "fiendHurl", name: "Backhand", icon: "", cost: "action", target: "enemy", range: 2, uses: 3, kind: "attack",
+    desc: "Three times a fight: one blow at a hero within 2 tiles, 3d8+9 bludgeoning, and on a hit they are thrown 4 tiles straight away. Walls, pits and whoever they land against hurt.",
+    param: { hits: 1, dmg: "3d8+9", type: "bludgeoning", atk: 0, melee: true, push: 4 },
+  },
+  {
+    id: "tailSweep", name: "Tail Sweep", icon: "", cost: "action", target: "none", range: 0, radius: 2, uses: 2, kind: "aoeSelf",
+    desc: "Twice a fight: her tail goes round the whole of her. 4d8 bludgeoning to every hero within 2 tiles (DC 18 for half), and those who fail are thrown 3 tiles away from her.",
+    param: { dmg: "4d8", type: "bludgeoning", dc: 18, push: 3 },
+  },
+  {
+    id: "wingBuffet", name: "Wing Buffet", icon: "🐉", cost: "action", target: "none", range: 0, radius: 2, uses: 2, kind: "aoeSelf",
+    desc: "Twice a fight: his wings come down. 3d10 bludgeoning to every hero within 2 tiles (DC 18 for half), and those who fail are thrown 3 tiles away from him. On a deck or a rock that can mean over the side.",
+    param: { dmg: "3d10", type: "bludgeoning", dc: 18, push: 3 },
+  },
   {
     id: "wail", name: "Maggot Wail", icon: "", cost: "action", target: "none", range: 0, radius: 5, uses: 2, kind: "aoeSelf",
     desc: "", param: { dmg: "5d8", type: "psychic", dc: 18, fright: true },
@@ -488,7 +508,7 @@ const A: AbilityDef[] = [
   },
   {
     id: "sabre", name: "Captain's Sabre", icon: "⚔", cost: "action", target: "enemy", range: 1, kind: "attack",
-    desc: "", param: { hits: 2, dmg: "2d8+7", type: "slashing", atk: 0, melee: true },
+    desc: "", param: { hits: 1, dmg: "2d8+7", type: "slashing", atk: 0, melee: true },
   },
   {
     id: "captainPistol", name: "Brace of Pistols", icon: "🔫", cost: "action", target: "enemy", range: 8, kind: "attack", needsLos: true,
@@ -536,21 +556,27 @@ const A: AbilityDef[] = [
   },
   {
     id: "broadside", name: "Broadside", icon: "💥", cost: "action", target: "tile", range: 30, kind: "layGun",
-    desc: "The crew lays its gun on a line of 5 tiles across the deck, which everyone sees. When the pirates' next turn begins the gun fires along it: 6d10 bludgeoning to everyone standing on those tiles, pirates too (DC 16 for half). Kill the crew and its gun is silent.",
+    desc: "The crew lays its gun on a line of 5 tiles across the deck and fires at once: 6d10 bludgeoning to everyone standing on those tiles, pirates too (DC 16 for half). Once a turn. Kill the crew and its gun is silent.",
     param: { len: 5, dmg: "6d10", type: "bludgeoning", dc: 16, op: "broadside" },
   },
   {
     id: "efreetScimitar", name: "Scimitar", icon: "⚔", cost: "action", target: "enemy", range: 1, kind: "attack",
-    desc: "", param: { hits: 2, dmg: "2d6+7", type: "slashing", atk: 0, melee: true, bonusDmg: "2d6", bonusType: "fire" },
+    desc: "", param: { hits: 2, dmg: "2d8+8", type: "slashing", atk: 0, melee: true, bonusDmg: "3d6", bonusType: "fire" },
   },
+  // (The Efreet was tuned up on 2026-12-22 at the DM's ask: every number below went up, and the Wave of Fire is new.)
   {
     id: "hurlFlame", name: "Hurl Flame", icon: "🔥", cost: "action", target: "enemy", range: 12, kind: "attack", needsLos: true,
-    desc: "", param: { hits: 1, dmg: "5d6", type: "fire", atk: 0, ranged: true },
+    desc: "", param: { hits: 1, dmg: "8d6", type: "fire", atk: 0, ranged: true, ignite: true },
   },
   {
-    id: "pillarOfFire", name: "Pillar of Fire", icon: "🔥", cost: "action", target: "tile", range: 12, radius: 1, uses: 2, kind: "aoe", needsLos: true,
-    desc: "Twice a fight: a column of fire comes down on one spot. 8d6 fire to everyone within 1 tile of it (DC 17 for half).",
-    param: { dmg: "8d6", type: "fire", dc: 17, color: "#ff6a2a" },
+    id: "pillarOfFire", name: "Pillar of Fire", icon: "🔥", cost: "action", target: "tile", range: 12, radius: 1, uses: 3, kind: "aoe", needsLos: true,
+    desc: "Three times a fight: a column of fire comes down on one spot. 10d6 fire to everyone within 1 tile of it (DC 18 for half).",
+    param: { dmg: "10d6", type: "fire", dc: 18, color: "#ff6a2a" },
+  },
+  {
+    id: "fireWave", name: "Wave of Fire", icon: "🌊", cost: "action", target: "tile", range: 8, uses: 2, kind: "wave",
+    desc: "Twice a fight: a wall of fire three tiles wide rolls 8 tiles out from him, east, south, west or north (click a tile on that side). 6d8 fire to every hero in it (DC 18 for half). Those who fail are set alight and carried 3 tiles along with it: into a wall, into each other, into the magma or over the edge.",
+    param: { dmg: "6d8", type: "fire", dc: 18, half: 1, len: 8, push: 3, ignite: true, color: "#ff7a2a" },
   },
   // ---- Entheranax, the blue dragon, and his servants (the DM's design of 2026-12-01). A blue dragon's lightning goes
   // in a straight line and fuses the open sand it crosses into glass: solid footing, and nothing swims through it.
@@ -643,15 +669,15 @@ const A: AbilityDef[] = [
   },
   {
     id: "magminTouch", name: "Burning Touch", icon: "", cost: "action", target: "enemy", range: 1, kind: "attack",
-    desc: "", param: { hits: 1, dmg: "2d6", type: "fire", atk: 0, melee: true, ignite: true },
+    desc: "", param: { hits: 1, dmg: "2d8+2", type: "fire", atk: 0, melee: true, ignite: true },
   },
   {
     id: "flameTouch", name: "Touch of Flame", icon: "", cost: "action", target: "enemy", range: 1, kind: "attack",
-    desc: "", param: { hits: 2, dmg: "2d6+5", type: "fire", atk: 0, melee: true, ignite: true },
+    desc: "", param: { hits: 2, dmg: "2d10+6", type: "fire", atk: 0, melee: true, ignite: true },
   },
   {
     id: "hotSpear", name: "Hot Spear", icon: "", cost: "action", target: "enemy", range: 2, kind: "attack", needsLos: true,
-    desc: "", param: { hits: 1, dmg: "2d8+6", type: "piercing", atk: 0, melee: true, bonusDmg: "1d6", bonusType: "fire" },
+    desc: "", param: { hits: 1, dmg: "2d8+6", type: "piercing", atk: 0, melee: true, bonusDmg: "2d6", bonusType: "fire" },
   },
   {
     id: "tailCoil", name: "Tail Coil", icon: "", cost: "action", target: "enemy", range: 1, uses: 2, kind: "grasp",
@@ -670,6 +696,42 @@ const A: AbilityDef[] = [
   {
     id: "grapple", name: "Arcanomechanic Grappling Hook", icon: "🪝", cost: "bonus", target: "tile", range: 14, uses: 3, kind: "grapple",
     desc: "A relic. Three times a room, a bonus action: the hook bites on a high place within 7 tiles and you swing to any open spot within 7 tiles of that high place. In the hive a high place is a tall wall. Under the open sky it is anything that stands up from the deck or the rock: a stack, the wheelhouse, a mast, a boulder. It needs a clear throw to the high place and open air for the swing.",
+  },
+  {
+    id: "prismTune", name: "Prism of Changing", icon: "🔷", cost: "free", target: "none", range: 0, kind: "prism",
+    desc: "Bought at Sanspire. For free, once a turn: choose an element. Whatever fire, cold, lightning, acid, poison, radiant or necrotic damage you deal, from spells, weapons and abilities alike, comes out as that element instead, until you turn the prism again or put it away. It stays set from fight to fight. Blades, bullets, force and psychic damage are not elements and do not change.",
+  },
+  {
+    id: "relicFling", name: "Tyrant's Eyestalk", icon: "👁", cost: "bonus", target: "enemy", range: 8, uses: 1, kind: "fling", needsLos: true,
+    desc: "A relic. Once a room, a bonus action: the eye opens on one enemy you can see within 8 tiles and throws it 5 tiles straight away from you. Walls, pits, acid and whoever it lands against hurt. The biggest things only go 2.",
+    param: { push: 5 },
+  },
+  // ---- the Infested Beholder (the DM's ask of 2026-12-22): a beholder's ten rays, each gone wrong the hive's way.
+  // Every ray is its own eye and fires once a turn; with three actions it fires three different ones. See beholderRay.
+  {
+    id: "beholderBite", name: "Maw", icon: "", cost: "action", target: "enemy", range: 1, kind: "attack",
+    desc: "", param: { hits: 1, dmg: "4d8+6", type: "piercing", atk: 0, melee: true },
+  },
+  ...([
+    ["rayWhisper", "Hive's Whisper", "whisper", "", "#e79bff", "[Charm ray.] DC 17, or the hive speaks in their head: they strike the nearest ally they can reach, once, and cannot attack the beholder on their next turn."],
+    ["rayCocoon", "Cocooning Ray", "cocoon", "", "#e8e3d0", "[Paralysing ray.] DC 17, or spun fast in silk: restrained through their next turn (cannot move, 2 easier to hit). An ally beside them can spend an action to pull them free."],
+    ["rayDread", "Dread of the Swarm", "dread", "3d8", "#b07cff", "[Fear ray.] 3d8 psychic (DC 17 for half), and on a failed save frightened through their next turn (4 worse to hit)."],
+    ["rayMire", "Mire Ray", "mire", "3d6", "#8fb24a", "[Slowing ray.] 3d6 acid (DC 17 for half), and on a failed save the ground under them rots: half speed through their next turn."],
+    ["rayWither", "Withering Ray", "wither", "8d8", "#7d5aa8", "[Enervation ray.] 8d8 necrotic (DC 17 for half). The beholder mends by half of what it takes."],
+    ["rayFling", "Flinging Ray", "fling", "", "#cfe8ff", "[Telekinetic ray.] DC 17, or thrown 5 tiles straight away from the beholder. Walls, pits, acid and whoever they land against hurt."],
+    ["rayTorpor", "Torpor Ray", "torpor", "", "#9bb8ff", "[Sleep ray.] DC 17, or asleep: they lose their next turn, unless something hurts them first or an ally beside them spends an action to shake them awake."],
+    ["rayChitin", "Chitin Ray", "chitin", "4d8", "#c9a25a", "[Petrification ray.] 4d8 acid (DC 17 for half), and on a failed save a shell crusts over them: 2 easier to hit for three rounds and 2 slower through their next turn."],
+    ["rayDissolve", "Dissolving Ray", "dissolve", "10d8", "#9be04a", "[Disintegration ray.] 10d8 acid (DC 17 for half), and it leaves a pool of acid where they stand."],
+    ["rayHatch", "Hatching Ray", "hatch", "8d10", "#d24a6a", "[Death ray.] 8d10 necrotic (DC 17 for half). Whoever it drops, two maggotlings crawl out of."],
+  ] as const).map(([id, name, ray, dmg, color, desc]): AbilityDef => ({
+    id, name, icon: "👁", cost: "action", target: "enemy", range: 12, kind: "eyeRay", needsLos: true,
+    desc: `${desc} Each ray once a turn.`,
+    param: { ray, dc: 17, color, ...(dmg ? { dmg } : {}), ...(ray === "fling" ? { push: 5 } : {}) },
+  })),
+  {
+    id: "rotGaze", name: "Rotting Gaze", icon: "👁", cost: "bonus", target: "tile", range: 10, kind: "gaze",
+    desc: "Its great middle eye, once a turn as a bonus action: a band three tiles wide and 10 long, east, south, west or north (click a tile on that side). No save. Every hero in it cannot use anything they have a limited number of (spells, bombs, relic powers, potions from their own bar) through their next turn. Plain attacks still work.",
+    param: { half: 1, len: 10, rounds: 2, color: "#9be04a" },
   },
   // ---- what the pack and the ship add, in a fight that belongs to an expedition (shop.ts)
   {
@@ -691,7 +753,7 @@ const T: UnitTemplate[] = [
   // Heroes
   {
     templ: "knife", name: "Knife Handle", side: "hero", hp: 165, def: 17, speed: 6, save: 8, atk: 13, cost: 0, actions: 3,
-    abilities: ["sword", "echoStrike", "echoPlace", "swap", "feed", "shove", "surge", "dashAll"], tags: ["hero", "halfelf", "godgift"], ai: "hero",
+    abilities: ["sword", "echoStrike", "echoPlace", "swap", "feed", "shove", "jump", "surge", "dashAll"], tags: ["hero", "halfelf", "godgift"], ai: "hero",
     color: "#3fb6a8",
     talents: { gate: "Knife Handle sets his shoulder to the slab and heaves. The gate screams open." },
     desc: "Half-elf echo knight. Three attacks a turn, and an Action Surge once a room. His mimic sword eats gems and spits out magic. Carries a demigod's gift: one free resurrection per delve.",
@@ -748,8 +810,8 @@ const T: UnitTemplate[] = [
     desc: "Firbolg druid, a mercenary: a gentle giant in robes with a great cloud of green hair, here for his share and to tidy up. He heals better than anyone: Rejuvenation and Regrowth keep mending for rounds after they are cast. He calls a silver beam down on the Vir, roots one fast, and once a delve burns a whole lane clear with Sunbeam. As a Tree of Life he heals harder still and gives up his attacks. And he recycles: once a delve he stretches the party's reagents into more tonics.",
   },
   {
-    templ: "echo", name: "Echo", side: "hero", hp: 30, def: 16, speed: 0, save: 5, atk: 0, cost: 0,
-    abilities: [], tags: ["echo"], ai: "none", desc: "A phantom copy of Knife Handle.", isObject: true,
+    templ: "echo", name: "Echo", side: "hero", hp: 5, def: 16, speed: 0, save: 5, atk: 0, cost: 0,
+    abilities: [], tags: ["echo"], ai: "none", desc: "A phantom copy of Knife Handle. It has 5 health, and nothing heals it or gives any back: when it shatters he conjures another.", isObject: true,
   },
   // Vir roster
   {
@@ -841,8 +903,8 @@ const T: UnitTemplate[] = [
   },
   {
     templ: "captain", cr: 8, name: "Pirate Captain", side: "enemy", hp: 140, def: 18, speed: 6, save: 8, atk: 11, cost: 8,
-    abilities: ["sabre", "captainPistol", "rally"], tags: ["pirate", "elite", "heavy"], ai: "captain",
-    desc: "Two sabre cuts a turn, a brace of pistols for whoever keeps away, and a voice that carries: her crew fights better near her. Too heavy on her feet to be thrown far.",
+    abilities: ["sabre", "captainPistol", "rally"], tags: ["pirate", "elite", "heavy"], ai: "captain", actions: 2,
+    desc: "Two attacks a turn: a sabre cut for whoever is beside her, a pistol from her brace for whoever keeps away, or one of each. And a voice that carries: her crew fights better near her. Too heavy on her feet to be thrown far.",
   },
   // The Dune Sea: the fire hydra. It is the boss of its own place (SITES.hydra) and of nowhere else: it is not in
   // BOSSES, so the hive never deals it into a boss room. Its heads are its health: see HYDRA below.
@@ -902,7 +964,7 @@ const T: UnitTemplate[] = [
   {
     templ: "gunCrew", cr: 3, name: "Gun Crew", side: "enemy", hp: 50, def: 14, speed: 0, save: 3, atk: 0, cost: 0,
     abilities: ["broadside"], tags: ["pirate", "gunner"], ai: "gunner",
-    desc: "A gun on the flagship's rail and the hands that serve it. It does not leave its gun. Each turn it lays the gun on a line across the deck, which everyone sees, and fires along it when the pirates' next turn begins: 6d10, pirates too. Kill it and its gun is silent.",
+    desc: "A gun on the flagship's rail and the hands that serve it. It does not leave its gun. Each turn it lays the gun on a line across the deck and fires along it at once: 6d10 (DC 16 for half), pirates too. Kill it and its gun is silent.",
   },
   {
     templ: "yearling", cr: 6, name: "Hydra Yearling", side: "enemy", hp: 150, def: 16, speed: 7, save: 5, atk: 10, cost: 0,
@@ -910,18 +972,18 @@ const T: UnitTemplate[] = [
     desc: "A hydra half grown: two heads, each 75 of its health, and a bite for each it still has. When its turn begins it grows back 15 health, and a head with it, unless it took cold damage since its last turn. Fire only half hurts it.",
   },
   {
-    templ: "efreet", cr: 15, name: "The Efreet", side: "enemy", hp: 380, def: 19, speed: 6, save: 11, atk: 13, cost: 0,
-    abilities: ["efreetScimitar", "hurlFlame", "pillarOfFire"], tags: ["fireborn", "boss", "flying", "heatbringer"], resist: { fire: 0, cold: 1.5 },
+    templ: "efreet", cr: 16, name: "The Efreet", side: "enemy", hp: 420, def: 19, speed: 6, save: 11, atk: 14, cost: 0,
+    abilities: ["efreetScimitar", "hurlFlame", "fireWave", "pillarOfFire"], tags: ["fireborn", "boss", "flying", "heatbringer"], resist: { fire: 0, cold: 1.5 },
     ai: "boss", actions: 2, manual: true,
-    desc: "A genie of the plane of fire, bound in the heart of the rock. He flies. Two scimitar cuts a turn, each with fire on it, or flame hurled from afar; twice a fight a pillar of fire. Fire does nothing to him and cold hurts him half as much again. While he lives the rock heats: when his turn begins, three tiles beside a fissure or the magma turn to magma (2d10 fire to whoever steps in or stands there as a round ends; things of fire walk it freely). A frost flask cools what it covers, and all of it cools when he dies.",
+    desc: "A genie of the plane of fire, bound in the heart of the rock. He flies. Two scimitar cuts a turn, each with fire on it, or flame hurled from afar that sets its mark alight. Twice a fight a Wave of Fire: a wall of flame three tiles wide that rolls 8 tiles out from him and carries whoever fails the save along with it. Three times a fight a pillar of fire. Fire does nothing to him and cold hurts him half as much again. While he lives the rock heats: when his turn begins, three tiles beside a fissure or the magma turn to magma (3d10 fire to whoever steps in or stands there as a round ends; things of fire walk it freely). A frost flask cools what it covers, and all of it cools when he dies.",
   },
   // Entheranax and his servants (the DM's design of 2026-12-01). None of them is in BOSSES or SPAWNABLE: they are met
   // in his lair only (SITES below). Entheranax is also the party's to call into one fight, if they paid him (chart.ts).
   {
     templ: "entheranax", cr: 16, name: "Entheranax", side: "enemy", hp: 420, def: 19, speed: 8, save: 12, atk: 14, cost: 0,
-    abilities: ["dragonRend", "lightningBreath", "sandflight"], tags: ["dragon", "boss", "flying", "sandswim", "heavy", "greedy"], resist: { lightning: 0 },
+    abilities: ["dragonRend", "lightningBreath", "wingBuffet", "sandflight"], tags: ["dragon", "boss", "flying", "sandswim", "heavy", "greedy"], resist: { lightning: 0 },
     ai: "dragon", actions: 2, manual: true, color: "#5aa8ff",
-    desc: "A blue dragon, greedy and clever, and old enough to bargain. He flies, and the Dune Sea's sand is air to him: from open sand he can go under it and move through it unseen but for the moving sand, and come up biting. Two bites a turn, reach 2; twice a fight a line of lightning 12 tiles long that fuses open sand into glass, which he cannot pass under. Lightning does nothing to him. In his hoard, whoever of the party picks up his gold is a thief: he and his faithful are 3 better to hit them.",
+    desc: "A blue dragon, greedy and clever, and old enough to bargain. He flies, and the Dune Sea's sand is air to him: from open sand he can go under it and move through it unseen but for the moving sand, and come up biting. Two bites a turn, reach 2; twice a fight a line of lightning 12 tiles long that fuses open sand into glass, which he cannot pass under; twice a fight a buffet of his wings that throws everyone near him 3 tiles away. Lightning does nothing to him. In his hoard, whoever of the party picks up his gold is a thief: he and his faithful are 3 better to hit them.",
   },
   {
     templ: "blueWyrmling", cr: 3, name: "Blue Wyrmling", side: "enemy", hp: 65, def: 17, speed: 7, save: 4, atk: 7, cost: 4,
@@ -946,15 +1008,24 @@ const T: UnitTemplate[] = [
   // Bosses
   {
     templ: "pitfiend", cr: 15, name: "Maw of Sanspire", side: "enemy", hp: 430, def: 21, speed: 7, save: 12, atk: 15, cost: 0,
-    abilities: ["fiendClaws", "wail", "burstOpen", "hellfire"], tags: ["vir", "demon", "boss"], resist: { fire: 0, poison: 0.5 },
+    abilities: ["fiendClaws", "fiendHurl", "wail", "burstOpen", "hellfire"], tags: ["vir", "demon", "boss"], resist: { fire: 0, poison: 0.5 },
     ai: "boss", actions: 2, manual: true,
-    desc: "A fiend the hive has swallowed and rebuilt. Maggots seethe in every wound.",
+    desc: "A fiend the hive has swallowed and rebuilt. Maggots seethe in every wound. Three times a fight its backhand throws a hero 4 tiles.",
   },
   {
     templ: "matriarch", cr: 16, name: "Hive Matriarch", side: "enemy", hp: 400, def: 20, speed: 6, save: 12, atk: 15, cost: 0,
-    abilities: ["acidLash", "eggBarrage", "burstOpen", "wail"], tags: ["vir", "boss"], resist: { acid: 0, poison: 0.5 },
+    abilities: ["acidLash", "tailSweep", "eggBarrage", "burstOpen", "wail"], tags: ["vir", "boss"], resist: { acid: 0, poison: 0.5 },
     ai: "boss", actions: 2, manual: true,
-    desc: "The oldest of the Vir in this hive, bloated with brood and unfurled to its full height.",
+    desc: "The oldest of the Vir in this hive, bloated with brood and unfurled to its full height. Twice a fight her tail sweeps everyone near her 3 tiles away.",
+  },
+  // The Infested Beholder (the DM's ask of 2026-12-22). It keeps its distance and fires three different eye rays a
+  // turn; its great eye rots the party's limited powers instead of cancelling magic. See beholderRay in the engine.
+  {
+    templ: "beholder", cr: 15, name: "Infested Beholder", side: "enemy", hp: 400, def: 19, speed: 5, save: 12, atk: 14, cost: 0,
+    abilities: ["rayWhisper", "rayCocoon", "rayDread", "rayMire", "rayWither", "rayFling", "rayTorpor", "rayChitin", "rayDissolve", "rayHatch", "rotGaze", "beholderBite"],
+    tags: ["vir", "aberration", "boss", "flying", "charmer"], resist: { poison: 0.5, psychic: 0.5 },
+    ai: "beholder", actions: 3, manual: true, color: "#9be04a",
+    desc: "An eye tyrant the hive got into: grubs in every stalk, and each of its ten rays is a beholder's ray gone wrong. It floats over pits and acid and keeps its distance. Three rays a turn, each eye once (range 12, DC 17): charm, paralysis, fear, slowing, enervation, telekinesis, sleep, petrification, disintegration and death, in the hive's own versions. Once a turn, as a bonus action, its great eye rots a band of the room: heroes in it cannot use anything with limited uses through their next turn.",
   },
   // The lich is in two pieces. He is the one who fights; the phylactery is the one that has to die. It drops beside
   // the tile he is placed on. At 0 HP he collapses and reforms next to it two rounds later with half his health; break
@@ -1024,7 +1095,9 @@ export const SPAWNABLE = [
   "brute", "champion", "imp", "eggsac",
 ];
 
-export const BOSSES = ["pitfiend", "matriarch", "lich", "warden"];
+export const BOSSES = ["pitfiend", "matriarch", "lich", "warden", "beholder"];
+/** What the DM may stand on a small outcropping for free, one a fight (his ask of 2026-12-22): the hive's bosses, and the two the surface has that fit on a rock. */
+export const OUTCROP_BOSSES = [...BOSSES, "efreet", "hydra"];
 
 /**
  * Places on the surface where a fight can happen. Each has its own room (built by generateSite in mapgen.ts) and its

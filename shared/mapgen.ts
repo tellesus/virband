@@ -1,7 +1,9 @@
 import type { Pos, Room, RoomKind, Tile, Terrain } from "./types";
 import { BOSS_ROOM_NAMES, ROOM_NAMES, SITES } from "./data";
+import { Board, LAYOUTS } from "./rooms";
 
-// Procedural cave rooms. Deterministic from the seed.
+// The rooms fights happen in. Deterministic from the seed. A room of the hive is laid out to its name (rooms.ts); a
+// place on the surface has its own builder below.
 
 function mulberry(seed: number) {
   let s = seed >>> 0;
@@ -187,17 +189,182 @@ function tryOutcrop(site: string, seed: number, kind: RoomKind): Room | null {
   };
 }
 
-export function generateRoom(seed: number, kind: RoomKind, index: number): Room {
+/** What a room of the hive is called: dealt from the seed, and it decides how the room is laid out (rooms.ts). */
+export function roomName(seed: number, kind: RoomKind, index: number): string {
+  const names = kind === "boss" ? BOSS_ROOM_NAMES : ROOM_NAMES;
+  return names[(seed + index * 3) % names.length];
+}
+
+/** How many seeds the last room built had to go through (for the tests: a layout that keeps failing its checks shows here). */
+export let lastAttempts = 0;
+
+/** `moreMouths`: tunnel mouths on top of the room's own (a hive boon: Riddled Rock). */
+export function generateRoom(seed: number, kind: RoomKind, index: number, moreMouths = 0): Room {
+  const name = roomName(seed, kind, index);
+  const layout = LAYOUTS[name];
+  if (layout)
+    for (let attempt = 0; attempt < 60; attempt++) {
+      const r = tryLayout(layout, seed + attempt * 7919, kind, name, moreMouths);
+      if (r) { lastAttempts = attempt + 1; return { ...r, seed }; }
+    }
+  lastAttempts = 99;
+  // A name with no layout of its own, or one whose layout would not come out: a plain cave, as every room once was.
   for (let attempt = 0; attempt < 30; attempt++) {
     const r = tryGenerate(seed + attempt * 7919, kind, index);
-    if (r) return r;
+    if (r) return { ...r, name, seed };
   }
   // Fallback: open arena.
   const tiles: Tile[] = [];
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++)
       tiles.push({ t: x === 0 || y === 0 || x === W - 1 || y === H - 1 ? "wall" : "sand", v: (x * 31 + y * 17) & 255 });
-  return finish(tiles, seed, kind, index, mulberry(seed));
+  return { ...finish(tiles, seed, kind, index, mulberry(seed)), name };
+}
+
+const DRY = (t: Terrain) => t === "sand" || t === "rubble" || t === "mouth";
+const WET = (t: Terrain) => t === "acid" || t === "quicksand";
+
+/**
+ * A room drawn by its layout (rooms.ts), then held to what every room must be: all of it walkable from the start, a dry
+ * way to every tunnel mouth, a second way round the middle of the main one, and room enough to fight in. Null when it
+ * is not, and the caller tries the next seed.
+ */
+/** The nearest a tunnel mouth comes to the party's chamber (which ends at x 5): a short run, not a step. */
+const MOUTH_NEAR = 11;
+function tryLayout(layout: (b: Board) => void, seed: number, kind: RoomKind, name: string, moreMouths = 0): Room | null {
+  const rnd = mulberry(seed);
+  const b = new Board(rnd);
+  layout(b);
+  const t = b.t;
+  const at = (x: number, y: number): Terrain => (x < 0 || y < 0 || x >= W || y >= H ? "wall" : t[y * W + x]);
+  for (let y = 6; y <= 12; y++) for (let x = 1; x <= 5; x++) t[y * W + x] = "sand"; // the party's chamber is always whole
+  for (let i = 0; i < W * H; i++) { const x = i % W, y = (i / W) | 0; if (x === 0 || y === 0 || x === W - 1 || y === H - 1) t[i] = "wall"; }
+  const START = 9 * W + 3;
+  // what cannot be walked to is not part of the room, and a pit nobody can stand beside is just rock
+  const tiles: Tile[] = t.map((tt) => ({ t: tt, v: Math.floor(rnd() * 256) }));
+  const seen = flood(tiles, W, H, 3, 9);
+  for (let i = 0; i < W * H; i++) if (passable(t[i]) && !seen.has(i)) t[i] = tiles[i].t = "wall";
+  const edge: number[] = [];
+  for (const i of seen) edge.push(i);
+  const pitOk = new Set<number>();
+  while (edge.length) {
+    const c = edge.pop()!, x = c % W, y = (c / W) | 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const n = (y + dy) * W + x + dx; if (at(x + dx, y + dy) === "pit" && !pitOk.has(n)) { pitOk.add(n); edge.push(n); } }
+  }
+  for (let i = 0; i < W * H; i++) if (t[i] === "pit" && !pitOk.has(i)) t[i] = tiles[i].t = "wall";
+  // tunnel mouths: where the layout wants them first, then wherever there is room, well apart
+  const mouths: Pos[] = [];
+  const free = (p: Pos, gap: number) => p.x >= 11 && at(p.x, p.y) === "sand" && !mouths.some((m) => Math.abs(m.x - p.x) + Math.abs(m.y - p.y) < gap) && !(boss && Math.abs(boss.x - p.x) + Math.abs(boss.y - p.y) < gap);
+  // (a spot the layout asked for that came out as something else: the nearest open floor to it will do)
+  const settle = (p: Pos): Pos | undefined => {
+    for (let r = 0; r <= 2; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { const q = { x: Math.round(p.x) + dx, y: Math.round(p.y) + dy }; if (at(q.x, q.y) === "sand" && q.x >= 11) return q; }
+    return undefined;
+  };
+  let boss: Pos | undefined;
+  if (kind === "boss" && b.boss) { boss = settle(b.boss); if (!boss) return null; }
+  // Three or four of them (it was two to four, all wherever the far floor happened to be: whole fights went by with
+  // every mouth at the back wall, and the DM asked on 2026-12-22 for them to be more of a threat). Now there is one in
+  // each third of the room's length, the nearest of them a short run from where the party comes in, and they are
+  // shared between the upper and lower halves, so wherever the party stands a mouth is never far off.
+  const want = 3 + Math.floor(rnd() * 2) + (kind === "boss" ? 1 : 0) + b.extraMouths + moreMouths - (boss ? 1 : 0);
+  const BANDS: [number, number][] = [[MOUTH_NEAR, 16], [17, 22], [23, W - 2]];
+  const inBand = (p: Pos, k: number) => p.x >= BANDS[k][0] && p.x <= BANDS[k][1];
+  const floorIn = (x0: number, x1: number) => { const out: Pos[] = []; for (let y = 1; y < H - 1; y++) for (let x = x0; x <= x1; x++) if (at(x, y) === "sand") out.push({ x, y }); return out; };
+  const nearOk = (p: Pos, gap: number) => at(p.x, p.y) === "sand" && !mouths.some((m) => Math.abs(m.x - p.x) + Math.abs(m.y - p.y) < gap) && !(boss && Math.abs(boss.x - p.x) + Math.abs(boss.y - p.y) < gap);
+  // (from the half of the room, upper or lower, that has fewer mouths so far, when that half has room for one)
+  const pickFrom = (cands: Pos[], gap: number): Pos | undefined => {
+    const ok = cands.filter((p) => nearOk(p, gap));
+    if (!ok.length) return undefined;
+    const top = mouths.filter((m) => m.y < 9).length, low = mouths.filter((m) => m.y > 9).length;
+    const half = top === low ? ok : ok.filter((p) => (top < low ? p.y < 9 : p.y > 9));
+    const pool = half.length ? half : ok;
+    return pool[Math.floor(rnd() * pool.length)];
+  };
+  // one for a third of the room that has none yet: where the layout wanted a mouth if it wanted one there, else any open floor in it
+  const own = b.mouths.map(settle).filter((p): p is Pos => !!p);
+  const bandMouth = (k: number) => {
+    if (mouths.length >= want || [...mouths, ...(boss ? [boss] : [])].some((m) => inBand(m, k))) return;
+    const p = own.find((q) => inBand(q, k) && free(q, 5)) ?? pickFrom(floorIn(BANDS[k][0], BANDS[k][1]), 6) ?? pickFrom(floorIn(BANDS[k][0], BANDS[k][1]), 4);
+    if (p) mouths.push(p);
+  };
+  bandMouth(0); // (the near third first: it is the one the old rooms never had)
+  bandMouth(2);
+  bandMouth(1);
+  for (const p of own) { if (mouths.length >= want) break; if (free(p, 5)) mouths.push(p); }
+  const farFloor = floorIn(11, W - 2);
+  for (const gap of [7, 5]) while (mouths.length < want) { const p = pickFrom(farFloor, gap); if (!p) break; mouths.push(p); }
+  if (boss) mouths.push(boss); // (the boss stands on the last mouth: see buildRoom)
+  if (mouths.length < 2) return null;
+  // a dry way to every mouth: where acid or quicksand lies across the only way, it gives
+  const cost = new Array<number>(W * H).fill(1e9), prev = new Array<number>(W * H).fill(-1);
+  const deque: number[] = [START];
+  cost[START] = 0;
+  while (deque.length) {
+    const c = deque.shift()!, x = c % W, y = (c / W) | 0;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const n = (y + dy) * W + x + dx, tt = at(x + dx, y + dy);
+      if (!passable(tt)) continue;
+      const nc = cost[c] + (WET(tt) ? 1 : 0);
+      if (nc >= cost[n]) continue;
+      cost[n] = nc; prev[n] = c;
+      if (WET(tt)) deque.push(n); else deque.unshift(n);
+    }
+  }
+  for (const m of mouths) for (let c = m.y * W + m.x; c !== -1; c = prev[c]) if (WET(t[c])) t[c] = "sand";
+  for (const m of mouths) t[m.y * W + m.x] = "mouth";
+  // a second way round: with the middle of the shortest way to the furthest mouth shut, the party can still get there
+  const walk = (blocked: Set<number> | null, from: number) => {
+    const d = new Map<number, number>([[from, -1]]);
+    const q = [from];
+    for (let h = 0; h < q.length; h++) {
+      const c = q[h], x = c % W, y = (c / W) | 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const n = (y + dy) * W + x + dx;
+        if ((!dx && !dy) || d.has(n) || !passable(at(x + dx, y + dy)) || blocked?.has(n)) continue;
+        d.set(n, c); q.push(n);
+      }
+    }
+    return d;
+  };
+  const open = walk(null, START);
+  const steps = (i: number) => { let n = 0; for (let c = i; c !== START && c !== undefined; c = open.get(c)!) n++; return n; };
+  if (mouths.some((m) => !open.has(m.y * W + m.x))) return null;
+  const far = mouths.map((m) => m.y * W + m.x).sort((p, q) => steps(q) - steps(p))[0];
+  const way: number[] = [];
+  for (let c = far; c !== START; c = open.get(c)!) way.push(c);
+  const shut = new Set<number>();
+  for (let i = Math.floor(way.length * 0.4); i <= Math.ceil(way.length * 0.6) && i < way.length; i++) {
+    const x = way[i] % W, y = (way[i] / W) | 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) shut.add((y + dy) * W + x + dx);
+  }
+  if (!walk(shut, START).has(far)) return null;
+  // room enough to fight in, and some of it on the far side
+  let floor = 0, right = 0;
+  for (const i of open.keys()) { if (DRY(t[i])) floor++; if (i % W > W - 9) right++; }
+  if (floor < 140 || right < 12) return null;
+  // Climb-walls: tall walls next to the floor that only Zaxon can scale.
+  for (let y = 1; y < H - 1; y++)
+    for (let x = 6; x < W - 1; x++) {
+      if (at(x, y) !== "wall") continue;
+      let adj = 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (passable(at(x + dx, y + dy))) adj++;
+      if (adj >= 1 && rnd() < 0.2) t[y * W + x] = "climb";
+    }
+  for (let i = 0; i < W * H; i++) tiles[i].t = t[i];
+  const start: Pos[] = [{ x: 3, y: 9 }, { x: 3, y: 8 }, { x: 2, y: 9 }, { x: 4, y: 9 }];
+  const nooks = b.nooks.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) })).filter((p) => p.x >= 9 && at(p.x, p.y) === "sand" && open.has(p.y * W + p.x));
+  return {
+    w: W, h: H, tiles,
+    explored: new Array(W * H).fill(false),
+    items: [], traps: [], fx: [], start, mouths, kind, name, seed,
+    ...(nooks.length ? { nooks } : {}),
+  };
+}
+
+/** A plain cave, as every room of the hive was before 2026-12-16 (kept for the tests to measure the new rooms against). */
+export function caveRoom(seed: number, kind: RoomKind, index: number): Room {
+  for (let attempt = 0; attempt < 30; attempt++) { const r = tryGenerate(seed + attempt * 7919, kind, index); if (r) return r; }
+  throw new Error("no cave from seed " + seed);
 }
 
 function tryGenerate(seed: number, kind: RoomKind, index: number): Room | null {

@@ -64,6 +64,8 @@ export interface Room {
   /** Where the party may stand when the fight starts: a 3 x 3 square at the start (see startBox in engine.ts). */
   startBox?: Pos[];
   mouths: Pos[];
+  /** Pockets off the main way (a blind bore, a burial chamber, a sanctum): where what is lying about likes to lie. Never sent to players. */
+  nooks?: Pos[];
   kind: RoomKind;
   name: string;
   seed: number;
@@ -142,6 +144,19 @@ export interface Unit {
   hired?: number;
   // ---- a fanatic of the Brotherhood of the Scale that has already refused to fall once
   stood?: boolean;
+  // ---- stances a hero's player sets (2026-12-22)
+  /** Overwatch: attacks this hero has not used are held through the hive's turn, one at each enemy that acts within reach. */
+  overwatch?: boolean;
+  watched?: string[]; // the enemies an overwatching hero has already struck this hive turn (one blow each)
+  /** This hero's player has called for the party to flee. When every standing hero has, the party runs (fleeFight). */
+  flee?: boolean;
+  jumped?: boolean; // Knife Handle has made his one leap this turn
+  /** A hero carrying the Prism of Changing: the damage type their elemental damage is turned into (missing: unchanged). */
+  element?: string;
+  /** The Infested Beholder: the eye rays it has fired this turn (each once a turn). */
+  raysUsed?: string[];
+  /** An alpha (a hive boon the DM spent on it): it is told apart on the board. */
+  alpha?: boolean;
 }
 
 /** A heal over time on a unit: `amt` at the end of each round, for `turns` more rounds. One per ability; recasting refreshes it. */
@@ -225,6 +240,12 @@ export interface Overworld {
   seaRounds?: number;
   relics?: { id: string; holder?: string; from: string }[]; // every relic found; no holder = still in the pack
   spent?: string[]; // once-between-camps relic powers already used
+  // ---- what the hive gains as the party grows (hive.ts): one pick for the DM each time boons are handed out
+  hiveBoons?: string[]; // lasting ones taken (ids from HIVE_BOONS)
+  hivePicks?: number; // picks made so far, lasting or not
+  hiveCharges?: Record<string, number>; // one-fight boons bought and not yet spent
+  /** The Prism of Changing: the element each hero last set it to, so it need not be set again in every room. */
+  elements?: Record<string, string>;
 }
 
 // ---- the chart of the Dune Sea (chart.ts): the campaign's top level. The hive map above is one place on it.
@@ -358,6 +379,10 @@ export interface Delve {
   spent?: string[]; // once-between-camps relic powers used (a map encounter carries the map's list in and out)
   pending: string[]; // adaptation suggestions awaiting DM review (ids)
   result?: "victory" | "defeat" | "retreat";
+  /** The party fled in the middle of a fight (fleeFight): a retreat that cost it blood and part of its takings. */
+  fled?: boolean;
+  /** A fight on a small outcropping: the id of the one boss the DM has stood on it for free. */
+  freeBoss?: string;
 }
 
 export interface Game {
@@ -458,7 +483,10 @@ export type Action =
   | { type: "freeAlly"; unit: string; target: string } // pull a restrained ally beside you loose (one action)
   // ---- while the DM sets a room up: each player stands their hero somewhere in the start box, then says they're ready
   | { type: "place"; unit: string; to: Pos }
-  | { type: "ready"; unit: string; ready: boolean };
+  | { type: "ready"; unit: string; ready: boolean }
+  // ---- stances: hold unused attacks for the hive's turn, or call for the party to flee the fight
+  | { type: "overwatch"; unit: string; on: boolean }
+  | { type: "flee"; unit: string; on: boolean };
 
 export interface GameEvent {
   t: string; // move | hit | miss | cast | heal | spawn | death | text | shake | proj | burst | status | down | revive | loot | tele

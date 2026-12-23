@@ -47,6 +47,7 @@ export const GOODS: Good[] = [
   { id: "firecoat", port: "port", price: 4000, kind: "worn", relic: "s_firecoat", name: "Salamander-Hide Coat", text: "" },
   // ---- Sanspire: the trade ring
   { id: "respirator", port: "home", price: 4000, kind: "worn", relic: "s_respirator", name: "Resin Respirator", text: "" },
+  { id: "prism", port: "home", price: 5000, kind: "worn", relic: "s_prism", name: "Prism of Changing", text: "" }, // (the DM's ask of 2026-12-22: change what element your spells and abilities deal)
   { id: "grapple", port: "home", price: 40000, kind: "worn", relic: "s_grapple", name: "Arcanomechanic Grappling Hook", text: "" }, // (the DM's item and price)
 ];
 export const goodById = (id: string) => GOODS.find((x) => x.id === id);

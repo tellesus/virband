@@ -142,34 +142,29 @@ function winRoom(g: Game) { begin(g); let k = 0; while (g.phase !== "cleared" &&
   const zax = heroes(g).find((h) => h.templ === "zaxon")!;
   check("and only him", hitBonus(g, pir, zax) === zaxBefore && !zax.status.bounty);
   check("a gun crew's gun reaches anywhere on the deck, stern to bow", crews.every((c) => ABILITIES.broadside.range >= Math.max(...heroes(g).map((h) => Math.max(Math.abs(h.pos.x - c.pos.x), Math.abs(h.pos.y - c.pos.y))))));
-  // lay a gun on Zaxon's column
+  // A gun crew fires the moment it lays its gun (2026-12-22: the DM asked for no delay). Zaxon's column:
   zax.pos = { x: 15, y: g.room!.start[0].y > 9 ? 10 : 9 };
+  const col = [7, 8, 9, 10, 11].map((y) => ({ x: 15, y }));
+  const spot = col.find((p) => !(p.y === zax.pos.y) && !g.units.some((u) => u.pos.x === p.x && u.pos.y === p.y) && tileT(g, p) === "sand");
+  const pirOnLine = spot ? spawnUnit(g, "pirate", spot) : null;
+  const pHp = pirOnLine?.hp ?? 0, zHp = zax.hp;
+  const fired = () => g.log.filter((l) => /gun fires along its line/.test(l)).length;
+  const n0 = fired();
   const r2 = act(g, crews[0], "broadside", { target: zax.pos });
-  const line = crews[0].program?.[0]?.tiles ?? [];
-  check("a gun crew lays its gun: a line of five tiles straight across the deck, through the tile chosen", r2.ok && line.length === 5 && line.every((p) => p.x === 15) && line.some((p) => p.y === zax.pos.y), r2.error);
-  check("a laid gun cannot be laid again before it fires", !act(g, crews[0], "broadside", { target: { x: 16, y: 9 } }).ok);
-  check("while the DM is still at it, the players are not shown his lines", (makeView(g, "player").programs ?? []).every((p) => !p.slots.length));
-  const pv = makeView(g, "dm");
-  check("the DM sees the line among the announced orders", (pv.programs ?? []).some((p) => p.id === crews[0].id && p.slots[0]?.tiles?.length === 5));
-  // the other crew: its gun was not laid, so it lays itself at the end of the DM's turn
-  const pirOnLine = spawnUnit(g, "pirate", { x: 15, y: line.find((p) => !(p.x === zax.pos.x && p.y === zax.pos.y) && !g.units.some((u) => u.pos.x === p.x && u.pos.y === p.y))!.y })!;
-  const pHp = pirOnLine?.hp ?? 0;
-  endDmPhase(g);
-  check("a gun the DM leaves unlaid lays itself as his turn ends", (crews[1].program?.length ?? 0) === 1);
-  const zHp = zax.hp;
-  const pv2 = makeView(g, "player");
-  check("in the party's turn the players see both lines", (pv2.programs ?? []).filter((p) => p.slots[0]?.tiles?.length).length === 2);
-  endPlayersPhase(g); // the pirates' turn begins: the guns fire
-  check("when the pirates' turn begins the gun fires along its line: Zaxon is hit", zax.hp < zHp || zax.down, `${zHp} -> ${zax.hp}`);
+  check("a gun crew lays its gun and fires at once: Zaxon, on the line, is hit", r2.ok && fired() === n0 + 1 && (zax.hp < zHp || zax.down), r2.error ?? `${zHp} -> ${zax.hp}`);
   check("a pirate standing on the line is hit too", !pirOnLine || pirOnLine.hp < pHp || pirOnLine.hp <= 0, `${pHp} -> ${pirOnLine?.hp}`);
-  check("and the line is gone once fired", !crews[0].program?.length);
+  check("nothing is left laid: there is no line to walk off", !crews[0].program?.length && (makeView(g, "dm").programs ?? []).every((p) => p.id !== crews[0].id || !p.slots.length));
+  check("one shot a turn", !act(g, crews[0], "broadside", { target: { x: 16, y: 9 } }).ok && fired() === n0 + 1);
+  // the other crew: the DM never fired it, so it picks its own line and fires as his turn ends
+  endDmPhase(g);
+  check("a gun the DM leaves unfired fires by itself as his turn ends", fired() === n0 + 2 && !crews[1].program?.length, fired() - n0);
+  endPlayersPhase(g);
+  check("and nothing fires again when the pirates' next turn begins", fired() === n0 + 2);
   // kill a crew: its gun is silent
-  act(g, crews[0], "broadside", { target: { x: 12, y: 9 } });
   damage(g, null, crews[0], 999, "force");
-  const someone = heroes(g)[0]; const h0 = someone.hp;
+  const n1 = fired();
   endDmPhase(g); endPlayersPhase(g);
-  check("a dead crew's gun does not fire", !g.log.slice(-30).some((l) => /Gun Crew's gun fires/.test(l)) || byTempl(g, "gunCrew").length === 1);
-  void h0;
+  check("a dead crew's gun does not fire: only the one still served does", fired() === n1 + 1 && byTempl(g, "gunCrew").length === 1, fired() - n1);
 }
 
 // the Felis Margarita's swivel gun has its one shot in each room of a dungeon

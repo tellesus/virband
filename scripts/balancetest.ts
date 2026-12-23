@@ -156,9 +156,9 @@ function nextRound(g: Game) { endPlayersPhase(g); endDmPhase(g); }
   for (let seed = 1; seed <= 12; seed++) {
     const g = fresh(11, seed * 7 + 1);
     const fahar = hero(g, "fahar"), zaxon = hero(g, "zaxon");
-    const spots = openNear(g, fahar.pos, 5, 8);
+    const spots = openNear(g, fahar.pos, 5, 8).filter((p) => los(g, fahar.pos, p)); // (in his sight, whatever the room's shape)
     const m = spawn(g, "brute", spots[0]);
-    const lone = spawn(g, "brute", openNear(g, fahar.pos, 5, 9).filter((p) => dist(p, spots[0]) >= 4)[0]);
+    const lone = spawn(g, "brute", openNear(g, fahar.pos, 5, 9).filter((p) => dist(p, spots[0]) >= 4 && los(g, fahar.pos, p))[0]);
     zaxon.pos = openNear(g, m.pos, 1, 1)[0]; // a friend beside the first brute only
     beginCombat(g);
     const r = act(g, fahar, "rifle", { targetUnit: m.id });

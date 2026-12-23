@@ -1,6 +1,7 @@
 import type { Campaign, Chart, ChartLane, Game, Item, Pos, Trap, Fx, Phase, Unit, HeroStats, HexKind, LoreCard, MapHex, MapPath, Overworld, Instr, SeaKind } from "./types";
-import { ABILITIES, ADAPTATIONS, ENTHERANAX, TEMPLATES, headsOf } from "./data";
-import { alive, isHero, visibleSet, conduits, surgeIn, DEVICE, lichOf, wavesOf, waveIn, expeditionMap, SEA_RULES, DICE_MARK } from "./engine";
+import { ABILITIES, ADAPTATIONS, ENTHERANAX, OUTCROP_BOSSES, SPAWNABLE, TEMPLATES, headsOf, siteRoster } from "./data";
+import { adaptationBonus, alive, isHero, outcropFight, visibleSet, conduits, surgeIn, DEVICE, lichOf, wavesOf, waveIn, expeditionMap, SEA_RULES, DICE_MARK } from "./engine";
+import { HIVE_BOONS, hiveBoonBlocked, hiveCharges, hiveHas, hiveMods, hiveOwed } from "./hive";
 import { CHART_PLAN, DUNGEONS, PLACE_INFO, TRAVEL_INFO, canLand, chartMoves, daysToGeneration, dragonOffer, hasLanes, placeLook, tripBetween } from "./chart";
 import { GOODS, SHOP_RULES, buyBlocked, flasksLeft, goodText, waitBlocked, waitCost } from "./shop";
 import { JELLY, addicted, dosesToday } from "./jelly";
@@ -68,7 +69,21 @@ export interface ViewUnit {
   /** A hero on a map with boons and relics: abilities a relic adds to their bar, and everything they have gained. */
   granted?: string[];
   gear?: ViewGain[];
+  /** A hero's stances: on overwatch (holds unused attacks for the hive's turn), and calling for the party to flee. */
+  overwatch?: boolean;
+  flee?: boolean;
+  /** Knife Handle has leapt this turn. */
+  jumped?: boolean;
+  /** The Prism of Changing: what this hero's elemental damage comes out as. */
+  element?: string;
+  /** An enemy the DM spent an Alpha on (a hive boon). */
+  alpha?: boolean;
+  /** The Infested Beholder: the eyes that have fired this turn. */
+  raysUsed?: string[];
 }
+
+/** A hive boon as the DM's page shows it (hive.ts). `why`: the reason it cannot be taken right now. */
+export interface ViewHiveBoon { id: string; kind: "lasting" | "fight"; name: string; text: string; have?: boolean; charges?: number; why?: string }
 
 /** One queued instruction of the Clockwork Warden as a client may know it. An unreadable one is `{ hidden: true }` and nothing else. */
 export interface ViewInstr {
@@ -87,6 +102,12 @@ export interface View {
   round: number;
   budget?: number;
   income?: number;
+  /** DM only, in a fight: how near a hidden hero must be before the hive's creatures notice them. */
+  detect?: number;
+  /** DM only, a fight on an outcropping: the bosses he may stand on it for free (one), and whether he has. */
+  outcrop?: { bosses: string[]; used: boolean };
+  /** DM only, a fight on the surface with Surface Brood (a hive boon): the hive's creatures he may bring to it. */
+  abroad?: string[];
   room: null | {
     w: number;
     h: number;
@@ -112,7 +133,7 @@ export interface View {
   /** Beside `log`, line for line: the dice rolled for it, one roll a line ("" when none). The detailed chronicle shows them. */
   logDice?: string[];
   /** `site`: set for a fight on the surface (a key of SITES in data.ts), missing for a delve into the hive. */
-  delve: null | { rooms: number; index: number; result?: string; kinds?: string[]; pending?: string[]; site?: string;
+  delve: null | { rooms: number; index: number; result?: string; /** the party ran from a fight */ fled?: boolean; kinds?: string[]; pending?: string[]; site?: string;
     /** A surface fight in waves: which is on the board (1-based), of how many, its name, and the rounds until the next comes by itself (null: this is the last). */
     wave?: { n: number; of: number; name: string; next: number | null };
     /** Set for a fight at sea that is part of the campaign on the chart: what kind it is. */
@@ -254,6 +275,8 @@ export interface ViewMap {
     rounds: number; // times boons have been handed out
     budget?: number; // DM only: extra budget in every room that the boons have earned the hive
     spent: string[]; // once-between-camps relic powers used
+    /** DM only: the hive's own boons (hive.ts). `owed`: picks he has not made yet. */
+    hive?: { owed: number; picks: number; boons: ViewHiveBoon[] };
   };
 }
 
@@ -367,6 +390,15 @@ function growthView(m: Overworld, isDm: boolean): NonNullable<ViewMap["growth"]>
     rounds: m.boonRounds ?? 0,
     ...(isDm ? { budget: growthBudget(m) } : {}),
     spent: [...(m.spent ?? [])],
+    ...(isDm ? {
+      hive: {
+        owed: m.started ? hiveOwed(m) : 0, picks: m.hivePicks ?? 0,
+        boons: HIVE_BOONS.map((b) => {
+          const why = hiveBoonBlocked(m, b.id);
+          return { id: b.id, kind: b.kind, name: b.name, text: b.text, ...(hiveHas(m, b.id) ? { have: true } : {}), ...(b.kind === "fight" ? { charges: hiveCharges(m, b.id) } : {}), ...(why ? { why } : {}) };
+        }),
+      },
+    } : {}),
   };
 }
 
@@ -410,6 +442,12 @@ export function makeView(g: Game, role: "dm" | "player" | "spectator", heroId?: 
       ...(g.phase === "setup" && u.ready ? { ready: true } : {}),
     };
     if (isDm) vu.ambush = u.ambush;
+    if (hero && u.overwatch) vu.overwatch = true;
+    if (hero && u.flee) vu.flee = true;
+    if (hero && u.jumped) vu.jumped = true;
+    if (hero && u.element) vu.element = u.element;
+    if (u.alpha) vu.alpha = true;
+    if (isDm && u.raysUsed?.length) vu.raysUsed = [...u.raysUsed];
     if (exact) {
       vu.def = u.def; vu.atk = u.atk; vu.save = u.save; vu.resist = { ...u.resist };
     }
@@ -465,7 +503,7 @@ export function makeView(g: Game, role: "dm" | "player" | "spectator", heroId?: 
     // (each line's dice ride behind DICE_MARK in the game's log: split off here, so nothing else has to know)
     log: g.log.slice(-60).map((l) => l.split(DICE_MARK)[0]),
     logDice: g.log.slice(-60).map((l) => l.split(DICE_MARK)[1] ?? ""),
-    delve: d ? { rooms: d.rooms, index: d.index, result: d.result, kinds: isDm ? d.kinds : undefined, pending: isDm ? d.pending : undefined, ...(d.site ? { site: d.site } : {}), ...(d.sea ? { sea: d.sea.kind } : {}), ...(wavesOf(g) ? { wave: { n: (d.wave ?? 0) + 1, of: wavesOf(g)!.length, name: wavesOf(g)![d.wave ?? 0].name, next: waveIn(g) } } : {}) } : null,
+    delve: d ? { rooms: d.rooms, index: d.index, result: d.result, kinds: isDm ? d.kinds : undefined, pending: isDm ? d.pending : undefined, ...(d.site ? { site: d.site } : {}), ...(d.fled ? { fled: true } : {}), ...(d.sea ? { sea: d.sea.kind } : {}), ...(wavesOf(g) ? { wave: { n: (d.wave ?? 0) + 1, of: wavesOf(g)!.length, name: wavesOf(g)![d.wave ?? 0].name, next: waveIn(g) } } : {}) } : null,
     inventory: g.campaign.inventory,
     gemsKnown: g.campaign.gemsKnown ?? [],
     lifetime: g.campaign.lifetime,
@@ -501,6 +539,12 @@ export function makeView(g: Game, role: "dm" | "player" | "spectator", heroId?: 
   if (isDm) {
     v.budget = g.budget;
     v.income = g.income;
+    if (r && d) {
+      // what the hive can tell of a hidden hero, and what the DM may bring to this fight beyond the place's own list
+      v.detect = adaptationBonus(g).detect;
+      if (outcropFight(g)) v.outcrop = { bosses: [...OUTCROP_BOSSES], used: g.units.some((x) => x.id === d.freeBoss && x.hp > 0) };
+      if (d.site && hiveMods(g).surface) v.abroad = SPAWNABLE.filter((t) => !siteRoster(d.site!, d.wave).includes(t));
+    }
   }
   return v;
 }

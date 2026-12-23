@@ -4,13 +4,14 @@ import type {
 } from "./types";
 import { GEM_TYPES } from "./types";
 import {
-  ABILITIES, ADAPTATIONS, BOSSES, CHARGE, ENTHERANAX, GEM_INFO, HYDRA, headCount, headsOf, regrowOf, MAIN_HEROES, PARTY_MAX, ROSTER, SITES, siteRoster, SPAWNABLE, SURFACE_UNITS, TEMPLATES, TERRAIN_COSTS, TRAP_COSTS,
+  ABILITIES, ADAPTATIONS, BOSSES, OUTCROP_BOSSES, CHARGE, ENTHERANAX, GEM_INFO, HYDRA, headCount, headsOf, regrowOf, MAIN_HEROES, PARTY_MAX, ROSTER, SITES, siteRoster, SPAWNABLE, SURFACE_UNITS, TEMPLATES, TERRAIN_COSTS, TRAP_COSTS,
   TREASURE, TREASURE_COSTS, ZONES, allAbilities, kitOf, treasureGold,
 } from "./data";
 import { clearTape, d20, pick, rand, randInt, rollDice, takeTape, tapeNote } from "./rng";
 import { generateRoom, generateSite } from "./mapgen";
 import { GROWTH_RULES, gearOf, growthOn, hoardRelic, owePicks, unfoundRelic } from "./growth";
-import { DIR_NAMES, GLITCH_ACT, GLITCH_HIDE, PROGRAM_SLOTS, dirToward, laneTiles, programOrigin, programShape, type Grid } from "./program";
+import { DIRS, DIR_NAMES, GLITCH_ACT, GLITCH_HIDE, PROGRAM_SLOTS, dirToward, laneTiles, programOrigin, programShape, type Grid } from "./program";
+import { HIVE_RULES, hiveCharges, hiveMods } from "./hive";
 import { between, grappleAnchor } from "./grapple";
 import { JELLY, addicted, jellyNights } from "./jelly";
 import { findReach, pathSteps } from "./path";
@@ -168,16 +169,21 @@ export function createUnit(g: Game, templ: string, pos: Pos, opts: { fresh?: boo
     if (a?.uses) uses[a.param?.group ?? a.id] = a.uses;
   }
   const resist: Record<string, number> = { ...(t.resist ?? {}) };
-  let def = t.def;
+  let def = t.def, hp = t.hp, speed = t.speed;
   if (t.side === "enemy" && t.tags.includes("vir")) {
     const ad = adaptationBonus(g);
     for (const [k, v] of Object.entries(ad.resist)) resist[k] = Math.min(resist[k] ?? 1, v);
     def += ad.def;
+    // what the hive has taken as the party grew (hive.ts): a thicker shell, a bigger brood, quicker legs
+    const hv = hiveMods(g);
+    def += hv.def;
+    if (hv.hp && !t.tags.includes("boss") && !t.isObject) hp = Math.round(hp * (1 + hv.hp));
+    if (hv.speed && t.speed > 0) speed += hv.speed;
   }
   const u: Unit = {
     id: newId(g, t.side === "hero" ? templ === "echo" ? "echo" : templ + "-" : "e"),
     side: t.side, templ, name: t.name, pos: { ...pos },
-    hp: t.hp, maxHp: t.hp, def, speed: t.speed, save: t.save, atk: t.atk,
+    hp, maxHp: hp, def, speed, save: t.save, atk: t.atk,
     moveLeft: 0, actions: 0, bonus: 0, free: 0, done: false,
     status: {}, uses, resist, tags: [...t.tags],
     manual: t.manual, isObject: t.isObject,
@@ -192,6 +198,9 @@ export function resetTurn(u: Unit) {
   u.free = 1;
   u.done = false;
   u.sneaked = false;
+  u.jumped = false;
+  if (u.watched) delete u.watched;
+  if (u.raysUsed) delete u.raysUsed;
   u.moveLeft = u.speed;
   if (u.status.haste) {
     u.actions += 1;
@@ -207,6 +216,8 @@ export function resetTurn(u: Unit) {
   if (u.templ === "echo" || u.isObject) {
     u.actions = 0; u.bonus = 0; u.free = 0; u.moveLeft = 0;
   }
+  // asleep (the beholder's Torpor Ray): the turn is lost, unless something hurt them awake before it came
+  if (u.status.asleep) { u.actions = 0; u.bonus = 0; u.free = 0; u.moveLeft = 0; u.done = true; }
 }
 
 /** Standing on a tall wall (only climbers get up there) is the high ground: easier to hit from, harder to hit. */
@@ -282,6 +293,9 @@ function wearGear(g: Game, u: Unit) {
     if (a?.uses) u.uses[a.param?.group ?? a.id] = a.uses;
   }
   for (const [k, v] of Object.entries(gear.resist)) u.resist[k] = Math.min(u.resist[k] ?? 1, v);
+  // the Prism of Changing stays set to what its wearer last turned it to
+  const el = gear.grant.includes("prismTune") ? g.campaign.map?.elements?.[u.templ] : undefined;
+  if (el && ELEMENTS.includes(el)) u.element = el;
   applyKit(u);
 }
 
@@ -346,6 +360,7 @@ function overboard(g: Game, src: Unit | null, tgt: Unit, from: Pos) {
   const back = !unitAt(g, from, true) && !echoAt(g, from) ? from : freeAdjacent(g, from, 3).sort((a, b) => dist(a, from) - dist(b, from))[0] ?? from;
   emit({ t: "move", id: tgt.id, path: [{ ...tgt.pos }, { ...back }], slide: true });
   tgt.pos = { ...back };
+  emit({ t: "text", pos: back, msg: "Hauled back on the line", color: "#e8c98a" }); // (so nobody takes the quick return for a glitch)
   const roped = !!tgt.mods?.lifeline; // a sailor's lifeline (bought at Midhaven): half the battering, and on their feet
   log(g, `${tgt.name} goes into the open sand and is hauled back on the line${roped ? ", quick and clean on a proper lifeline" : ""}.`);
   const batter = rollDice(g, "6d6");
@@ -608,7 +623,7 @@ function gainGold(g: Game, n: number) {
 
 // ================================================================ the Dune Sea's dungeons: guns and magma
 /** Magma (the efreet's Rising Heat): what it does, and how much rock it takes each time his turn begins. */
-export const MAGMA = { dmg: "2d10", spread: 3 };
+export const MAGMA = { dmg: "3d10", spread: 3 }; // (2d10 until 2026-12-22, when the DM asked for the fire to hurt more)
 /** Things of fire walk magma freely; so does what flies over it. */
 const magmaProof = (u: Unit) => hasTag(u, "fireborn") || isFlyer(u) || (u.resist.fire ?? 1) === 0;
 /** Turn magma back to rock where `where` says; true if any did. */
@@ -775,9 +790,13 @@ export function gunLine(g: Game, at: Pos, len: number): Pos[] {
   }
   return out;
 }
-/** The pirates' turn begins: each gun crew still standing fires along the line it laid. Everyone on it is hit, pirates too. */
-function fireGuns(g: Game) {
-  for (const c of g.units.filter((u) => u.side === "enemy" && alive(u) && hasTag(u, "gunner") && u.program?.length)) {
+/**
+ * A gun crew fires along the line its gun is laid on. Everyone on it is hit, pirates too. `only`: that crew, now (it
+ * has just laid its gun). Without it: every gun still laid when the pirates' turn begins, which is only a gun from a
+ * fight saved before guns fired at once.
+ */
+function fireGuns(g: Game, only?: Unit) {
+  for (const c of g.units.filter((u) => u.side === "enemy" && alive(u) && hasTag(u, "gunner") && u.program?.length && (!only || u === only))) {
     const ins = c.program![0];
     c.program = [];
     const def = ABILITIES[ins.id];
@@ -807,19 +826,27 @@ export function bestGunLine(g: Game, c: Unit): Pos | null {
   }
   return best && best.score > 0 ? best.at : null;
 }
+/** A gun the DM did not fire this turn fires by itself as the turn ends, if there is anyone to fire at. */
 function autoLay(g: Game, c: Unit) {
+  if (c.actions <= 0) return;
   const at = bestGunLine(g, c);
   if (!at) return;
+  c.actions = 0;
   c.program = [{ id: "broadside", tiles: gunLine(g, at, ABILITIES.broadside.param.len) }];
-  log(g, `The ${c.name} lays its gun across the deck. It fires when the pirates' next turn begins.`);
+  fireGuns(g, c);
 }
 
 // ================================================================ damage
+/** The damage types the Prism of Changing can turn into one another. Blades, bullets, force and the mind are not elements. */
+export const ELEMENTS = ["fire", "cold", "lightning", "acid", "poison", "radiant", "necrotic"];
+
 export function damage(
   g: Game, src: Unit | null, tgt: Unit, amount: number, type: string, opts: { crit?: boolean; label?: string; noStats?: boolean; via?: string } = {},
 ): number {
   if (tgt.hp <= 0 && !tgt.down) return 0;
   if (tgt.down) return 0;
+  // The Prism of Changing (bought in port): whatever elemental damage its wearer deals comes out as the element they set.
+  if (src?.element && ELEMENTS.includes(type) && ELEMENTS.includes(src.element)) type = src.element;
   if (type === "lightning" && amount > 0 && hasTag(tgt, "lightningfed")) {
     // an Arcanomechanic Sentinel drinks lightning: it mends instead
     const got = heal(g, null, tgt, amount);
@@ -850,6 +877,11 @@ export function damage(
   if (isHero(tgt)) {
     const hs = g.ledger.heroStats[tgt.templ] ?? (g.ledger.heroStats[tgt.templ] = emptyStats());
     hs.damageTaken += dealt;
+  }
+  if (dealt > 0 && tgt.status.asleep && tgt.hp > 0) { // (the Torpor Ray: pain wakes them)
+    delete tgt.status.asleep;
+    emit({ t: "text", pos: tgt.pos, msg: "Jolted awake", color: "#cfe8ff" });
+    if (g.phase === "players" && tgt.done) { resetTurn(tgt); }
   }
   // Hydra's Blood (a relic): cold stops it mending its wearer when their next turn begins.
   if (type === "cold" && dealt > 0 && tgt.mods?.regen && tgt.hp > 0) tgt.status.frostbitten = 2;
@@ -1185,6 +1217,7 @@ function standClear(g: Game, u: Unit) {
 
 export function heal(g: Game, src: Unit | null, tgt: Unit, amount: number, opts: { revive?: boolean } = {}): number {
   if (tgt.hp <= 0 && !tgt.down) return 0;
+  if (tgt.templ === "echo") return 0; // a phantom has nothing to mend: whatever it has lost stays lost (the DM's rule, 2026-12-22)
   const wasDown = !!tgt.down;
   if (wasDown && !opts.revive && !canHealUp(g, tgt)) {
     emit({ t: "text", pos: tgt.pos, msg: "Too late to heal", color: "#c9917f" });
@@ -1255,6 +1288,8 @@ export function hitBonus(g: Game, u: Unit, target: Unit): number {
   if (onHighGround(g, u)) b += HIGH_GROUND.atk;
   if (u.status.blessed) b += 3;
   if (u.status.rallied) b += 2;
+  if (u.status.frenzied) b += HIVE_RULES.frenzyAtk; // (a hive boon spent on this fight)
+  if (u.alpha) b += HIVE_RULES.alphaAtk;
   if (target.status.bounty && hasTag(u, "pirate")) b += ABILITIES.priceOnHead.param.atk; // (the Commodore has named them)
   if (target.status.thief && (hasTag(u, "greedy") || hasTag(u, "scale"))) b += GREED.atk; // (a hand in the dragon's gold)
   if (hasTag(u, "packtactics") && g.units.some((o) => o !== u && o.side === u.side && alive(o) && !o.isObject && o.templ !== "echo" && dist(o.pos, target.pos) <= 1)) b += 2;
@@ -1270,9 +1305,10 @@ export function saveRoll(g: Game, t: Unit, dc: number): boolean {
   return d20(g) + bonus >= dc;
 }
 
-function shoveAway(g: Game, from: Unit, tgt: Unit, tiles: number, hurt = true) {
-  const sx = Math.sign(tgt.pos.x - from.pos.x);
-  const sy = Math.sign(tgt.pos.y - from.pos.y);
+/** `dir`: thrown this way (a wave rolling across the room) instead of straight away from whoever did it. */
+function shoveAway(g: Game, from: Unit, tgt: Unit, tiles: number, hurt = true, dir?: Pos) {
+  const sx = dir ? dir.x : Math.sign(tgt.pos.x - from.pos.x);
+  const sy = dir ? dir.y : Math.sign(tgt.pos.y - from.pos.y);
   if (!sx && !sy) return;
   let moved = 0;
   let cur = { ...tgt.pos };
@@ -1442,6 +1478,7 @@ export interface AttackParam {
   smiteable?: boolean; books?: number; pool?: boolean; corrode?: boolean; eruptBonus?: boolean; group?: string;
   guide?: boolean;
   pull?: number; // on a hit, drag the target this many tiles toward the attacker
+  push?: number; // on a hit, throw the target this many tiles away (a boss's backhand)
   sweep?: boolean; // an Arcanomechanic Sentinel: the swing goes on through whoever stands beside the target
   allActions?: boolean; // costs every attack left this turn (Eldritch Blast), not one
   ignite?: boolean; // a hit sets the target alight (burning for two rounds)
@@ -1547,6 +1584,8 @@ function attackAbility(g: Game, u: Unit, def: AbilityDef, target: Unit): string 
     if (p.extra) dmg += rollDice(g, p.extra, crit ? 2 : 1);
     if (p.demonBonus && hasTag(target, "demon")) dmg += rollDice(g, p.demonBonus, mult);
     if (p.eruptBonus && wasBurrowed && i === 0) dmg += rollDice(g, "2d6");
+    if (u.side === "enemy" && hasTag(u, "vir")) dmg += hiveMods(g).dmg; // Venom Glands (a hive boon)
+    if (u.alpha) dmg += HIVE_RULES.alphaDmg;
     damage(g, u, target, dmg, p.type, { crit });
     if (target.hp <= 0 || target.down) {
       // still apply riders? no
@@ -1594,6 +1633,10 @@ function attackAbility(g: Game, u: Unit, def: AbilityDef, target: Unit): string 
       g.room!.fx.push({ id: newId(g, "fx"), kind: "acidpool", pos: { ...target.pos }, turns: 2 });
     }
     if (p.pull && alive(target)) pullToward(g, u, target, p.pull);
+    if (p.push && alive(target) && g.units.includes(target)) { // a boss's backhand: thrown clear, and whatever they hit hurts
+      emit({ t: "shake", amount: 5 });
+      shoveAway(g, u, target, p.push, true);
+    }
   }
   if (p.sweep) {
     // an Arcanomechanic Sentinel's greatblade goes on through whoever stands beside the one it was swung at
@@ -1711,6 +1754,166 @@ function hold(g: Game, tgt: Unit, dc: number, rounds: number, by: string): boole
   return true;
 }
 
+// ================================================================ the Infested Beholder's eye rays
+// Ten eyes, each a beholder's ray gone wrong (the DM's ask of 2026-12-22). The names in brackets are the rays they
+// were. Every one is a save against the ability's DC; what a failed save costs is below.
+function beholderRay(g: Game, u: Unit, def: AbilityDef, v: Unit) {
+  const p = def.param;
+  const saved = saveRoll(g, v, p.dc);
+  const say = (msg: string, color = "#d9a8ff") => emit({ t: "text", pos: v.pos, msg, color });
+  const hurt = (dice: string, type: string) => damage(g, u, v, saved ? Math.floor(rollDice(g, dice) / 2) : rollDice(g, dice), type, { via: `${u.name}'s ${def.name}` });
+  log(g, `${u.name} turns an eye on ${v.name}: ${def.name}${saved ? ` (saved against DC ${p.dc})` : ""}.`);
+  switch (p.ray) {
+    case "whisper": { // [charm] the hive speaks in their head: they strike a friend, and cannot strike the eye
+      if (saved) { say("Shakes it off", "#ccc"); break; }
+      v.status.charmed = 2;
+      say("The hive whispers");
+      const friend = liveHeroes(g).filter((o) => o !== v).sort((x, y) => dist(x.pos, v.pos) - dist(y.pos, v.pos)).find((o) => !!watchAttack(g, v, o));
+      const blow = friend ? watchAttack(g, v, friend) : undefined;
+      if (friend && blow) {
+        log(g, `${v.name}'s hand is not their own: they turn on ${friend.name}.`);
+        attackAbility(g, v, { ...blow, param: { ...blow.param, hits: 1 } }, friend);
+      }
+      break;
+    }
+    case "cocoon": // [paralysis] spun fast in silk: restrained until pulled free
+      if (saved) { say("Tears loose", "#ccc"); break; }
+      v.status.restrained = Math.max(v.status.restrained ?? 0, 2);
+      v.moveLeft = 0;
+      say("Cocooned!");
+      log(g, `${v.name} is spun fast: restrained through their next turn. An ally beside them can spend an action to pull them free.`);
+      break;
+    case "dread": // [fear]
+      hurt(p.dmg, "psychic");
+      if (!saved && alive(v) && !auraProtected(g, v)) { v.status.frightened = 2; say("Frightened", "#e0a0ff"); }
+      break;
+    case "mire": // [slowing] the ground under them turns to rot
+      hurt(p.dmg, "acid");
+      if (!saved && alive(v)) { v.status.sunk = 2; v.status.slowed = 2; v.moveLeft = Math.floor(v.moveLeft / 2); say("Mired: half speed"); }
+      break;
+    case "wither": { // [enervation] it drinks what it takes
+      const got = hurt(p.dmg, "necrotic");
+      if (got > 0 && alive(u) && u.hp < u.maxHp) heal(g, u, u, Math.floor(got / 2));
+      break;
+    }
+    case "fling": // [telekinesis]
+      if (saved) { say("Holds their ground", "#ccc"); break; }
+      emit({ t: "shake", amount: 4 });
+      shoveAway(g, u, v, p.push, true);
+      break;
+    case "torpor": // [sleep] they lose their next turn, unless something hurts them awake first
+      if (saved) { say("Stays awake", "#ccc"); break; }
+      v.status.asleep = 2;
+      say("Asleep");
+      log(g, `${v.name} sinks into a torpor: they lose their next turn unless something hurts them first, or an ally beside them spends an action to shake them awake.`);
+      break;
+    case "chitin": // [petrification] a shell grows over them, and eats their armour as it sets
+      hurt(p.dmg, "acid");
+      if (!saved && alive(v)) { v.status.corroded = 3; v.status.slowed = 2; say("Crusted over: 2 easier to hit"); }
+      break;
+    case "dissolve": // [disintegration] and it leaves a pool where they stood
+      hurt(p.dmg, "acid");
+      g.room!.fx.push({ id: newId(g, "fx"), kind: "acidpool", pos: { ...v.pos }, turns: 2 });
+      break;
+    case "hatch": { // [death] whoever it drops, something crawls out of
+      const at = { ...v.pos };
+      hurt(p.dmg, "necrotic");
+      if (v.down || v.hp <= 0) {
+        let n = 0;
+        for (const spot of freeAdjacent(g, at, 2)) { if (n >= 2 || broodOut(g) >= BROOD_CAP) break; if (spawnUnit(g, "maggotling", spot)) n++; }
+        if (n) { emit({ t: "text", pos: at, msg: "Something hatches", color: "#9be04a" }); log(g, `Where ${v.name} fell, ${n} maggotling${n === 1 ? "" : "s"} crawl${n === 1 ? "s" : ""} out.`); }
+      }
+      break;
+    }
+  }
+}
+
+// ================================================================ overwatch, and fleeing a fight (2026-12-22)
+/** The plain attack a hero would answer with: the first at-will attack on their bar that reaches `e` from where they stand. */
+function watchAttack(g: Game, h: Unit, e: Unit): AbilityDef | undefined {
+  for (const id of kitOf(h).abilities) {
+    const def = ABILITIES[id];
+    if (!def || def.kind !== "attack" || def.cost !== "action" || def.uses || def.param?.allActions) continue;
+    const origin = def.param?.fromEcho ? echoOf(g, h)?.pos : h.pos;
+    if (!origin || dist(origin, e.pos) > def.range) continue;
+    if ((def.needsLos || def.range > 1) && !los(g, origin, e.pos)) continue;
+    return def;
+  }
+  return undefined;
+}
+
+/**
+ * Overwatch: a hero whose player has set it keeps whatever attacks they did not use, and spends one on each enemy
+ * that acts where they can reach it during the hive's turn (it walks up, it comes out of the ground, it strikes). One
+ * blow an enemy, until the attacks they held are gone. So nothing can dart out of a tunnel, bite and be gone for free.
+ */
+function overwatchFire(g: Game, e: Unit) {
+  if (g.phase !== "dm" || e.side !== "enemy" || !g.room) return;
+  const r = g.room;
+  for (const h of liveHeroes(g)) {
+    if (!h.overwatch || h.actions <= 0 || h.status.asleep) continue;
+    if (!g.units.includes(e) || e.hp <= 0 || e.burrowed || e.ambush || e.isObject) return;
+    if (h.watched?.includes(e.id)) continue;
+    if (!visibleSet(g).has(e.pos.y * r.w + e.pos.x)) continue;
+    const def = watchAttack(g, h, e);
+    if (!def) continue;
+    h.actions--;
+    h.watched = [...(h.watched ?? []), e.id];
+    emit({ t: "text", pos: h.pos, msg: "Overwatch!", color: "#ffe9a0" });
+    log(g, `${h.name} was waiting for that: ${def.name} on the ${e.name}.`);
+    attackAbility(g, h, def, e);
+  }
+}
+
+/** What running from a fight costs: a share of each standing hero's health, and a share of what this delve has brought in. */
+export const FLEE = { hurt: 0.25, loot: 0.25, pack: 2 };
+
+/** A hero's player turns Overwatch on or off, or calls for (or against) the party fleeing. Null, or why not. */
+function stanceStep(g: Game, u: Unit, a: Extract<Action, { type: "overwatch" | "flee" }>): string | null {
+  if (!isHero(u)) return "Only a hero can do that.";
+  if (!g.room || g.phase !== "players") return "Only in the party's own turn of a fight.";
+  if (a.type === "overwatch") {
+    u.overwatch = a.on;
+    emit({ t: "text", pos: u.pos, msg: a.on ? "On overwatch" : "Overwatch off", color: "#ffe9a0" });
+    return null;
+  }
+  u.flee = a.on;
+  const up = liveHeroes(g), yes = up.filter((h) => h.flee).length;
+  emit({ t: "text", pos: u.pos, msg: a.on ? "Run!" : "Stands fast", color: a.on ? "#ffb070" : "#cfe0ff" });
+  log(g, a.on ? `${u.name} calls for the party to run (${yes} of ${up.length} agree).` : `${u.name} will stand and fight.`);
+  if (a.on && yes === up.length) fleeFight(g);
+  return null;
+}
+
+/** The whole party has called it: they break off and run. It costs blood on the way out and part of what they carried. */
+function fleeFight(g: Game) {
+  const d = g.delve!, c = g.campaign;
+  for (const h of liveHeroes(g)) {
+    const n = Math.min(h.hp - 1, Math.ceil(h.maxHp * FLEE.hurt));
+    if (n <= 0) continue;
+    h.hp -= n;
+    emit({ t: "hit", id: h.id, pos: h.pos, amount: n, type: "slashing" });
+    const hs = g.ledger.heroStats[h.templ] ?? (g.ledger.heroStats[h.templ] = emptyStats());
+    hs.damageTaken += n;
+  }
+  const kept = Math.max(0, g.ledger.reagents - (g.ledger.flags.tonic ?? 0));
+  const lostGold = Math.min(Math.max(0, c.inventory.gold), Math.floor(g.ledger.gold * FLEE.loot));
+  const lostReag = Math.min(Math.max(0, c.inventory.reagents), Math.floor(kept * FLEE.loot) + FLEE.pack);
+  c.inventory.gold -= lostGold;
+  c.inventory.reagents -= lostReag;
+  g.ledger.gold = Math.max(0, g.ledger.gold - lostGold);
+  g.ledger.reagents = Math.max(0, g.ledger.reagents - lostReag);
+  const line = `Running cost every hero still standing a quarter of their health, and the party ${lostGold.toLocaleString("en-US")} gold and ${lostReag} reagent${lostReag === 1 ? "" : "s"} dropped on the way out.`;
+  g.ledger.lines.push(line);
+  log(g, `The party breaks off and runs for it. ${line}`);
+  emit({ t: "banner", text: "THE PARTY FLEES" });
+  for (const h of heroes(g)) delete h.flee;
+  d.result = "retreat";
+  d.fled = true;
+  g.phase = "delveEnd";
+  finalizeDelve(g);
+}
+
 // ================================================================ the lich and his phylactery
 // The lich is the one who fights; the phylactery is the one that has to die. It drops beside the tile he is placed
 // on. At 0 HP he collapses (he leaves the board, kept whole inside the phylactery) and reforms next to it when the
@@ -1805,7 +2008,7 @@ function breakPhylactery(g: Game, src: Unit | null, ph: Unit) {
 // It never acts at once. Each turn it runs what was queued the round before, takes a short step, and queues the next
 // two instructions, which lock to the tiles they will hit and are shown to everyone (shared/program.ts has the
 // shapes). The locked tiles are what gets hit, wherever the Warden has been shoved to in the meantime.
-const gridOf = (g: Game): Grid => ({
+export const gridOf = (g: Game): Grid => ({
   solid: (x, y) => { const t = tileAt(g, { x, y }); return !t || t.t === "wall"; },
   tall: (x, y) => tileAt(g, { x, y })?.t === "climb",
   pit: (x, y) => tileAt(g, { x, y })?.t === "pit",
@@ -1959,9 +2162,7 @@ function runProgram(g: Game, u: Unit) {
         const roll = rollDice(g, p.dmg);
         for (const t of ins.tiles) {
           if (!alive(u) || dist(u.pos, t) !== 1) break; // shoved off its line: the march is over
-          const echo = echoAt(g, t);
-          if (echo) kill(g, u, echo);
-          const o = unitAt(g, t, true);
+          const o = unitAt(g, t, true); // (an echo in the way is a phantom: the Warden walks through it and leaves it be)
           if (o && o !== u) {
             if (o.isObject || o.burrowed) break; // it will not walk through a machine, a sac or a worm in the ground
             if (isHero(o)) {
@@ -1978,6 +2179,12 @@ function runProgram(g: Game, u: Unit) {
           path.push({ ...t });
         }
         if (path.length > 1) { emit({ t: "move", id: u.id, path, slide: true }); emit({ t: "shake", amount: 5 }); }
+        // (nothing stands on an echo's tile: if the march ends on one, the phantom drifts aside, unhurt)
+        const under = echoAt(g, u.pos);
+        if (under) {
+          const spot = freeAdjacent(g, u.pos, 3).sort((a, b) => dist(a, u.pos) - dist(b, u.pos))[0];
+          if (spot) { emit({ t: "move", id: under.id, path: [{ ...under.pos }, { ...spot }], slide: true }); under.pos = { ...spot }; }
+        }
         break;
       }
       case "repair": {
@@ -1997,6 +2204,8 @@ function spend(u: Unit, def: AbilityDef): string | null {
   const key = def.param?.group ?? def.id;
   if (def.uses) {
     if ((u.uses[key] ?? 0) <= 0) return "No uses left.";
+    // (the beholder's central eye: while it is on a hero, nothing they have a limited number of answers)
+    if (u.status.gazed && u.side === "hero") return "The Rotting Gaze is on you: nothing with limited uses answers until it passes.";
   }
   if (def.cost === "action") {
     if (u.actions <= 0) return "No action left.";
@@ -2053,6 +2262,7 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
       if (tgtUnit.down) return "Target is down.";
       if (tgtUnit.burrowed) return "Target is underground.";
       if (!byDm && u.side === "hero" && tgtUnit.hidden) return "Can't target that.";
+      if (u.status.charmed && hasTag(tgtUnit, "charmer")) return "The Whisper is in your head: you cannot bring yourself to strike it this turn.";
       err = attackAbility(g, u, def, tgtUnit);
       break;
     }
@@ -2082,14 +2292,18 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
       if (p.type === "cold") coolMagma(g, (q) => inCircle(center, q, radius)); // (a frost flask: the rock it covers sets hard)
       const roll = rollDice(g, p.dmg);
       const victims = g.units.filter((x) => x !== u && x.hp > 0 && !x.down && !x.burrowed && inCircle(center, x.pos, radius));
+      // (a sweep that throws people: the farthest first, so nobody is thrown into the one behind them)
+      if (p.push) victims.sort((x, y) => dist(y.pos, center) - dist(x.pos, center));
       for (const v of victims) {
         if (u.side === "enemy" && v.side === "enemy") continue;
         if (v.templ === "echo") continue;
         if (def.id === "fireball" && u.mods?.carefulFire && v.side === u.side) continue; // a boon: her fire knows her friends
+        if (!g.units.includes(v) || !alive(v)) continue;
         const saved = saveRoll(g, v, p.dc);
         damage(g, u, v, saved ? Math.floor(roll / 2) : roll, p.type);
         if (p.fright && !saved && alive(v) && !auraProtected(g, v)) v.status.frightened = 2;
         if (p.prone && !saved && alive(v)) { v.status.prone = 1; v.moveLeft = 0; emit({ t: "text", pos: v.pos, msg: "Knocked prone", color: "#ffd" }); }
+        if (p.push && !saved && alive(v) && def.kind === "aoeSelf") shoveAway(g, u, v, p.push, true);
       }
       break;
     }
@@ -2423,16 +2637,14 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
       break;
     }
     case "layGun": {
-      // A gun crew lays its gun on a line across the deck. It fires when the pirates' next turn begins (fireGuns).
+      // A gun crew lays its gun on a line across the deck and fires at once. (Until 2026-12-22 the gun was laid one
+      // turn and fired the next, so the party simply stepped off the line: the DM asked for it to just fire.)
       if (!a.target) return "Pick a tile.";
       if (dist(u.pos, a.target) > def.range) return "Out of range.";
-      if (u.program?.length) return "The gun is already laid. It fires when this side's next turn begins.";
       const tiles = gunLine(g, a.target, def.param.len);
       if (!tiles.length) return "Nothing to lay the gun on there.";
       u.program = [{ id: def.id, tiles }];
-      emit({ t: "text", pos: u.pos, msg: "Gun laid", color: "#ffd27a" });
-      emit({ t: "sfx", name: "click", special: "layGun", pos: u.pos, id: u.id }); // (the gun run out and trained: its own recording)
-      log(g, `The ${u.name} lays its gun across the deck. It fires when the pirates' next turn begins.`);
+      fireGuns(g, u);
       break;
     }
     case "rally": {
@@ -2657,8 +2869,7 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
         echo.owner = u.id;
         g.units.push(echo);
       } else {
-        echo.pos = { ...a.target };
-        echo.hp = echo.maxHp;
+        echo.pos = { ...a.target }; // (moved, not made again: it keeps the wounds it has)
       }
       emit({ t: "spawn", id: echo.id, pos: echo.pos, templ: "echo" });
       emit({ t: "text", pos: echo.pos, msg: "Echo", color: "#8ee" });
@@ -2694,6 +2905,123 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
         emit({ t: "gemLearned", gem, id: u.id } as any);
         log(g, `First taste of ${GEM_INFO[gem].name}: ${GEM_INFO[gem].blurb} (+${GEM_INFO[gem].dice} ${GEM_INFO[gem].type} on each sword hit, until the room is done.)`);
       }
+      break;
+    }
+    case "jump": {
+      // Knife Handle's leap (2026-12-22): part of his movement, once a turn. Nothing between here and there matters
+      // except rock: he goes over pits, acid, rubble and whoever is in the way.
+      if (!a.target) return "Click where to land.";
+      if (u.status.restrained || u.status.rooted) return "You are restrained.";
+      if (u.jumped) return "One leap a turn.";
+      const r = g.room!, to = { ...a.target };
+      if (to.x < 0 || to.y < 0 || to.x >= r.w || to.y >= r.h) return "Pick a tile.";
+      const n = dist(u.pos, to);
+      if (!n) return "You are already there.";
+      if (n > def.range) return `A leap is ${def.range} tiles at most.`;
+      if (u.moveLeft < n) return `That leap takes ${n} movement. You have ${u.moveLeft} left.`;
+      if (!los(g, u.pos, to)) return "Rock is in the way.";
+      const t = r.tiles[to.y * r.w + to.x].t;
+      if (t === "wall" || (t === "climb" && !isClimber(u))) return "Solid rock.";
+      if (!overGapOk(u, t)) return t === "dune" ? "The open sand would swallow you." : "Nothing to land on there.";
+      if (unitAt(g, to, true) || bodyAt(g, to) || echoAt(g, to)) return "Someone is already there.";
+      const from = { ...u.pos };
+      u.jumped = true;
+      u.moveLeft -= n;
+      delete u.status.sunk; // (out of the quicksand, if that is where he was)
+      u.pos = to;
+      emit({ t: "move", id: u.id, path: [from, { ...to }], slide: true, leap: true });
+      emit({ t: "sfx", name: "dash", special: def.id, pos: from, id: u.id });
+      log(g, `${u.name} leaps ${n} tile${n === 1 ? "" : "s"}.`);
+      enterTile(g, u);
+      break;
+    }
+    case "wave": {
+      // A wall of fire that rolls out from the efreet in one of four directions: three tiles wide, `len` long. Whoever
+      // fails the save is carried along with it, burning. The farthest are thrown first, so nobody lands on a friend.
+      if (!a.target || samePos(a.target, u.pos)) return "Click a tile in the direction the wave should roll.";
+      const p = def.param;
+      const dir = dirToward(u.pos, a.target), dv = DIRS[dir];
+      const tiles = laneTiles(u.pos, dir, gridOf(g), p.half ?? 1, p.len);
+      if (!tiles.length) return "Rock is in the way.";
+      if (u.burrowed) erupt(g, u);
+      u.hidden = false;
+      emit({ t: "zap", id: u.id, tiles, from: { ...u.pos }, op: "wave", color: p.color ?? "#ff7a2a", big: true });
+      emit({ t: "sfx", name: "whoosh", special: [def.id, "pillarOfFire"], pos: u.pos, id: u.id });
+      emit({ t: "shake", amount: 7 });
+      const roll = rollDice(g, p.dmg);
+      const along = (v: Unit) => (v.pos.x - u.pos.x) * dv.x + (v.pos.y - u.pos.y) * dv.y;
+      const hit = g.units.filter((v) => v !== u && v.side !== u.side && alive(v) && !v.burrowed && v.templ !== "echo" && tiles.some((q) => samePos(q, v.pos)))
+        .sort((x, y) => along(y) - along(x));
+      let thrown = 0;
+      for (const v of hit) {
+        if (!g.units.includes(v) || !alive(v)) continue;
+        const saved = saveRoll(g, v, p.dc);
+        damage(g, u, v, saved ? Math.floor(roll / 2) : roll, p.type);
+        if (saved || !alive(v)) continue;
+        if (p.ignite) { if (!v.status.burning) emit({ t: "text", pos: v.pos, msg: "Set alight", color: "#ff8a3a" }); v.status.burning = 2; }
+        if (p.push) { thrown++; shoveAway(g, u, v, p.push, true, dv); }
+      }
+      log(g, `${u.name}'s ${def.name} rolls ${DIR_NAMES[dir]}${hit.length ? `: ${hit.length} caught in it${thrown ? `, ${thrown} carried along with it` : ""}` : ", and catches nobody"}.`);
+      break;
+    }
+    case "eyeRay": {
+      // The Infested Beholder: one eye, one ray, each eye once a turn. What each does is its `ray` (see beholderRay).
+      if (!tgtUnit || tgtUnit.side === u.side || !alive(tgtUnit)) return "Pick a target.";
+      if (tgtUnit.burrowed) return "Target is underground.";
+      if (tgtUnit.templ === "echo" || tgtUnit.isObject) return "The eye wants something living.";
+      if (dist(u.pos, tgtUnit.pos) > def.range) return "Out of range.";
+      if (!los(g, u.pos, tgtUnit.pos)) return "No line of sight.";
+      if (u.raysUsed?.includes(def.id)) return "That eye has fired this turn. Each ray once a turn.";
+      u.raysUsed = [...(u.raysUsed ?? []), def.id];
+      u.hidden = false;
+      emit({ t: "cast", id: u.id, ability: def.id, from: { ...u.pos }, to: { ...tgtUnit.pos }, books: 0, ranged: true, type: def.param.type ?? "necrotic" });
+      emit({ t: "arc", from: { ...u.pos }, to: { ...tgtUnit.pos }, color: def.param.color });
+      emit({ t: "sfx", name: "eldritchblast", special: [def.id, "eyeRay"], pos: u.pos, id: u.id });
+      beholderRay(g, u, def, tgtUnit);
+      break;
+    }
+    case "gaze": {
+      // The beholder's central eye, corrupted: a band of rot in one of four directions. Whoever of the party it falls
+      // on cannot use anything they have a limited number of (spells, bombs, relic powers) through their next turn.
+      if (!a.target || samePos(a.target, u.pos)) return "Click a tile in the direction the eye should turn.";
+      const p = def.param;
+      const dir = dirToward(u.pos, a.target);
+      const tiles = laneTiles(u.pos, dir, gridOf(g), p.half ?? 1, p.len);
+      if (!tiles.length) return "Rock is in the way.";
+      u.hidden = false;
+      emit({ t: "zap", id: u.id, tiles, from: { ...u.pos }, op: "gaze", color: p.color ?? "#9be04a" });
+      emit({ t: "sfx", name: "wail", special: def.id, pos: u.pos, id: u.id });
+      const hit = g.units.filter((v) => isHero(v) && alive(v) && !v.burrowed && tiles.some((q) => samePos(q, v.pos)));
+      for (const v of hit) {
+        v.status.gazed = p.rounds ?? 2;
+        emit({ t: "text", pos: v.pos, msg: "Under the Gaze", color: "#9be04a" });
+      }
+      log(g, `${u.name} turns its great eye ${DIR_NAMES[dir]}${hit.length ? `: ${hit.map((v) => v.name).join(", ")} cannot use anything with limited uses through their next turn` : ", and it falls on nobody"}.`);
+      break;
+    }
+    case "prism": {
+      // The Prism of Changing (bought at Sanspire): pick what your elemental damage comes out as. `opt` is the element; "off" puts it away.
+      const el = a.opt ?? "";
+      if (el !== "off" && !ELEMENTS.includes(el)) return "Pick an element.";
+      if (el === "off") delete u.element; else u.element = el;
+      const m = expeditionMap(g);
+      if (m) { m.elements = { ...(m.elements ?? {}) }; if (el === "off") delete m.elements[u.templ]; else m.elements[u.templ] = el; }
+      emit({ t: "text", pos: u.pos, msg: el === "off" ? "Prism put away" : `Prism: ${el}`, color: "#cfe8ff" });
+      emit({ t: "burst", pos: u.pos, color: "#cfe8ff", radius: 1 });
+      log(g, el === "off" ? `${u.name} puts the Prism of Changing away: their elements are their own again.` : `${u.name} turns the Prism of Changing: whatever fire, cold, lightning, acid, poison, radiant or necrotic damage they deal is ${el} now.`);
+      break;
+    }
+    case "fling": {
+      // A ray that throws (the Tyrant's Eyestalk, a relic): one enemy in sight, hurled straight away from the wearer.
+      if (!tgtUnit || tgtUnit.side === u.side || !alive(tgtUnit)) return "Pick an enemy.";
+      if (tgtUnit.burrowed) return "Target is underground.";
+      if (!byDm && u.side === "hero" && tgtUnit.hidden) return "Can't target that.";
+      if (dist(u.pos, tgtUnit.pos) > def.range) return "Out of range.";
+      if (!los(g, u.pos, tgtUnit.pos)) return "No line of sight.";
+      emit({ t: "cast", id: u.id, ability: def.id, from: { ...u.pos }, to: { ...tgtUnit.pos }, books: 0, ranged: true, type: "force" });
+      emit({ t: "arc", from: { ...u.pos }, to: { ...tgtUnit.pos } });
+      emit({ t: "shake", amount: 4 });
+      shoveAway(g, u, tgtUnit, def.param.push, true);
       break;
     }
     case "shove": {
@@ -2850,7 +3178,8 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
   // Staying unseen while working is Fahar's craft. A hero hidden some other way (a relic's cloak) is seen again the
   // moment they do anything but move: otherwise a cloaked healer could mend the party all room and never be a target.
   if (u.side === "hero" && u.hidden && !hasTag(u, "sneak") && !["hide", "dash", "dashAll"].includes(def.kind)) u.hidden = false;
-  if (def.kind !== "attack" && def.kind !== "progClear") log(g, `${u.name} uses ${def.name}.`); // (a Rewrite is the DM's draft, not news)
+  // (a Rewrite is the DM's draft, not news; a leap, a wave, a ray, the gaze and the prism have said their own piece)
+  if (!["attack", "progClear", "jump", "wave", "eyeRay", "gaze", "prism"].includes(def.kind)) log(g, `${u.name} uses ${def.name}.`);
   return null;
 }
 
@@ -3168,6 +3497,7 @@ export function actionShapeError(a: any): string | null {
   if (a.type === "freeAlly") return isWord(a.target) ? null : "Pick an ally.";
   if (a.type === "place") return isCell(a.to) ? null : "Pick a tile.";
   if (a.type === "ready") return typeof a.ready === "boolean" ? null : "That is not an action.";
+  if (a.type === "overwatch" || a.type === "flee") return typeof a.on === "boolean" ? null : "That is not an action.";
   return "That is not an action.";
 }
 
@@ -3235,7 +3565,7 @@ function setupStep(g: Game, u: Unit, a: Extract<Action, { type: "place" | "ready
     }
     return null;
   }
-  if (u.ready) return "You said you were ready. Press Not ready to move again.";
+  if (u.ready) return "You said you were ready. Press Move again to change places.";
   const box = g.room.startBox ?? [];
   if (!box.some((p) => samePos(p, a.to))) return "Start inside the gold square.";
   if (samePos(u.pos, a.to)) return null;
@@ -3261,6 +3591,8 @@ export function applyAction(g: Game, actor: string, a: Action): Result {
     if (!actorOwnsUnit(g, actor, u)) return fail("Not your unit.");
     if (u.down || u.hp <= 0) return fail("That unit is down.");
     if (a.type === "place" || a.type === "ready") { const err = setupStep(g, u, a); return err ? fail(err) : ok(); }
+    // (a stance is not a turn: a hero who has ended theirs can still set one)
+    if (a.type === "overwatch" || a.type === "flee") { const err = stanceStep(g, u, a); return err ? fail(err) : ok(); }
     if (u.side === "hero" && g.phase !== "players") return fail("Not the players' phase.");
     if (u.side === "enemy" && g.phase !== "dm") return fail("Not the DM's phase.");
     if (u.done && u.side === "hero") return fail("That hero already ended their turn.");
@@ -3314,14 +3646,25 @@ export function applyAction(g: Game, actor: string, a: Action): Result {
       const tgt = unitById(g, a.target);
       if (!tgt || !isHero(tgt) || tgt === u || !alive(tgt)) return fail("Pick an ally.");
       if (dist(tgt.pos, u.pos) > 1) return fail("Must be adjacent.");
-      if (!tgt.status.restrained) return fail(`${tgt.name} is not restrained.`);
+      if (!tgt.status.restrained && !tgt.status.asleep) return fail(`${tgt.name} is not restrained.`);
       u.actions--;
+      if (tgt.status.asleep) {
+        // (the beholder's Torpor Ray: shaken awake, they have their turn after all)
+        delete tgt.status.asleep;
+        resetTurn(tgt);
+        emit({ t: "text", pos: tgt.pos, msg: "Shaken awake", color: "#cfe0ff" });
+        emit({ t: "sfx", name: "freed", pos: tgt.pos, id: tgt.id });
+        log(g, `${u.name} shakes ${tgt.name} awake.`);
+      } else {
       delete tgt.status.restrained;
       if (!tgt.done) tgt.moveLeft = Math.max(tgt.moveLeft, Math.ceil(turnSpeed(tgt) * FREED_MOVE));
       emit({ t: "text", pos: tgt.pos, msg: "Freed!", color: "#cfe0ff" });
       emit({ t: "sfx", name: "freed", pos: tgt.pos, id: tgt.id });
       log(g, `${u.name} pulls ${tgt.name} free.`);
+      }
     }
+    // a hero on overwatch answers whatever has just acted where they can reach it
+    if (u.side === "enemy" && (a.type === "move" || a.type === "ability")) overwatchFire(g, u);
     markExplored(g);
     checkEnd(g);
     if (g.phase === "players" && liveHeroes(g).every((h) => h.done)) {
@@ -3429,8 +3772,13 @@ function seedTreasure(g: Game) {
       open.push(p);
     }
   const want = 2 + (rand(g) < 0.5 ? 1 : 0);
+  // Most of it lies in the room's pockets (a blind bore, a burial chamber: Room.nooks), off the way through, so that
+  // going for it is a choice. The rest is anywhere.
+  const tucked = open.filter((p) => r.nooks?.some((k) => dist(k, p) <= 1));
   for (let n = 0; n < want && open.length; n++) {
-    const pos = open.splice(Math.floor(rand(g) * open.length), 1)[0];
+    const from = tucked.length && rand(g) < 0.7 ? tucked : open;
+    const pos = from.splice(Math.floor(rand(g) * from.length), 1)[0];
+    for (const list of [open, tucked]) { const i = list.indexOf(pos); if (i >= 0) list.splice(i, 1); }
     if (r.items.some((i) => dist(i.pos, pos) < 4)) { n--; continue; } // spread them out
     const roll = rand(g);
     const it: Item = { id: newId(g, "it"), pos, kind: roll < 0.6 ? "gold" : roll < 0.9 ? "reagent" : "gem" };
@@ -3488,7 +3836,9 @@ function seedStash(g: Game, n: number) {
 function buildRoom(g: Game, fresh: boolean) {
   const d = g.delve!;
   const kind = d.kinds[d.index];
-  const room = d.site ? generateSite(d.site, d.seed + d.index * 1013, kind, { gun: !!(d.sea && g.campaign.chart?.ship?.gun) }) : generateRoom(d.seed + d.index * 1013, kind, d.index);
+  const hv = hiveMods(g);
+  const room = d.site ? generateSite(d.site, d.seed + d.index * 1013, kind, { gun: !!(d.sea && g.campaign.chart?.ship?.gun) }) : generateRoom(d.seed + d.index * 1013, kind, d.index, hv.mouths);
+  delete d.freeBoss; // (an outcropping's one free boss is for the fight being built)
   g.room = room;
   ensureHeroes(g);
   g.units = g.units.filter((u) => u.side !== "enemy");
@@ -3502,7 +3852,7 @@ function buildRoom(g: Game, fresh: boolean) {
   // restore carried hp between rooms
   if (!fresh) for (const hu of heroes(g)) {
     const carry = (g as any)._carry?.[hu.id];
-    if (carry) { hu.hp = Math.min(hu.maxHp, carry.hp); if (carry.hp <= 0) hu.hp = Math.ceil(hu.maxHp * 0.3); hu.uses = { ...hu.uses, ...carry.keepUses }; }
+    if (carry) { hu.hp = Math.min(hu.maxHp, carry.hp); if (carry.hp <= 0) hu.hp = Math.ceil(hu.maxHp * 0.3); hu.uses = { ...hu.uses, ...carry.keepUses }; if (carry.overwatch) hu.overwatch = true; }
   }
   delete (g as any)._carry;
   // On the overworld, wounds carry from hex to hex: the first room starts with whatever the party walked in with.
@@ -3518,7 +3868,7 @@ function buildRoom(g: Game, fresh: boolean) {
   // 10 + 3 per room with +6 in a boss room and +3 a round late on, which starved room one and flooded the last.)
   g.budget = 14 + 2 * d.index + (kind === "ambush" ? 3 : kind === "elite" ? 4 : kind === "boss" ? 2 : 0) + (d.site ? SITES[d.site]?.budget ?? 0 : ad.budget) + (d.bonus ?? 0);
   if (d.budgets?.[d.index] !== undefined) g.budget = d.budgets[d.index] + (d.bonus ?? 0); // a room of a dungeon at sea: its own number
-  g.income = 2;
+  g.income = 2 + (d.site ? 0 : hv.income); // (Deep Larders, a hive boon: the hive's own rooms only)
   const waves = d.site ? SITES[d.site]?.waves : undefined;
   if (waves) {
     // a fight in waves: each wave brings its own budget, and nothing trickles in between
@@ -3583,7 +3933,7 @@ export function nextRoom(g: Game): Result {
       const ab = ABILITIES[aid];
       if (ab?.perDelve && ab.uses) keepUses[ab.param?.group ?? ab.id] = hu.uses[ab.param?.group ?? ab.id] ?? 0;
     }
-    carry[hu.id] = { hp, keepUses };
+    carry[hu.id] = { hp, keepUses, overwatch: !!hu.overwatch }; // (a stance set in one room stands in the next)
   }
   d.index++;
   if (d.sites) { d.site = d.sites[d.index]; delete d.wave; delete d.waveRound; delete d.waveFresh; delete d.gunFired; } // (a dungeon at sea: its next place, and the swivel gun reloaded)
@@ -3655,7 +4005,7 @@ export function endDmPhase(g: Game): Result {
   EV = []; clearTape();
   if (g.phase !== "dm") return { ok: false, error: "Not the DM's phase.", events: [] };
   for (const w of enemies(g).filter((u) => hasTag(u, "program"))) { autoProgram(g, w); announce(g, w); } // slots the DM left empty fill themselves
-  for (const c of enemies(g).filter((u) => hasTag(u, "gunner") && !u.program?.length)) autoLay(g, c); // (a gun the DM did not lay lays itself)
+  for (const c of enemies(g).filter((u) => hasTag(u, "gunner") && !u.program?.length)) autoLay(g, c); // (a gun the DM did not fire fires itself)
   if (g.delve?.waveFresh) { g.delve.waveFresh--; if (!g.delve.waveFresh) delete g.delve.waveFresh; } // he has had a turn with the wave that came
   // a fanatic that would not fall has had its turn: now it falls
   for (const f of enemies(g).filter((e) => e.stood && e.status.lastStand !== undefined)) {
@@ -3770,7 +4120,20 @@ export type DmAction =
   | { type: "setHp"; id: string; hp: number }
   | { type: "moveUnit"; id: string; pos: Pos }
   | { type: "addBudget"; amount: number }
-  | { type: "healAll" };
+  | { type: "healAll" }
+  /** Spend a one-fight hive boon (hive.ts) on the fight on the board. `id`: the creature, for an Alpha. */
+  | { type: "hiveSpend"; boon: string; id?: string };
+
+/** A fight on a small outcropping: the DM may stand one boss on it for free while he sets it up (his ask of 2026-12-22). */
+export const outcropFight = (g: Game) => g.delve?.site === "outcrop" || g.delve?.sea?.kind === "outcrop";
+/** Is this something the DM could bring to the fight on the board, wherever it is? (The spawn list and the server both ask.) */
+export function spawnAllowed(g: Game, templ: string): boolean {
+  const site = g.delve?.site;
+  if (!site) return !SURFACE_UNITS.includes(templ) || BOSSES.includes(templ);
+  if (siteRoster(site, g.delve?.wave).includes(templ)) return true;
+  if (outcropFight(g) && OUTCROP_BOSSES.includes(templ)) return true;
+  return hiveMods(g).surface && SPAWNABLE.includes(templ); // Surface Brood (a hive boon): the Vir have left the hive
+}
 
 /** A tile at the edge of a surface place: open sand lies beside it. */
 export function atRail(g: Game, pos: Pos) {
@@ -3821,10 +4184,17 @@ export function dmAction(g: Game, a: DmAction): Result {
         if (!tpl || tpl.side !== "enemy") return fail("Unknown creature.");
         // the surface and the hive keep to themselves
         const site = g.delve?.site;
-        if (site && !SITES[site]?.roster.includes(a.templ)) return fail("Nothing of the hive is out here.");
-        if (site && !siteRoster(site, g.delve?.wave).includes(a.templ)) return fail("Not yet: that one comes with a later wave.");
-        if (!site && SURFACE_UNITS.includes(a.templ)) return fail("That belongs to the surface, not the hive.");
-        const boss = BOSSES.includes(a.templ);
+        // (two ways round that: an outcropping's one free boss, and the hive boon that lets the Vir out)
+        const outcropBoss = outcropFight(g) && OUTCROP_BOSSES.includes(a.templ);
+        const abroad = !!site && !outcropBoss && hiveMods(g).surface && SPAWNABLE.includes(a.templ);
+        if (site && !outcropBoss && !abroad && !SITES[site]?.roster.includes(a.templ)) return fail("Nothing of the hive is out here.");
+        if (site && !outcropBoss && !abroad && !siteRoster(site, g.delve?.wave).includes(a.templ)) return fail("Not yet: that one comes with a later wave.");
+        if (!site && SURFACE_UNITS.includes(a.templ) && !BOSSES.includes(a.templ)) return fail("That belongs to the surface, not the hive.");
+        if (outcropBoss) {
+          if (g.phase !== "setup") return fail("An outcropping's boss is stood on it while you set the fight up, not once it has begun.");
+          if (g.units.some((x) => x.id === g.delve!.freeBoss && x.hp > 0)) return fail("An outcropping gets one boss for free, and it is already here. Remove it to choose another.");
+        }
+        const boss = BOSSES.includes(a.templ) || outcropBoss;
         const cost = boss ? 0 : tpl.cost + (a.ambush ? 1 : 0);
         if (g.phase !== "setup" && g.phase !== "dm" && g.phase !== "players") return fail("Not now.");
         if (g.budget < cost) return fail(`Need ${cost} budget.`);
@@ -3835,6 +4205,7 @@ export function dmAction(g: Game, a: DmAction): Result {
         if (a.ambush && !hasTag(u, "program")) { u.ambush = true; } // (the Warden calls its orders out loud: it cannot lie in ambush)
         u.purse = true; // bought by the DM: it has coin on it
         if (u.templ === "lich") dropPhylactery(g, u);
+        if (outcropBoss) { g.delve!.freeBoss = u.id; log(g, `Something has made this rock its own: ${u.name}.`); }
         g.budget -= cost;
         if (g.phase === "setup") {
           const tmpl = TEMPLATES[u.templ];
@@ -3935,6 +4306,36 @@ export function dmAction(g: Game, a: DmAction): Result {
       case "healAll":
         for (const hu of heroes(g)) { hu.hp = hu.maxHp; if (hu.down) { hu.down = false; standClear(g, hu); resetTurn(hu); } }
         break;
+      case "hiveSpend": {
+        // a one-fight hive boon (hive.ts), spent on the fight on the board
+        const m = g.campaign.map;
+        if (!isWord(raw.boon) || !m || hiveCharges(m, a.boon) <= 0) return fail("You have no such boon to spend.");
+        if (g.phase !== "setup" && g.phase !== "dm" && g.phase !== "players") return fail("Not now.");
+        if (a.boon === "hf_swarm") {
+          g.budget += HIVE_RULES.swarm;
+          log(g, `More of them are on their way than there should be (+${HIVE_RULES.swarm} budget).`);
+        } else if (a.boon === "hf_frenzy") {
+          const side = enemies(g).filter((e) => !e.isObject);
+          if (!side.length) return fail("Nothing of yours is on the board to drive into a frenzy.");
+          for (const e of side) e.status.frenzied = HIVE_RULES.frenzyRounds;
+          emit({ t: "banner", text: "FRENZY" });
+          log(g, `A frenzy takes them: everything on the DM's side is ${HIVE_RULES.frenzyAtk} better to hit for ${HIVE_RULES.frenzyRounds} rounds.`);
+        } else if (a.boon === "hf_alpha") {
+          const u = a.id ? unitById(g, a.id) : undefined;
+          if (!u || u.side !== "enemy" || u.hp <= 0) return fail("Select one of your creatures first.");
+          if (u.isObject || hasTag(u, "boss")) return fail("Not a boss, an egg sac or a machine: something that fights.");
+          if (u.alpha) return fail("It is an alpha already.");
+          const more = Math.round(u.maxHp * HIVE_RULES.alphaHp);
+          u.alpha = true;
+          u.maxHp += more;
+          u.hp += more;
+          u.name = `Alpha ${u.name}`;
+          emit({ t: "text", pos: u.pos, msg: "Alpha", color: "#ffd25a", ...(u.ambush || u.hidden ? { dmOnly: true } : {}) });
+          if (!u.ambush && !u.hidden) log(g, `One of them stands taller than the rest: an ${u.name} (+${more} health, ${HIVE_RULES.alphaAtk} better to hit, ${HIVE_RULES.alphaDmg} more damage a hit).`);
+        } else return fail("That boon is not spent in a fight.");
+        m.hiveCharges = { ...(m.hiveCharges ?? {}), [a.boon]: hiveCharges(m, a.boon) - 1 };
+        break;
+      }
     }
     markExplored(g);
     checkEnd(g);

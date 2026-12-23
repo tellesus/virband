@@ -78,7 +78,7 @@ const MAIN = [...MAIN_HEROES];
   check("every one says what it does", all.every((x) => x.name.length > 3 && x.text.length > 8));
   check("every relic has a rarity and a line for the table", RELICS.every((r) => !!r.rarity && r.tabletop.length > 15));
   check("the lich and the Warden each leave a relic of their own", ["lich", "warden"].every((b) => RELICS.some((r) => r.tier === "boss" && r.boss === b)));
-  check("what a relic adds to the bar has a written card", RELICS.flatMap((r) => r.grant ?? []).every((id) => ABILITIES[id].desc.length > 30 && !!ABILITIES[id].uses));
+  check("what a relic adds to the bar has a written card", RELICS.flatMap((r) => r.grant ?? []).every((id) => ABILITIES[id].desc.length > 30 && (!!ABILITIES[id].uses || ABILITIES[id].kind === "prism"))); // (the Prism of Changing is turned as often as its wearer likes)
 }
 
 // ================================================================ 2. each boon, in a bare room
@@ -91,7 +91,7 @@ const MAIN = [...MAIN_HEROES];
   check("Second Surge: Action Surge twice a room", knife.uses.surge === 2 && act(g, knife, "surge").ok && act(g, knife, "surge").ok && !act(g, knife, "surge").ok);
   const e = act(g, knife, "echoPlace", { target: { x: 5, y: 5 } });
   const echo = g.units.find((u) => u.templ === "echo");
-  check("Hardened Echo: the echo has 60 HP", e.ok && echo?.hp === 60 && echo.maxHp === 60, e.error ?? echo?.hp);
+  check("Hardened Echo: the echo has 15 HP", e.ok && echo?.hp === 15 && echo.maxHp === 15, e.error ?? echo?.hp); // (5 without it, since 2026-12-22)
   knife.actions = 1;
   const s = act(g, knife, "shove", { targetUnit: foe.id });
   check("Giant's Heave: a shoved foe lands 6 tiles away", s.ok && foe.pos.x === 9 && foe.pos.y === 3, s.error ?? JSON.stringify(foe.pos));
@@ -99,7 +99,7 @@ const MAIN = [...MAIN_HEROES];
   beginCombat(plain);
   act(plain, k2, "shove", { targetUnit: f2.id });
   act(plain, k2, "echoPlace", { target: { x: 5, y: 5 } });
-  check("...and without the boons it is 4 tiles, one surge, a 30 HP echo", f2.pos.x === 7 && k2.uses.surge === 1 && plain.units.find((u) => u.templ === "echo")?.hp === 30 && k2.mods === undefined);
+  check("...and without the boons it is 4 tiles, one surge, a 5 HP echo", f2.pos.x === 7 && k2.uses.surge === 1 && plain.units.find((u) => u.templ === "echo")?.hp === 5 && k2.mods === undefined);
 }
 // ---- Fahar
 {

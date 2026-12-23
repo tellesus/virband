@@ -24,7 +24,7 @@ const clamp01 = (t: number) => Math.max(0, Math.min(1, t));
 export const HERO_COLOR: Record<string, string> = Object.fromEntries(ROSTER.map((id) => [id, heroColor(id)]));
 
 // ------------------------------------------------------------------ effect state
-interface Anim { path: Pos[]; start: number; per: number; }
+interface Anim { path: Pos[]; start: number; per: number; hop?: number; }
 interface Floater { x: number; y: number; text: string; color: string; start: number; big?: boolean; }
 interface Fx { kind: string; start: number; dur: number; [k: string]: any }
 
@@ -47,6 +47,7 @@ export const R = {
   hpLater: [] as { id: string; at: number; delta: number }[], // wounds and healing already in the view but not yet played
   downAt: new Map<string, number>(), // unit id -> the moment its fall is played
   blink: new Map<string, number>(), // unit id -> the moment it teleports (a standing figure winks out and back)
+  dance: { start: 0, dur: 0 }, // a room won: the heroes' tokens hop and shake for a moment
 };
 /** The pause before each next monster acts when the hive's turn is played back (the DM asked for half a second). */
 export const MONSTER_BEAT = 500;
@@ -165,8 +166,8 @@ export function playEvents(events: any[], units: ViewUnit[]) {
     if (cursor > 0 && e.id && e.t === "down") R.downAt.set(e.id, at);
     switch (e.t) {
       case "move": {
-        const per = e.slide ? 55 : 95;
-        R.anim.set(e.id, { path: e.path, start: at, per });
+        const per = e.leap ? 300 : e.slide ? 55 : 95; // (leap: Knife Handle's jump, one high arc)
+        R.anim.set(e.id, { path: e.path, start: at, per, ...(e.leap ? { hop: 0.75 } : {}) });
         const dur = Math.max(1, e.path.length - 1) * per;
         for (let i = 1; i < e.path.length; i++) R.fx.push({ kind: "dust", x: e.path[i].x, y: e.path[i].y, start: at + i * per, dur: 400 });
         // movement is heard only with recordings: boot steps for heroes, one wet scuttle for the Vir
@@ -284,6 +285,21 @@ export function playEvents(events: any[], units: ViewUnit[]) {
       case "zap": {
         // a spell that lights up a set of tiles: Borc's Sunbeam (op "sun")
         const sun = e.op === "sun", gun = e.op === "gun"; // (gun: the Felis Margarita's swivel gun)
+        if (e.op === "wave" || e.op === "gaze") {
+          // the efreet's Wave of Fire rolls out from him row by row; the beholder's Rotting Gaze is a sick light that hangs
+          const fire = e.op === "wave";
+          const far = (p: Pos) => Math.abs(p.x - e.from.x) + Math.abs(p.y - e.from.y);
+          const rows = new Map<number, Pos[]>();
+          for (const p of e.tiles as Pos[]) { const d = Math.max(Math.abs(p.x - e.from.x), Math.abs(p.y - e.from.y)); rows.set(d, [...(rows.get(d) ?? []), p]); }
+          for (const [d, tl] of rows) R.fx.push({ kind: "zap", tiles: tl, from: e.from, op: e.op, start: at + (fire ? d * 70 : 0), dur: fire ? 520 : 1100, color: e.color ?? (fire ? "#ff7a2a" : "#9be04a") });
+          if (fire) {
+            shakeAt(at, 8, 700);
+            flashScreen(at + 80, "255,150,70", 0.2, 380);
+            for (const p of e.tiles as Pos[]) later(at + far(p) * 60, () => { if (Math.random() < 0.7) spray(p.x, p.y, 4, PARTICLE_COLORS.fire, { speed: 2, life: 620, size: 0.07, glow: true, up: 1.4, grav: -1.2 }); });
+          }
+          cursor += fire ? 620 : 420;
+          break;
+        }
         const bolt = e.op === "breath" || e.op === "strike"; // (a blue dragon's lightning, and the lightning of his hoard)
         R.fx.push({ kind: "zap", tiles: e.tiles, from: e.from, op: e.op, start: at + 120, dur: sun ? 900 : bolt ? 560 : 460, color: e.color ?? "#ffffff" });
         if (bolt) {
@@ -423,6 +439,9 @@ export function playEvents(events: any[], units: ViewUnit[]) {
         cursor += 300;
         break;
       case "cleared":
+        // the party's tokens dance for a moment: they hop and shake where they stand (the DM's ask of 2026-12-22)
+        R.dance = { start: at + 250, dur: 2600 };
+        for (const h of units) if (h.side === "hero" && !h.down && h.templ !== "echo") later(at + 250 + Math.random() * 500, () => spray(h.pos.x, h.pos.y, 10, ["#ffe9a0", "#ffd25a", "#fff6d8", HERO_COLOR[h.templ] ?? "#8ee"], { speed: 3, life: 900, size: 0.06, glow: true, up: 2.2 }));
         R.banner = { text: "ROOM CLEARED", start: at };
         sfxAt("banner", at, "banner-cleared");
         break;
@@ -463,7 +482,7 @@ export function displayPos(u: ViewUnit, t: number): { x: number; y: number; done
   const i = Math.floor(f);
   const k = f - i;
   const p0 = a.path[i], p1 = a.path[i + 1];
-  return { x: lerp(p0.x, p1.x, k), y: lerp(p0.y, p1.y, k) - Math.sin(k * Math.PI) * 0.12, done: false };
+  return { x: lerp(p0.x, p1.x, k), y: lerp(p0.y, p1.y, k) - Math.sin(k * Math.PI) * (a.hop ?? 0.12), done: false };
 }
 
 // ------------------------------------------------------------------ tiles
@@ -1634,6 +1653,34 @@ export function drawToken(ctx: CanvasRenderingContext2D, templ: string, cx: numb
       ctx.beginPath(); ctx.moveTo(face * s * 0.28, s * 0.3); ctx.lineTo(face * s * 0.42, -s * 0.46); ctx.stroke();
       break;
     }
+    case "beholder": {
+      // an eye tyrant the hive got into: a bloated ball of chitin, one great eye gone the hive's green, a maw of
+      // needles, ten stalks that never stop moving, and grubs crawling over all of it
+      ctx.save(); ctx.scale(1.8, 1.8);
+      const fl = Math.sin(t / 600) * s * 0.03;
+      ctx.translate(0, -s * 0.06 + fl); // it floats
+      for (let i = 0; i < 10; i++) {
+        const a = -Math.PI * 0.08 - (i / 9) * Math.PI * 0.84, sw = Math.sin(t / 380 + i * 1.3) * 0.16;
+        const x0 = Math.cos(a) * s * 0.24, y0 = Math.sin(a) * s * 0.24;
+        const x1 = Math.cos(a + sw) * s * (0.44 + (i % 3) * 0.04), y1 = Math.sin(a + sw) * s * (0.44 + (i % 3) * 0.04);
+        ctx.strokeStyle = "#3d4a1e"; ctx.lineWidth = s * 0.045; ctx.lineCap = "round";
+        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo((x0 + x1) / 2 + Math.sin(t / 300 + i) * s * 0.05, (y0 + y1) / 2, x1, y1); ctx.stroke();
+        circ(ctx, x1, y1, s * 0.045, "#e8e3c0", "#1a1c08", 1);
+        circ(ctx, x1, y1, s * 0.02, ["#e79bff", "#e8e3d0", "#b07cff", "#8fb24a", "#7d5aa8", "#cfe8ff", "#9bb8ff", "#c9a25a", "#9be04a", "#d24a6a"][i]);
+      }
+      circ(ctx, 0, 0, s * 0.28, "#5a6a2a", "#12160a", 2);
+      ctx.fillStyle = "rgba(20,26,8,0.45)"; // plates of chitin
+      for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.ellipse(-s * 0.14 + i * s * 0.09, s * 0.13, s * 0.05, s * 0.09, 0.3 * (i - 1.5), 0, TAU); ctx.fill(); }
+      circ(ctx, face * s * 0.03, -s * 0.07, s * 0.12, "#efe9c8", "#12160a", 1.5); // the great eye
+      circ(ctx, face * s * 0.05, -s * 0.07, s * 0.07, "#9be04a", "#2a3a0a", 1);
+      ctx.fillStyle = "#0a0c04"; ctx.beginPath(); ctx.ellipse(face * s * 0.055, -s * 0.07, s * 0.018, s * 0.055, 0, 0, TAU); ctx.fill(); // a slit pupil
+      ctx.fillStyle = "#1a0a0a"; ctx.beginPath(); ctx.ellipse(face * s * 0.02, s * 0.13, s * 0.15, s * 0.05 + Math.abs(Math.sin(t / 700)) * s * 0.02, 0, 0, TAU); ctx.fill(); // the maw
+      ctx.fillStyle = "#efe6a8";
+      for (let i = 0; i < 6; i++) { const tx = face * s * 0.02 - s * 0.12 + i * s * 0.048; ctx.beginPath(); ctx.moveTo(tx - s * 0.014, s * 0.1); ctx.lineTo(tx + s * 0.014, s * 0.1); ctx.lineTo(tx, s * 0.15); ctx.fill(); }
+      for (let i = 0; i < 7; i++) circ(ctx, Math.sin(t / 420 + i * 2.1) * s * 0.22, Math.cos(t / 360 + i * 1.3) * s * 0.2, s * 0.02, "#efe6a8"); // grubs
+      ctx.restore();
+      break;
+    }
     default:
       circ(ctx, 0, 0, s * 0.3, "#888");
   }
@@ -1879,6 +1926,8 @@ export interface Ui {
   /** What the Clockwork Warden has announced: each instruction's locked tiles, painted until it runs. `slot` is its place in the order. */
   programs?: { tiles: Pos[]; label: string; slot: number }[] | null;
   placeLabel?: string | null;
+  /** DM only: hidden heroes that the monster he has selected cannot notice from where it stands. They pulse red. */
+  unseen?: Set<string> | null;
   dmFogDim?: boolean;
   myHeroId?: string | null;
   role?: string;
@@ -1927,6 +1976,7 @@ function knownBox(room: NonNullable<View["room"]>) {
 export const PROGRAM_COL = ["#ffb347", "#6fd8ff"];
 const STATUS_COL: Record<string, string> = {
   withdrawal: "#c8a040", burning: "#ff7a3a", slowed: "#7fd0ff", restrained: "#d9a8ff", frightened: "#ff8ad8", corroded: "#9be04a", guided: "#fff3a8",
+  asleep: "#9bb8ff", charmed: "#e79bff", gazed: "#9be04a", frenzied: "#ff5a3a",
   blessed: "#ffe066", haste: "#fff07a", frostbitten: "#9bdcff", blinded: "#c9b38a", prone: "#aaa", challenged: "#ffd25a", sunk: "#c9a060", revealed: "#8ee", rooted: "#8fe060",
 };
 
@@ -2281,6 +2331,13 @@ export function draw(cv: HTMLCanvasElement, view: View | null, ui: Ui, t: number
     if (hu && t < hu) continue;
     const dp = displayPos(u, t);
     const nd = nudgeOf(u.id, t);
+    // a room won: each hero still standing hops and shakes, a little out of step with the others
+    const dk = (t - R.dance.start) / (R.dance.dur || 1);
+    if (dk > 0 && dk < 1 && u.side === "hero" && !u.down && u.templ !== "echo") {
+      const ph = hid(u.id) * TAU, env = Math.sin(dk * Math.PI) ** 0.5;
+      nd.x += Math.sin(dk * 34 + ph) * 0.07 * env;
+      nd.y -= Math.abs(Math.sin(dk * 19 + ph)) * 0.24 * env;
+    }
     const cx = (dp.x + nd.x) * ts + ts / 2, cy = (dp.y + nd.y) * ts + ts / 2;
     // what is shown lags the view while a turn is still being played back: a hero stands until its fall is shown
     const down = !!u.down && !((R.downAt.get(u.id) ?? 0) > t);
@@ -2317,6 +2374,17 @@ export function draw(cv: HTMLCanvasElement, view: View | null, ui: Ui, t: number
         ctx.beginPath(); ctx.ellipse(cx, by, bw, bh, 0, 0, TAU); ctx.stroke();
         ctx.globalAlpha = 1;
       }
+    }
+    // the DM has a monster selected that cannot tell this hidden hero is there: they pulse red
+    if (ui.unseen?.has(u.id)) {
+      const pulse = 0.5 + 0.5 * Math.sin(t / 150);
+      const g2 = ctx.createRadialGradient(cx, cy, ts * 0.1, cx, cy, ts * 0.75);
+      g2.addColorStop(0, `rgba(255,40,40,${0.2 + 0.4 * pulse})`); g2.addColorStop(1, "rgba(255,40,40,0)");
+      ctx.fillStyle = g2; ctx.beginPath(); ctx.arc(cx, cy, ts * 0.75, 0, TAU); ctx.fill();
+      ctx.strokeStyle = `rgba(255,70,70,${0.45 + 0.55 * pulse})`; ctx.lineWidth = Math.max(2, ts * 0.07);
+      ctx.beginPath(); ctx.ellipse(cx, cy + ts * 0.28, ts * (0.44 + 0.05 * pulse), ts * (0.2 + 0.02 * pulse), 0, 0, TAU); ctx.stroke();
+      ctx.fillStyle = `rgba(255,110,110,${0.6 + 0.4 * pulse})`; ctx.font = `bold ${Math.floor(ts * 0.22)}px Cinzel, Georgia`; ctx.textAlign = "center";
+      ctx.fillText("unseen", cx, cy + ts * 0.62);
     }
     // a protective aura (Zaxon)
     if (u.tags.includes("aura") && !down) {
@@ -2438,6 +2506,13 @@ export function draw(cv: HTMLCanvasElement, view: View | null, ui: Ui, t: number
       if (u.hidden) { ctx.fillStyle = "#ccd"; ctx.font = `${Math.floor(ts * 0.22)}px Cinzel, Georgia`; ctx.textAlign = "center"; ctx.fillText("hidden", cx, by - 3); }
     }
     if (down) { ctx.fillStyle = "#e66"; ctx.font = `bold ${Math.floor(ts * 0.28)}px Cinzel, Georgia`; ctx.textAlign = "center"; ctx.fillText("DOWN", cx, cy - ts * 0.35); }
+    // stances and marks: a hero on overwatch, a hero calling to flee, an Alpha (a hive boon)
+    if (!down && (u.overwatch || u.flee || u.alpha || u.status.asleep)) {
+      ctx.font = `${Math.floor(ts * 0.26)}px Georgia`; ctx.textAlign = "center";
+      const marks = [u.overwatch ? "👁" : "", u.flee ? "🏃" : "", u.alpha ? "♛" : "", u.status.asleep ? "💤" : ""].filter(Boolean).join("");
+      ctx.fillStyle = u.alpha ? "#ffd25a" : "#ffe9a0";
+      ctx.fillText(marks, cx - ts * 0.3, cy - ts * 0.3);
+    }
     if (view.role === "dm" && u.side === "enemy" && u.ambush) { ctx.fillStyle = "#c8a0ff"; ctx.font = `${Math.floor(ts * 0.22)}px Cinzel, Georgia`; ctx.textAlign = "center"; ctx.fillText("ambush", cx, cy + ts * 0.5); }
     if (ui.sel !== u.id && !u.done && u.side === "hero" && view.phase === "players" && !down && u.templ !== "echo") {
       ctx.fillStyle = "#ffd25a"; ctx.beginPath(); ctx.arc(cx + ts * 0.35, cy - ts * 0.35, ts * 0.06, 0, TAU); ctx.fill();

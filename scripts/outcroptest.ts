@@ -104,7 +104,8 @@ function clearing(g: Game): Pos {
   g.budget = 99;
   const c = clearing(g);
   check("the DM can bring all six: three of earth, three of fire", ROSTER.length === 6 && ROSTER.every((t, i) => dmAction(g, { type: "spawn", templ: t, pos: { x: c.x - 2 + (i % 3) * 2, y: c.y - 1 + Math.floor(i / 3) * 2 } } as any).ok));
-  check("nothing of the hive, of the pirates or of the hydra's kind", ["maggotling", "champion", "lich", "pirate", "captain", "hydra", "hatchling"].every((t) => !dmAction(g, { type: "spawn", templ: t, pos: { x: c.x, y: c.y } } as any).ok));
+  // (a boss is another matter since 2026-12-22: the DM may stand one on an outcropping for free, see scripts/newrulestest.ts)
+  check("nothing of the hive's rank and file, of the pirates or of the hydra's brood", ["maggotling", "champion", "pirate", "captain", "hatchling"].every((t) => !dmAction(g, { type: "spawn", templ: t, pos: { x: c.x, y: c.y } } as any).ok));
   check("nor the hive's traps and ground", !dmAction(g, { type: "trap", kind: "barbs", pos: c } as any).ok && !dmAction(g, { type: "terrain", kind: "quicksand", pos: c } as any).ok);
   const sandAt = { x: 0, y: 0 };
   check("in setup, what flies or wades can be stood in the open sand; nothing else can", dmAction(g, { type: "spawn", templ: "dustmephit", pos: { x: 0, y: 0 } } as any).ok && dmAction(g, { type: "spawn", templ: "earthel", pos: { x: 1, y: 0 } } as any).ok && ["xorn", "magmin", "fireel", "salamander"].every((t) => !dmAction(g, { type: "spawn", templ: t, pos: { x: 2, y: 0 } } as any).ok) && tile(g, sandAt).t === "dune");

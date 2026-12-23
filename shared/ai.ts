@@ -1,9 +1,9 @@
 import type { Game, GameEvent, Pos, Unit } from "./types";
 import { ABILITIES, TEMPLATES } from "./data";
 import {
-  adaptationBonus, alive, applyAction, autoProgram, bestGunLine, breathTiles, canEndAt, dist, enemies, hasTag, los, partyUnits, phylacteryOf, reachable, stepCost, tileAt,
+  adaptationBonus, alive, applyAction, autoProgram, bestGunLine, breathTiles, canEndAt, dist, enemies, gridOf, hasTag, los, partyUnits, phylacteryOf, reachable, stepCost, tileAt,
 } from "./engine";
-import { GLITCH_ACT } from "./program";
+import { DIRS, GLITCH_ACT, laneTiles } from "./program";
 
 // Simple but not-stupid autopilot for ordinary Vir. The DM drives bosses by hand.
 
@@ -74,7 +74,70 @@ function echoBait(g: Game, u: Unit, attacks: string[]): Unit | null {
 }
 
 function attackAbilityFor(u: Unit, maxRange?: number): string[] {
-  return TEMPLATES[u.templ].abilities.filter((id) => ABILITIES[id].kind === "attack");
+  // (a blow with a limited number of uses, like a boss's Backhand, is not its plain attack: see the boss's own branch)
+  return TEMPLATES[u.templ].abilities.filter((id) => ABILITIES[id].kind === "attack" && !ABILITIES[id].param?.push);
+}
+
+/**
+ * Which way to send something that goes out in a band (the efreet's Wave of Fire, the beholder's Rotting Gaze): the
+ * direction with the most of the party in it. Returns a tile on that side to aim at, and how many it would catch.
+ */
+function bestBand(g: Game, u: Unit, abilityId: string): { at: Pos; n: number } | null {
+  const p = ABILITIES[abilityId].param;
+  let best: { at: Pos; n: number } | null = null;
+  for (let dir = 0; dir < 4; dir++) {
+    const tiles = laneTiles(u.pos, dir, gridOf(g), p.half ?? 1, p.len);
+    const n = partyUnits(g).filter((h) => !h.hidden && !h.burrowed && tiles.some((q) => q.x === h.pos.x && q.y === h.pos.y)).length;
+    if (n && (!best || n > best.n)) best = { at: { x: u.pos.x + DIRS[dir].x, y: u.pos.y + DIRS[dir].y }, n };
+  }
+  return best;
+}
+
+/**
+ * The Infested Beholder on its own: its great eye first, then three different rays at whoever it can see, each ray on
+ * the hero it suits best, and then it floats back out of reach. It bites only when cornered with no ray left to fire.
+ */
+function beholderTurn(g: Game, u: Unit, run: Runner) {
+  const seen = () => targetable(g, u).filter((h) => dist(h.pos, u.pos) <= 12 && los(g, u.pos, h.pos));
+  const nearest = chooseTarget(g, u, targetable(g, u)) ?? chooseTarget(g, u, partyUnits(g));
+  if (!nearest) return;
+  if (!seen().length && u.moveLeft > 0) approach(run, nearest, 9, true, 3);
+  if (u.bonus > 0) { const band = bestBand(g, u, "rotGaze"); if (band) run.act({ type: "ability", ability: "rotGaze", target: band.at }); }
+  const hitOn = new Map<string, number>();
+  for (let guard = 0; guard < 6 && u.actions > 0 && alive(u) && g.phase === "dm"; guard++) {
+    const pool = seen();
+    if (!pool.length) break;
+    let best: { id: string; h: Unit; s: number } | null = null;
+    for (const id of TEMPLATES[u.templ].abilities) {
+      const def = ABILITIES[id];
+      if (def.kind !== "eyeRay" || u.raysUsed?.includes(id)) continue;
+      for (const h of pool) {
+        const held = !!(h.status.restrained || h.status.asleep);
+        const friendNear = partyUnits(g).some((o) => o !== h && dist(o.pos, h.pos) <= 2);
+        let s = 0;
+        switch (def.param.ray) {
+          case "dissolve": s = 9 + h.hp / h.maxHp * 2; break; // the big one, at whoever has the most left
+          case "hatch": s = 8 + (h.hp <= 70 ? 6 : 0); break; // at whoever it might finish
+          case "wither": s = 5 + (u.hp < u.maxHp * 0.7 ? 7 : 0); break;
+          case "torpor": s = held ? 0 : 7.5; break;
+          case "cocoon": s = held ? 0 : 7; break;
+          case "whisper": s = h.status.charmed ? 0 : friendNear ? 7 : 2; break;
+          case "fling": s = 4 + (dist(h.pos, u.pos) <= 3 ? 6 : 0); break; // to get them off it
+          case "dread": s = h.status.frightened ? 1 : 5.5; break;
+          case "chitin": s = h.status.corroded ? 1 : 5; break;
+          case "mire": s = h.status.sunk ? 1 : 4.5; break;
+        }
+        s -= (hitOn.get(h.id) ?? 0) * 2.5; // (spread over the party, not all three on one hero)
+        if (s > 0 && (!best || s > best.s)) best = { id, h, s };
+      }
+    }
+    if (!best) break;
+    if (!run.act({ type: "ability", ability: best.id, targetUnit: best.h.id })) { u.raysUsed = [...(u.raysUsed ?? []), best.id]; continue; }
+    hitOn.set(best.h.id, (hitOn.get(best.h.id) ?? 0) + 1);
+  }
+  const beside = partyUnits(g).find((h) => dist(h.pos, u.pos) <= 1);
+  if (beside && u.actions > 0) run.act({ type: "ability", ability: "beholderBite", targetUnit: beside.id });
+  if (u.moveLeft > 0 && partyUnits(g).some((h) => dist(h.pos, u.pos) <= 3) && !u.status.restrained) approach(run, nearest, 9, true, 4);
 }
 
 class Runner {
@@ -194,6 +257,7 @@ export function autoActUnit(g: Game, u: Unit, force = false): GameEvent[] {
   let guard = 0;
   let usedAoe = false;
   let grasped = false;
+  let waved = false, hurled = false;
   if (ai === "warden") {
     // The Warden on its own: a step toward the party (only while nothing is queued, since its shapes are measured from
     // where it stands), its glitch if the hive has its gears, and then it writes its own program.
@@ -208,6 +272,7 @@ export function autoActUnit(g: Game, u: Unit, force = false): GameEvent[] {
     u.actions = 0; u.moveLeft = 0;
     return run.events;
   }
+  if (ai === "beholder") { beholderTurn(g, u, run); return run.events; }
   if (ai === "gunner") {
     // a gun crew does not leave its gun: it lays it on the line across the deck with the most of the party on it
     if (!u.program?.length && u.actions > 0) { const at = bestGunLine(g, u); if (at) run.act({ type: "ability", ability: "broadside", target: at }); }
@@ -311,8 +376,22 @@ export function autoActUnit(g: Game, u: Unit, force = false): GameEvent[] {
       }
     }
 
+    // --- the efreet's Wave of Fire: down whichever side of him has two or more of the party in its path
+    const wave = TEMPLATES[u.templ].abilities.find((id) => ABILITIES[id].kind === "wave" && (u.uses[id] ?? 0) > 0);
+    if (wave && u.actions > 0 && !waved) {
+      const band = bestBand(g, u, wave);
+      if (band && band.n >= 2) { waved = true; if (run.act({ type: "ability", ability: wave, target: band.at })) continue; }
+    }
+
+    // --- a boss's throw (the Maw's Backhand): once a turn, at whoever it is after, when they are in reach
+    const hurl = TEMPLATES[u.templ].abilities.find((id) => ABILITIES[id].kind === "attack" && ABILITIES[id].param?.push && (u.uses[id] ?? 0) > 0);
+    if (hurl && u.actions > 0 && !hurled && inRangeLos(g, u, target, hurl)) {
+      hurled = true;
+      if (run.act({ type: "ability", ability: hurl, targetUnit: target.id })) continue;
+    }
+
     // --- boss/caster area attacks
-    if ((ai === "caster" || ai === "boss" || ai === "lich" || ai === "bruiser") && u.actions > 0 && !usedAoe) {
+    if ((ai === "caster" || ai === "boss" || ai === "lich" || ai === "bruiser" || (ai === "dragon" && !u.burrowed)) && u.actions > 0 && !usedAoe) {
       const aoes = TEMPLATES[u.templ].abilities.filter((id) => ["aoe", "aoeSelf"].includes(ABILITIES[id].kind) && (u.uses[ABILITIES[id].param?.group ?? id] ?? 1) > 0);
       let done = false;
       for (const id of aoes) {

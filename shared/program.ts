@@ -89,12 +89,12 @@ export function programShape(op: string, p: any, from: Pos, target: Pos | undefi
  * side of it, each running to its own first rock. A lane that meets a tall wall strikes it (and whoever is up on it)
  * and stops there. Nothing at all if the middle lane is blocked at once. The server and the aiming preview both use this.
  */
-export function laneTiles(from: Pos, dir: number, grid: Grid, half = 1): Pos[] {
+export function laneTiles(from: Pos, dir: number, grid: Grid, half = 1, len = 98): Pos[] {
   const d = DIRS[dir], side = { x: -d.y, y: d.x };
   const lane = (k: number): Pos[] => {
     const ox = from.x + side.x * k, oy = from.y + side.y * k, out: Pos[] = [];
     if (k !== 0 && (grid.solid(ox, oy) || grid.tall(ox, oy))) return out; // no room beside him for that lane to start
-    for (let i = 1; i < 99; i++) {
+    for (let i = 1; i <= len; i++) { // (`len`: a wave that runs so far and no farther; a beam runs to the rock)
       const x = ox + d.x * i, y = oy + d.y * i;
       if (grid.solid(x, y)) break;
       out.push({ x, y });

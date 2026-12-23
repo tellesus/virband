@@ -24,6 +24,7 @@ import { autoActAll, autoActUnit } from "../shared/ai";
 import { chartBuy, chartGamble, chartJelly, shareJelly, waitWithdrawal } from "../shared/shop";
 import { ABILITIES, PARTY_MAX, ROSTER, SITES, TEMPLATES, allAbilities } from "../shared/data";
 import { makeView } from "../shared/view";
+import { takeHiveBoon } from "../shared/hive";
 import type { Campaign, Game, GameEvent, LoreCard } from "../shared/types";
 
 const ROOT = path.resolve(__dirname, "..");
@@ -520,6 +521,17 @@ function handle(c: Client, msg: any) {
       broadcast(events);
       return;
     }
+    // ---- the hive's own boons (hive.ts): the DM takes one each time the party is handed theirs
+    case "hiveBoon": {
+      // (on the map or the chart, or with a fight on the board: a lasting boon then counts for whatever arrives from now on)
+      if (c.role !== "dm") return reply("DM only.");
+      snapshot();
+      const r = takeHiveBoon(game.campaign.map, String(msg.boon));
+      if (!r.ok) { takeBack(r.error); return reply(r.error); }
+      saveCampaign();
+      broadcast(events);
+      return;
+    }
     // ---- what gold buys in port, the tables, and royal jelly (shop.ts): the table's business, like sailing
     case "chartBuy":
     case "chartDragon":
@@ -714,6 +726,7 @@ function handle(c: Client, msg: any) {
       const res = dmAction(game, msg.action as DmAction);
       if (!res.ok) { takeBack(res.error); return reply(res.error); }
       events.push(...res.events);
+      if (msg.action?.type === "hiveSpend") saveCampaign(); // (a charge spent is spent, whatever becomes of the fight)
       afterChange();
       broadcast(events);
       return;
