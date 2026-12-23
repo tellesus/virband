@@ -8,8 +8,13 @@
     "start": "node scripts/build.mjs && tsx server/index.ts",
     "server": "tsx server/index.ts",
     "sim": "tsx scripts/sim.ts",
-    "check": "tsc --noEmit",
-    "test": "node scripts/test-all.mjs"
+    "check": "tsc --noEmit && wrangler types worker/worker-configuration.d.ts && tsc --noEmit -p worker",
+    "test": "node scripts/test-all.mjs",
+    "cloud:dev": "node scripts/cf-build.mjs && wrangler dev --port 8787",
+    "cloud:deploy": "node scripts/cloud.mjs deploy",
+    "cloud:links": "node scripts/cloud.mjs links",
+    "cloud:pull": "node scripts/cloud.mjs pull",
+    "cloud:push": "node scripts/cloud.mjs push"
   },
   "dependencies": {
     "ws": "^8.23.0"
@@ -19,6 +24,7 @@
     "@types/ws": "^8.18.2",
     "esbuild": "^0.28.2",
     "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "wrangler": "^4.177.0"
   }
 }

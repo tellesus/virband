@@ -110,6 +110,47 @@ function toast(text: string) {
 
 // A small in-page question window (instead of the browser's own pop-up, which looks foreign and blocks the page).
 type AskBtn = { label: string; cls?: string; hint?: string; fn?: () => void };
+/** The DM keeps the whole game as one file (the campaign, whatever is running, the lore cards). */
+async function downloadSave() {
+  try {
+    const r = await fetch("/save", { headers: { "x-dm-token": dmToken ?? "" } });
+    if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? "the server said " + r.status);
+    const d = new Date(), two = (n: number) => String(n).padStart(2, "0");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([await r.text()], { type: "application/json" }));
+    a.download = `virband-save-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  } catch (e: any) {
+    toast("The save could not be downloaded: " + (e?.message ?? e));
+  }
+}
+/** ...and puts such a file in place of the game that is here. */
+function loadSave() {
+  const pick = document.createElement("input");
+  pick.type = "file";
+  pick.accept = ".json,application/json";
+  pick.onchange = async () => {
+    const file = pick.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    const put = async (freeSeats: boolean) => {
+      try {
+        const r = await fetch("/save" + (freeSeats ? "?seats=free" : ""), { method: "POST", headers: { "x-dm-token": dmToken ?? "", "content-type": "application/json" }, body: text });
+        const out = await r.json().catch(() => null);
+        toast(r.ok ? "The save is loaded." : "The save was not loaded: " + (out?.error ?? "the server said " + r.status));
+      } catch (e: any) {
+        toast("The save was not loaded: " + (e?.message ?? e));
+      }
+    };
+    ask("Load this save?", `${escHtml(file.name)} takes the place of the game that is here: the campaign, anything that is running, and the lore cards. The game it replaces is kept once on the server, in case this is the wrong file.`, [
+      { label: "Load it, seats empty", cls: "danger", hint: "For a save from another address. Everyone picks their hero again.", fn: () => put(true) },
+      { label: "Load it, seats kept", cls: "danger", hint: "For a backup of this same game: each player keeps their hero.", fn: () => put(false) },
+      { label: "Cancel" },
+    ]);
+  };
+  pick.click();
+}
 function ask(title: string, text: string, buttons: AskBtn[]) {
   const el = $("ask");
   el.innerHTML = `<div class="askbox"><h1>${title}</h1><div class="sub">${text}</div><div class="askopts">` +
@@ -1651,7 +1692,7 @@ function renderOverlay() {
       h += `<h2>Or a fight on the Dune Sea</h2>` + Object.entries(SITES).filter(([, s]) => !s.hidden).map(([k, s]) => `<div style="margin-bottom:6px"><button class="btn go" data-site="${k}"${k === "deck" ? ` id="startDeck"` : ""}>${s.button}</button> <span class="sub">${s.blurb}</span></div>`).join("")
         + `<div class="sub">Each is one fight on its own: not part of any hive map, and the hive learns nothing from it. Gold and tonics are the party's real ones.</div>`;
       if (v.delvesCompleted || v.adaptations.length) h += `<h2>The Hive Remembers</h2>` + (v.adaptations.length ? v.adaptations.map((a) => `<div class="adapt"><b>${a.name}</b>: ${a.desc}</div>`).join("") : `<div class="sub">No adaptations yet.</div>`);
-      h += `<div style="margin-top:14px"><button class="btn small danger" id="resetCamp">Reset campaign</button></div>`;
+      h += `<div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn small" id="saveOut" title="Downloads the whole game as one file: the campaign, whatever is running, and the lore cards. Keep it as a backup, or load it into the game on another machine.">Download the save</button><button class="btn small" id="saveIn" title="Puts a downloaded save in place of the game that is here.">Load a save…</button><span style="flex:1"></span><button class="btn small danger" id="resetCamp">Reset campaign</button></div>`;
     } else {
       // "every open hero": the party's free heroes; with no fixed party, the free main characters first, until four are picked
       const open = (lock ?? ROSTER).filter((id) => !mine.includes(id) && (!taken[id] || taken[id] === "DM"));
@@ -1690,6 +1731,8 @@ function renderOverlay() {
     const mo = document.getElementById("mapOpen"); if (mo) mo.onclick = () => send({ type: "mapOpen" });
     const cn = document.getElementById("chartNew"); if (cn) cn.onclick = () => send({ type: "chartNew" });
     const co = document.getElementById("chartOpen"); if (co) co.onclick = () => send({ type: "chartOpen" });
+    const so = document.getElementById("saveOut"); if (so) so.onclick = downloadSave;
+    const si = document.getElementById("saveIn"); if (si) si.onclick = loadSave;
     const rc = document.getElementById("resetCamp");
     if (rc) rc.onclick = () => ask("Erase the whole campaign?", "Stats, loot and the hive's memory are wiped. This can't be undone.", [
       { label: "Erase campaign", cls: "danger", fn: () => send({ type: "resetCampaign" }) },

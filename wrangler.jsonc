@@ -1,0 +1,18 @@
+// Virband on Cloudflare: one Worker that serves the pages, pictures and sounds from site/ (built by
+// scripts/cf-build.mjs) and one Durable Object, the game table, that holds the game and the players' connections.
+// The game on this PC (start.bat) does not use this file.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "virband",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./site" },
+  "durable_objects": {
+    "bindings": [{ "name": "TABLE", "class_name": "GameTable" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["GameTable"] }],
+  // The DM's link ends in this. `npm run cloud:deploy` sets it from saves/cloud-secrets.json; it is never written here.
+  "secrets": { "required": ["DM_TOKEN"] },
+  // Logs are kept (who joined and left, and any error). The DM's link is never written into them.
+  "observability": { "enabled": true, "redact_query_string": true }
+}

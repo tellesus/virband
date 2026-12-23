@@ -5,3 +5,8 @@ saves-test/
 backups/
 *.log
 room-gallery.html
+# Cloudflare: the gathered site, Wrangler's local state, and the local DM token for `npm run cloud:dev`
+site/
+.wrangler/
+.dev.vars
+worker/worker-configuration.d.ts

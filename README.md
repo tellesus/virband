@@ -63,6 +63,30 @@ If the server stops mid-session, start it again: it comes back in the same room,
 to their own hero. Only Undo history is lost. (A hero is remembered per web address, so if the tunnel link changes after a restart,
 players open the new link and pick their hero again in the "Rejoin the delve" window.) To end a delve early, use **Abandon delve** (see DM tools).
 
+## Run it online, without this PC (Cloudflare)
+
+The game can also live on Cloudflare: one permanent link, no tunnel, and the DM's PC can be off. It is the same game:
+`server/table.ts` holds the table (seats, messages, saves) and is run by `server/index.ts` on this PC and by
+`worker/index.ts` on Cloudflare, where one Durable Object holds the game and the players' connections and keeps the
+saves in its own storage. The pictures, sounds and built client are served as plain files from `site/`.
+
+- **Once:** make a free Cloudflare account, then sign this PC in with `npx wrangler login`.
+- **Put the game online, or update it:** double-click `cloud-deploy.bat` (`npm run cloud:deploy`). It builds the
+  site, uploads what changed and prints the players' link and the DM's link. The DM's token for the online game is
+  made the first time and kept in `saves/cloud-secrets.json`; `npm run cloud:links` prints the links again.
+- **Move this PC's game online:** `npm run cloud:push` puts `saves/` and `lore.json` in place of the online game
+  (it first keeps a copy of the online one). Seats are emptied, because a seat belongs to a page at one address;
+  add `-- --keep-seats` to keep them.
+- **Back up the online game:** double-click `cloud-backup.bat` (`npm run cloud:pull`). The saves land in
+  `saves/cloud-backups/<when>/`: `save.json` is the whole of it, the other three are the files this PC's game uses.
+- **From the DM's page:** in the lobby, **Download the save** and **Load a save…** do the same by hand, on either
+  kind of server.
+- **Try the Cloudflare version on this PC:** `npm run cloud:dev`, then http://localhost:8787/?dm=localdm (the token
+  is in `.dev.vars`; its saves are in `.wrangler/`).
+
+The two games are separate: playing on one does not change the other until a save is pushed, pulled or loaded.
+The online game's logs (who joined and left, any error) are in the Cloudflare dashboard under the Worker `virband`.
+
 ## The hive map (the campaign)
 The Vir are feeding **primordium** into a device at the heart of the hive. It holds a portal to Mechanus open, and through it
 they beam accelerated time: that is why the hive breeds and adapts so fast. Take the **Primordium Heart** and the portal shuts,
