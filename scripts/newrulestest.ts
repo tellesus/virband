@@ -1,12 +1,12 @@
 // Rule checks for the DM's list of 2026-12-22: the 5 HP echo, Knife Handle's leap, overwatch, fleeing, captains and gun
-// crews, the Efreet's wave, the bosses' throws, the Infested Beholder, an outcropping's free boss, the hive's own
+// crews, the Efreet's wave, the bosses' throws, the Vir Auditor, an outcropping's free boss, the hive's own
 // boons (and Surface Brood), and the Prism of Changing.
 // Run:  npx tsx scripts/newrulestest.ts
 import {
   ELEMENTS, FLEE, MAGMA, applyAction, beginCombat, damage, dmAction, endDmPhase, endPlayersPhase, enemies, heal, heroes, hitBonus, liveHeroes,
-  newGame, spawnUnit, startDelve, startSurface,
+  newGame, spawnAllowed, spawnUnit, startDelve, startSurface,
 } from "../shared/engine";
-import { ABILITIES, BOSSES, MAIN_HEROES, OUTCROP_BOSSES, SPAWNABLE, TEMPLATES, kitOf } from "../shared/data";
+import { ABILITIES, BOSSES, MAIN_HEROES, OUTCROP_BOSSES, SPAWNABLE, SUMMONED, TEMPLATES, kitOf } from "../shared/data";
 import { autoActUnit } from "../shared/ai";
 import { HIVE_BOONS, HIVE_RULES, hiveOwed, takeHiveBoon } from "../shared/hive";
 import { mapBegin, newMap } from "../shared/overworld";
@@ -253,30 +253,30 @@ const toDm = (g: Game) => { if (g.phase === "players") endPlayersPhase(g); };
   check("the Matriarch's Tail Sweep throws everyone near her 3 tiles away", r2.ok && knife.pos.x === 23 && fahar.pos.x === 13, r2.error ?? `${knife.pos.x} ${fahar.pos.x}`);
 }
 
-// ================================================================ the Infested Beholder
+// ================================================================ the Vir Auditor
 {
-  const t = TEMPLATES.beholder;
+  const t = TEMPLATES.auditor;
   const rays = t.abilities.filter((id) => ABILITIES[id].kind === "eyeRay");
-  check("the Infested Beholder is one of the hive's bosses, with ten rays and its great eye", BOSSES.includes("beholder") && rays.length === 10 && t.abilities.includes("rotGaze") && t.actions === 3 && t.tags.includes("flying"));
-  check("every ray says what it does and which ray it was", rays.every((id) => ABILITIES[id].desc.length > 40 && /^\[/.test(ABILITIES[id].desc)));
-  check("it leaves a relic of its own", RELICS.some((r) => r.tier === "boss" && r.boss === "beholder" && (r.grant ?? []).includes("relicFling")));
+  check("the Vir Auditor has ten rays and its stare", rays.length === 10 && t.abilities.includes("rotGaze") && t.actions === 3 && t.tags.includes("flying"));
+  check("every ray says what it does, in the Auditor's own words", rays.every((id) => ABILITIES[id].desc.length > 40 && /Each head once a turn\.$/.test(ABILITIES[id].desc) && !/^\[/.test(ABILITIES[id].desc)));
+  check("it leaves a relic of its own", RELICS.some((r) => r.tier === "boss" && r.boss === "auditor" && (r.grant ?? []).includes("relicFling")));
 
   const fresh = () => {
     const g = hall();
     for (const h of heroes(g)) { h.hp = h.maxHp = 5000; h.save = -50; }
-    const b = put(g, "beholder", { x: 14, y: 6 });
+    const b = put(g, "auditor", { x: 14, y: 6 });
     endPlayersPhase(g);
     return { g, b, knife: hero(g, "knife"), fahar: hero(g, "fahar"), zid: hero(g, "zidrani"), zax: hero(g, "zaxon") };
   };
   {
     const { g, b, knife, fahar } = fresh();
     knife.pos = { x: 8, y: 6 }; fahar.pos = { x: 8, y: 5 };
-    check("each eye fires once a turn", act(g, b, "rayDread", { targetUnit: knife.id }).ok && !act(g, b, "rayDread", { targetUnit: fahar.id }).ok);
+    check("each head fires once a turn", act(g, b, "rayDread", { targetUnit: knife.id }).ok && !act(g, b, "rayDread", { targetUnit: fahar.id }).ok);
     check("Dread of the Swarm: psychic damage and fear", knife.hp < 5000 && knife.status.frightened > 0);
-    check("three rays a turn, three different eyes", act(g, b, "rayMire", { targetUnit: knife.id }).ok && act(g, b, "rayChitin", { targetUnit: knife.id }).ok && !act(g, b, "rayWither", { targetUnit: knife.id }).ok);
+    check("three rays a turn, three different heads", act(g, b, "rayMire", { targetUnit: knife.id }).ok && act(g, b, "rayChitin", { targetUnit: knife.id }).ok && !act(g, b, "rayWither", { targetUnit: knife.id }).ok);
     check("Mire Ray slows, Chitin Ray crusts over", knife.status.sunk > 0 && knife.status.slowed > 0 && knife.status.corroded > 0);
     endDmPhase(g); endPlayersPhase(g);
-    check("next turn its eyes are open again", act(g, b, "rayDread", { targetUnit: fahar.id }).ok);
+    check("next turn its heads are ready again", act(g, b, "rayDread", { targetUnit: fahar.id }).ok);
   }
   {
     const { g, b, knife, fahar } = fresh();
@@ -286,7 +286,7 @@ const toDm = (g: Game) => { if (g.phase === "players") endPlayersPhase(g); };
     check("Hive's Whisper: the hero strikes the friend beside them", knife.status.charmed > 0 && fahar.hp < hp, `${hp} -> ${fahar.hp}`);
     endDmPhase(g);
     knife.pos = { x: 13, y: 6 };
-    check("and cannot attack the beholder on their next turn", !act(g, knife, "sword", { targetUnit: b.id }).ok);
+    check("and cannot attack the Auditor on their next turn", !act(g, knife, "sword", { targetUnit: b.id }).ok);
     const other = put(g, "soldier", { x: 12, y: 6 }, 300);
     check("though they can attack anything else", act(g, knife, "sword", { targetUnit: other.id }).ok);
   }
@@ -341,12 +341,39 @@ const toDm = (g: Game) => { if (g.phase === "players") endPlayersPhase(g); };
     check("and it passes after their turn", !knife.status.gazed && !zid.status.gazed);
   }
   {
-    // on its own: the great eye, three different rays, and nobody left standing beside it if it can help it
+    // on its own: its stare, three different rays, and nobody left standing beside it if it can help it
     const { g, b, knife, fahar, zid, zax } = fresh();
     knife.pos = { x: 9, y: 6 }; fahar.pos = { x: 8, y: 4 }; zid.pos = { x: 8, y: 8 }; zax.pos = { x: 7, y: 6 };
     autoActUnit(g, b, true);
-    check("on its own it fires three different rays and turns its great eye", (b.raysUsed ?? []).length === 3 && new Set(b.raysUsed).size === 3 && b.actions === 0 && b.bonus === 0, (b.raysUsed ?? []).join(","));
+    check("on its own it fires three different rays and turns its stare", (b.raysUsed ?? []).length === 3 && new Set(b.raysUsed).size === 3 && b.actions === 0 && b.bonus === 0, (b.raysUsed ?? []).join(","));
   }
+}
+
+// ================================================================ the Auditor is summoned, never dealt
+{
+  check("it is not a boss the hive deals into a boss room, nor one an outcropping gets", !BOSSES.includes("auditor") && !OUTCROP_BOSSES.includes("auditor") && SUMMONED.includes("auditor"));
+  const g = hall(false);
+  const bud = g.budget;
+  const r = dmAction(g, { type: "spawn", templ: "auditor", pos: { x: 14, y: 6 } } as any);
+  check("the DM stands it in a hive fight for free", r.ok && g.budget === bud && enemies(g).some((e) => e.templ === "auditor"), r.error);
+  dmAction(g, { type: "remove", id: enemies(g).find((e) => e.templ === "auditor")!.id } as any);
+  check("and taking it away again gives no budget back", g.budget === bud);
+  const g2 = hall();
+  check("in the middle of a fight nothing else arrives in plain sight", !dmAction(g2, { type: "spawn", templ: "maggotling", pos: { x: 4, y: 6 } } as any).ok);
+  const r2 = dmAction(g2, { type: "spawn", templ: "auditor", pos: { x: 4, y: 6 } } as any);
+  check("but the Auditor does: it arrives where it likes", r2.ok && enemies(g2).some((e) => e.templ === "auditor"), r2.error);
+  const g3 = newGame(); g3.rngState = 5; startSurface(g3, "deck", MAIN, 3);
+  const free = (() => { const rm = g3.room!; for (let y = 2; y < rm.h - 2; y++) for (let x = rm.w - 3; x > 2; x--) { const t = tile(g3, { x, y })?.t; if (t !== "wall" && t !== "climb" && !rm.startBox?.some((q) => q.x === x && q.y === y) && !g3.units.some((u) => u.pos.x === x && u.pos.y === y)) return { x, y }; } throw new Error("no free tile"); })();
+  const r3 = dmAction(g3, { type: "spawn", templ: "auditor", pos: free } as any);
+  check("it comes to the surface too, where nothing else of the hive does", r3.ok && !dmAction(g3, { type: "spawn", templ: "soldier", pos: { x: free.x, y: free.y + 1 } } as any).ok, r3.error);
+  check("the DM's page offers it there", spawnAllowed(g3, "auditor") && !spawnAllowed(g3, "pitfiend"));
+  const { g: g4, m } = grownHall();
+  const b = spawnUnit(g4, "auditor", { x: 14, y: 6 })!;
+  damage(g4, hero(g4, "knife"), b, 99999, "force");
+  check("killed on a map, it leaves its own relic where it falls", (m.relics ?? []).filter((x) => x.id === "r_auditor").length === 1);
+  const b2 = spawnUnit(g4, "auditor", { x: 14, y: 6 })!;
+  damage(g4, hero(g4, "knife"), b2, 99999, "force");
+  check("but only the once", (m.relics ?? []).filter((x) => x.id === "r_auditor").length === 1);
 }
 
 // ================================================================ an outcropping's free boss
@@ -356,10 +383,10 @@ const toDm = (g: Game) => { if (g.phase === "players") endPlayersPhase(g); };
   const spot = (() => { const r = g.room!; for (let y = 3; y < r.h - 3; y++) for (let x = 12; x < r.w - 4; x++) if ([0, 1, 2].every((d) => tile(g, { x: x + d, y })?.t === "sand" && !g.units.some((u) => u.pos.x === x + d && u.pos.y === y))) return { x, y }; throw new Error("no spot"); })();
   const bud = g.budget;
   check("the DM's page offers the bosses for an outcropping", JSON.stringify(makeView(g, "dm").outcrop) === JSON.stringify({ bosses: OUTCROP_BOSSES, used: false }) && makeView(g, "player", "knife").outcrop === undefined);
-  const r = dmAction(g, { type: "spawn", templ: "beholder", pos: spot } as any);
-  check("one boss stands on it for free", r.ok && g.budget === bud && enemies(g).some((e) => e.templ === "beholder"), r.error);
+  const r = dmAction(g, { type: "spawn", templ: "lich", pos: spot } as any);
+  check("one boss stands on it for free", r.ok && g.budget === bud && enemies(g).some((e) => e.templ === "lich"), r.error);
   check("only one", !dmAction(g, { type: "spawn", templ: "pitfiend", pos: { x: spot.x + 2, y: spot.y } } as any).ok && makeView(g, "dm").outcrop?.used === true);
-  const b = enemies(g).find((e) => e.templ === "beholder")!;
+  const b = enemies(g).find((e) => e.templ === "lich")!;
   dmAction(g, { type: "remove", id: b.id } as any);
   const r2 = dmAction(g, { type: "spawn", templ: "efreet", pos: spot } as any);
   check("removed, another can be chosen: the Efreet or the hydra too", r2.ok && OUTCROP_BOSSES.includes("hydra"), r2.error);

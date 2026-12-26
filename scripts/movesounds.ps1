@@ -64,7 +64,14 @@ $map = [ordered]@{
   '^Blue_dragon_roar' = 'spawn-entheranax'; '^Blue_dragon_dying' = 'death-entheranax'; '^Dragon_lightning' = 'lightningBreath';
   '^Dragon_jaws' = 'dragonRend'; '^Dragon_diving' = 'sandflight'; '^Thunderbolt' = 'lightningStrike'; '^Static_charge' = 'charge';
   '^Dragon_snarl' = 'greed'; '^Iron_golem_great' = 'sentinelBlade'; '^Iron_golem_coll' = 'death-arcSentinel'; '^Sand_fusing' = 'relicGlass';
-  '^Wyrmling' = 'wyrmlingBreath'
+  '^Wyrmling' = 'wyrmlingBreath';
+  # the Vir Auditor, the bosses' throws, the leap, the prism, the lesser head, the map's last two (2026-12-25)
+  '^Eye_tyrant_w' = 'spawn-auditor'; '^Eye_tyrant_d' = 'death-auditor'; '^Eyestalk_ray' = 'eyeRay'; '^Rotting_gaze' = 'rotGaze';
+  '^Rolling_wave' = 'fireWave'; '^Acrobatic' = 'jump'; '^Telekinetic' = 'relicFling'; '^Crystal_prism' = 'prismTune';
+  '^Backhand' = 'fiendHurl'; '^Tail_sweep' = 'tailSweep'; '^Wing_buffet' = 'wingBuffet';
+  '^Lantern_bolt' = 'map-bolt'; '^Looting' = 'map-loot';
+  # Sutha, the third mercenary (2026-12-26): her sword, her throw, her rage
+  '^Sawtooth' = 'sharktooth'; '^Monster_throw' = 'hurl'; '^Berserker' = 'rage'
 }
 $dl = Join-Path $env:USERPROFILE "Downloads"
 $files = Get-ChildItem $dl -Filter *.mp3 | Where-Object { $_.Name -match '_#(\d)-\d+( \(\d+\))?\.mp3$' }

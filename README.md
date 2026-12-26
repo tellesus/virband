@@ -39,7 +39,7 @@ they click **Play every open hero**, or click a second hero and choose "Play …
 In a fight they take a turn with each: ending one hero's turn selects the next, and clicking a hero (on the board or its card) switches.
 If their page reloads they keep them all; if their link changes mid-fight, **Take every free hero** in the "Rejoin the delve" window gets them back.
 
-**The party is four at most.** The lobby lists the four main characters and, under them, the **mercenaries** (so far: Muddle and Borc).
+**The party is four at most.** The lobby lists the four main characters and, under them, the **mercenaries** (so far: Muddle, Borc and Sutha).
 A mercenary is hired for a share of the gold and can come along in place of one of the four; in play they are a party member like any other.
 Once four heroes are picked the remaining cards say "The party is full": let one go to pick another. Fewer than four is allowed,
 but rooms stay balanced for four, so a small party will have a hard time.
@@ -101,7 +101,7 @@ The party starts at a random hex on the rim and works inward.
 - **The Heart is sealed** until the party has claimed **2 nodes** (the map holds 3).
 - **Paths:** you can only walk along a tunnel. Every hex can always be reached: the tunnels are built as one connected web
   first, and barred paths only ever sit on shortcuts or in front of a dead-end cache.
-- **Barred paths** each have a hero who opens them for free: a sealed gate (**Knife Handle** forces it), a collapsed tunnel
+- **Barred paths** each have a hero who opens them for free: a sealed gate (**Knife Handle** forces it, or **Sutha** lifts it), a collapsed tunnel
   (**Fahar** blows it open), a lightless way (**Zidrani** casts Guiding Bolt, or **Borc** brings down his Silver Beam; either also shows what is at the far end),
   a sheer drop (**Zaxon** climbs down and fixes a rope; **Muddle** does the same as a spider monkey). If nobody in the party has the knack,
   or that hero is not at the table, the party can force a way through, which costs a hive generation. The map's key shows who in *this* party opens what.
@@ -669,6 +669,19 @@ Every hero can **Dash**: give up every attack left this turn (at least one) to m
   *Once a delve* means what it says: spent in room one, still spent in room four. On the hive map every hex's fight is a delve of its own, so there
   both come back each time the party goes in somewhere. He cannot raise the long fallen; that is still Zidrani's Last Page. He has no character
   sheet behind him, so every number is a first pass.
+- **Sutha** (mercenary) - half-orc berserker, big, built like a powerlifter and far faster than she looks. 170 HP, DEF 16, speed 8, two attacks a turn.
+  **Sharktooth** (at will): one cut with her shark-tooth sword for 2d8+7 slashing, and it tears deeper the less armour is in the way:
+  +2 for every point the target's defense is under 19, up to +12. Nothing extra against a boss in plate; 12 more against a maggotling.
+  **Rage** (bonus action, once a room, 4 rounds): half damage from everything but psychic, 3 more on every cut and every throw, and a third
+  attack each turn (the first one at once).
+  **Hurl** (one attack, three a room): she picks up an enemy beside her, anything but a boss, and throws it at another enemy she can see within
+  5 tiles. Two clicks: the one to pick up, then the one to hit. 2d8+7 bludgeoning to each with no roll to hit, and the thrown one lands flat
+  on its back beside the other.
+  **Long Leap** (once a turn, part of her movement): up to 5 tiles to any open spot she can see, over pits, acid and anyone in the way.
+  **Sentinel** (always on, once a round): an enemy beside her that attacks anyone but her gets a free cut from the sword, and if it lands that
+  enemy goes nowhere for the rest of its turn. It answers single-target attacks, not blasts and breaths.
+  **Relentless** (always on, once a delve; on a map with boons, once between camps): the blow that should have dropped her leaves her standing at 1 HP.
+  She lifts a sealed gate on the hive map, as Knife Handle does. Her numbers are a first pass from a fifth-level sheet grown to stand beside the others.
 - **Zidrani** - phantom-book spells: Page Cut, **Guiding Bolt** (7d6 radiant, three a room; the target glows, so the next attack on it gets +5 to hit and Fahar gets his sneak attack), Tome-Fireball, Binding Pages, Scholar's Insight (reveals stats/traps/burrowers), heals, Blessed Margin,
   and **Last Page**: raise a fallen ally within 2 tiles, once a room.
 
@@ -716,6 +729,9 @@ Borc's kit shows the other hooks: a heal over time is `param.hot: { amt, turns }
 like a wide line uses `laneTiles` in `shared/program.ts` for both the server and the aiming outline.
 A sound the engine asks for by name (`emit({ t: "sfx", name, special })`) tries a recording called `special` first, which is how Recycle and
 Tree of Life have their own sounds and still fall back to the tonic's and the shape change's.
+Sutha's kit shows three more: `param.rend: { under, per, max }` on an attack adds damage for every point the target's defense is under a mark;
+a tag on the template can stand for something a hero does without being asked (`sentinel`, answered in `sentinelStrike`, and `relentless`, in `kill`);
+and an ability that needs two targets (Hurl) sends the unit in `targetUnit` and the second one's tile in `target`, with the client holding the first click in `armed.first`.
 Plant Growth is the `ZONES` block in `shared/data.ts` (movement cost), with its size and duration on the ability. The spirit pack's damage,
 save and reach are on the Conjure Animals ability in the same file (its `uses` is how many packs he may have), and the earth spirit's
 are on the Conjure Elemental ability. A spell that leaves something on the board which acts for its caster is an `Fx` with `by` set:
@@ -730,6 +746,7 @@ see `packBite`, `elementalSeize` and `elementalTurn` in `shared/engine.ts`.
 - `npx tsx scripts/balancetest.ts` checks the balance rules one by one (attacks, heal window and revive, sneak attack, traps, budget, treasure, brood ceiling).
 - `npx tsx scripts/soundaudit.ts` lists what still has no recording in `sounds/`: abilities, monsters' deaths and roars, and every sound the code asks for by name.
 - `npx tsx scripts/borctest.ts` checks Borc rule by rule (trickles, the tree, Roots, Sunbeam, Recycle, once-a-delve) and has bots play delves with him.
+- `npx tsx scripts/suthatest.ts` checks Sutha rule by rule (the sword against thin armour, Rage, the leap, Hurl, Sentinel, Relentless) and has bots play delves with her.
 - `npx tsx scripts/growthtest.ts` checks boons and relics: every boon and relic one by one in a bare room, the whole flow on a map, and that
   a map charted without them is unchanged. `maptest.ts` also plays its bot expeditions a second time with them switched on.
 - `npx tsx scripts/surfacetest.ts` checks fights on the surface: 300 generated decks, the open sand, each pirate, that the hive and the

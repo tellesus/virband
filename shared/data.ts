@@ -249,6 +249,27 @@ const A: AbilityDef[] = [
     param: { form: "" },
   },
 
+  // ---- Sutha (mercenary, the DM's ask of 2026-12-26): a half-orc berserker off a fifth-level sheet, grown to stand
+  // beside the others. Every number is a first pass. The sword's bite on thin armour is `rend`; her rage is RAGE in the
+  // engine; and two things she does without being asked are tags: "sentinel" and "relentless".
+  {
+    id: "sharktooth", name: "Sharktooth", icon: "🦈", cost: "action", target: "enemy", range: 1, kind: "attack",
+    desc: "One sawing cut with the shark-tooth sword: 2d8+7 slashing, and it tears deeper the less armour is in the way: +2 for every point the target's defense is under 19, up to +12. Two attacks a turn, three while you rage.",
+    param: { hits: 1, dmg: "2d8+7", type: "slashing", atk: 0, melee: true, rend: { under: 19, per: 2, max: 12 } },
+  },
+  {
+    id: "hurl", name: "Hurl", icon: "🤾", cost: "action", target: "enemy", range: 5, uses: 3, kind: "hurl", needsLos: true,
+    desc: "Three times a room, for one of your attacks: pick up an enemy beside you (anything but a boss) and throw it at another enemy you can see within 5 tiles. Click the one to pick up, then the one to hit. 2d8+7 bludgeoning to each, no roll to hit, and the one you threw lands flat on its back beside the other.",
+    param: { dmg: "2d8+7", type: "bludgeoning" },
+  },
+  {
+    id: "longLeap", name: "Long Leap", icon: "🦘", cost: "none", target: "tile", range: 5, kind: "jump", needsLos: true,
+    desc: "Once a turn, as part of your movement: leap up to 5 tiles to any open spot you can see, over pits, acid, rubble and anyone in the way. It costs 1 movement for each tile, and no attack or bonus action. Not while restrained.",
+  },
+  {
+    id: "rage", name: "Rage", icon: "🔥", cost: "bonus", target: "self", range: 0, uses: 1, kind: "rage",
+    desc: "Once a room, a bonus action, for 4 rounds: you take half damage from everything but psychic, every Sharktooth cut and every Hurl does 3 more, and you get a third attack each turn (the first one at once).",
+  },
   // ---- Borc (mercenary): firbolg druid, more a healer out of a video game than a tabletop druid. No sheet behind him:
   // every number is a first pass. His heals over time are the `hot` blocks; the tree's bonus is `healMult` on his form.
   {
@@ -702,35 +723,35 @@ const A: AbilityDef[] = [
     desc: "Bought at Sanspire. For free, once a turn: choose an element. Whatever fire, cold, lightning, acid, poison, radiant or necrotic damage you deal, from spells, weapons and abilities alike, comes out as that element instead, until you turn the prism again or put it away. It stays set from fight to fight. Blades, bullets, force and psychic damage are not elements and do not change.",
   },
   {
-    id: "relicFling", name: "Tyrant's Eyestalk", icon: "👁", cost: "bonus", target: "enemy", range: 8, uses: 1, kind: "fling", needsLos: true,
-    desc: "A relic. Once a room, a bonus action: the eye opens on one enemy you can see within 8 tiles and throws it 5 tiles straight away from you. Walls, pits, acid and whoever it lands against hurt. The biggest things only go 2.",
+    id: "relicFling", name: "Auditor's Lesser Head", icon: "👁", cost: "bonus", target: "enemy", range: 8, uses: 1, kind: "fling", needsLos: true,
+    desc: "A relic. Once a room, a bonus action: the little head opens its eyes on one enemy you can see within 8 tiles and throws it 5 tiles straight away from you. Walls, pits, acid and whoever it lands against hurt. The biggest things only go 2.",
     param: { push: 5 },
   },
-  // ---- the Infested Beholder (the DM's ask of 2026-12-22): a beholder's ten rays, each gone wrong the hive's way.
-  // Every ray is its own eye and fires once a turn; with three actions it fires three different ones. See beholderRay.
+  // ---- the Vir Auditor (the DM's asks of 2026-12-22 and 2026-12-26): ten rays, one from each of its lesser heads.
+  // Every ray is its own head and fires once a turn; with three actions it fires three different ones. See auditorRay.
   {
-    id: "beholderBite", name: "Maw", icon: "", cost: "action", target: "enemy", range: 1, kind: "attack",
+    id: "auditorBite", name: "Maw", icon: "", cost: "action", target: "enemy", range: 1, kind: "attack",
     desc: "", param: { hits: 1, dmg: "4d8+6", type: "piercing", atk: 0, melee: true },
   },
   ...([
-    ["rayWhisper", "Hive's Whisper", "whisper", "", "#e79bff", "[Charm ray.] DC 17, or the hive speaks in their head: they strike the nearest ally they can reach, once, and cannot attack the beholder on their next turn."],
-    ["rayCocoon", "Cocooning Ray", "cocoon", "", "#e8e3d0", "[Paralysing ray.] DC 17, or spun fast in silk: restrained through their next turn (cannot move, 2 easier to hit). An ally beside them can spend an action to pull them free."],
-    ["rayDread", "Dread of the Swarm", "dread", "3d8", "#b07cff", "[Fear ray.] 3d8 psychic (DC 17 for half), and on a failed save frightened through their next turn (4 worse to hit)."],
-    ["rayMire", "Mire Ray", "mire", "3d6", "#8fb24a", "[Slowing ray.] 3d6 acid (DC 17 for half), and on a failed save the ground under them rots: half speed through their next turn."],
-    ["rayWither", "Withering Ray", "wither", "8d8", "#7d5aa8", "[Enervation ray.] 8d8 necrotic (DC 17 for half). The beholder mends by half of what it takes."],
-    ["rayFling", "Flinging Ray", "fling", "", "#cfe8ff", "[Telekinetic ray.] DC 17, or thrown 5 tiles straight away from the beholder. Walls, pits, acid and whoever they land against hurt."],
-    ["rayTorpor", "Torpor Ray", "torpor", "", "#9bb8ff", "[Sleep ray.] DC 17, or asleep: they lose their next turn, unless something hurts them first or an ally beside them spends an action to shake them awake."],
-    ["rayChitin", "Chitin Ray", "chitin", "4d8", "#c9a25a", "[Petrification ray.] 4d8 acid (DC 17 for half), and on a failed save a shell crusts over them: 2 easier to hit for three rounds and 2 slower through their next turn."],
-    ["rayDissolve", "Dissolving Ray", "dissolve", "10d8", "#9be04a", "[Disintegration ray.] 10d8 acid (DC 17 for half), and it leaves a pool of acid where they stand."],
-    ["rayHatch", "Hatching Ray", "hatch", "8d10", "#d24a6a", "[Death ray.] 8d10 necrotic (DC 17 for half). Whoever it drops, two maggotlings crawl out of."],
+    ["rayWhisper", "Hive's Whisper", "whisper", "", "#e79bff", "DC 17, or the hive speaks in their head: they strike the nearest ally they can reach, once, and cannot attack the Auditor on their next turn."],
+    ["rayCocoon", "Cocooning Ray", "cocoon", "", "#e8e3d0", "DC 17, or spun fast in silk: restrained through their next turn (cannot move, 2 easier to hit). An ally beside them can spend an action to pull them free."],
+    ["rayDread", "Dread of the Swarm", "dread", "3d8", "#b07cff", "3d8 psychic (DC 17 for half), and on a failed save frightened through their next turn (4 worse to hit)."],
+    ["rayMire", "Mire Ray", "mire", "3d6", "#8fb24a", "3d6 acid (DC 17 for half), and on a failed save the ground under them rots: half speed through their next turn."],
+    ["rayWither", "Withering Ray", "wither", "8d8", "#7d5aa8", "8d8 necrotic (DC 17 for half). The Auditor mends by half of what it takes."],
+    ["rayFling", "Flinging Ray", "fling", "", "#cfe8ff", "DC 17, or thrown 5 tiles straight away from the Auditor. Walls, pits, acid and whoever they land against hurt."],
+    ["rayTorpor", "Torpor Ray", "torpor", "", "#9bb8ff", "DC 17, or asleep: they lose their next turn, unless something hurts them first or an ally beside them spends an action to shake them awake."],
+    ["rayChitin", "Chitin Ray", "chitin", "4d8", "#c9a25a", "4d8 acid (DC 17 for half), and on a failed save a shell crusts over them: 2 easier to hit for three rounds and 2 slower through their next turn."],
+    ["rayDissolve", "Dissolving Ray", "dissolve", "10d8", "#9be04a", "10d8 acid (DC 17 for half), and it leaves a pool of acid where they stand."],
+    ["rayHatch", "Hatching Ray", "hatch", "8d10", "#d24a6a", "8d10 necrotic (DC 17 for half). Whoever it drops, two maggotlings crawl out of."],
   ] as const).map(([id, name, ray, dmg, color, desc]): AbilityDef => ({
     id, name, icon: "👁", cost: "action", target: "enemy", range: 12, kind: "eyeRay", needsLos: true,
-    desc: `${desc} Each ray once a turn.`,
+    desc: `${desc} Each head once a turn.`,
     param: { ray, dc: 17, color, ...(dmg ? { dmg } : {}), ...(ray === "fling" ? { push: 5 } : {}) },
   })),
   {
     id: "rotGaze", name: "Rotting Gaze", icon: "👁", cost: "bonus", target: "tile", range: 10, kind: "gaze",
-    desc: "Its great middle eye, once a turn as a bonus action: a band three tiles wide and 10 long, east, south, west or north (click a tile on that side). No save. Every hero in it cannot use anything they have a limited number of (spells, bombs, relic powers, potions from their own bar) through their next turn. Plain attacks still work.",
+    desc: "The great head's own stare, once a turn as a bonus action: a band three tiles wide and 10 long, east, south, west or north (click a tile on that side). No save. Every hero in it cannot use anything they have a limited number of (spells, bombs, relic powers, potions from their own bar) through their next turn. Plain attacks still work.",
     param: { half: 1, len: 10, rounds: 2, color: "#9be04a" },
   },
   // ---- what the pack and the ship add, in a fight that belongs to an expedition (shop.ts)
@@ -808,6 +829,13 @@ const T: UnitTemplate[] = [
       },
     },
     desc: "Firbolg druid, a mercenary: a gentle giant in robes with a great cloud of green hair, here for his share and to tidy up. He heals better than anyone: Rejuvenation and Regrowth keep mending for rounds after they are cast. He calls a silver beam down on the Vir, roots one fast, and once a delve burns a whole lane clear with Sunbeam. As a Tree of Life he heals harder still and gives up his attacks. And he recycles: once a delve he stretches the party's reagents into more tonics.",
+  },
+  {
+    templ: "sutha", name: "Sutha", side: "hero", hp: 170, def: 16, speed: 8, save: 10, atk: 13, cost: 0, actions: 2,
+    abilities: ["sharktooth", "hurl", "longLeap", "rage", "dashAll"], tags: ["hero", "halforc", "sentinel", "relentless"], ai: "hero",
+    color: "#d0553f",
+    talents: { gate: "Sutha squats, gets both hands under the slab and stands up. The gate goes up with her, and she holds it there until the last of them is through." },
+    desc: "Half-orc berserker, a mercenary: big, built like a powerlifter and far faster than she looks (speed 8, and a leap of 5 tiles). Her sword is edged with shark's teeth and tears deepest where armour is thinnest. Two attacks a turn. Once a room she rages: half damage from nearly everything, harder blows and a third attack. She picks up anything short of a boss and throws it at something else. Sentinel: once a round, an enemy beside her that attacks anyone but her gets a free cut from the sword, and if it lands it goes nowhere for the rest of its turn. Relentless: once a delve (on a map with boons, once between camps), the blow that should have dropped her leaves her standing at 1 HP.",
   },
   {
     templ: "echo", name: "Echo", side: "hero", hp: 5, def: 16, speed: 0, save: 5, atk: 0, cost: 0,
@@ -1018,14 +1046,16 @@ const T: UnitTemplate[] = [
     ai: "boss", actions: 2, manual: true,
     desc: "The oldest of the Vir in this hive, bloated with brood and unfurled to its full height. Twice a fight her tail sweeps everyone near her 3 tiles away.",
   },
-  // The Infested Beholder (the DM's ask of 2026-12-22). It keeps its distance and fires three different eye rays a
-  // turn; its great eye rots the party's limited powers instead of cancelling magic. See beholderRay in the engine.
+  // The Vir Auditor (the DM's asks of 2026-12-22 and 2026-12-26): a floating head whose ten tentacles each end in a
+  // smaller head. It keeps its distance and fires three different rays a turn, one from each of three lesser heads;
+  // its own stare rots the party's limited powers. See auditorRay in the engine. It is never dealt into a boss room:
+  // the party calls it up at the table and the DM stands it in the room (SUMMONED below).
   {
-    templ: "beholder", cr: 15, name: "Infested Beholder", side: "enemy", hp: 400, def: 19, speed: 5, save: 12, atk: 14, cost: 0,
-    abilities: ["rayWhisper", "rayCocoon", "rayDread", "rayMire", "rayWither", "rayFling", "rayTorpor", "rayChitin", "rayDissolve", "rayHatch", "rotGaze", "beholderBite"],
+    templ: "auditor", cr: 15, name: "Vir Auditor", side: "enemy", hp: 400, def: 19, speed: 5, save: 12, atk: 14, cost: 0,
+    abilities: ["rayWhisper", "rayCocoon", "rayDread", "rayMire", "rayWither", "rayFling", "rayTorpor", "rayChitin", "rayDissolve", "rayHatch", "rotGaze", "auditorBite"],
     tags: ["vir", "aberration", "boss", "flying", "charmer"], resist: { poison: 0.5, psychic: 0.5 },
-    ai: "beholder", actions: 3, manual: true, color: "#9be04a",
-    desc: "An eye tyrant the hive got into: grubs in every stalk, and each of its ten rays is a beholder's ray gone wrong. It floats over pits and acid and keeps its distance. Three rays a turn, each eye once (range 12, DC 17): charm, paralysis, fear, slowing, enervation, telekinesis, sleep, petrification, disintegration and death, in the hive's own versions. Once a turn, as a bonus action, its great eye rots a band of the room: heroes in it cannot use anything with limited uses through their next turn.",
+    ai: "auditor", actions: 3, manual: true, color: "#9be04a",
+    desc: "The hive's own assessor, bred to weigh the Vir against whatever is killing them and decide what they become next: a great drifting head, and from it ten long tentacles, each ending in a smaller head that watches, judges and reports. It comes when it is called. It floats over pits and acid and keeps its distance. Three rays a turn, each lesser head once (range 12, DC 17): the hive's whisper, a cocoon of silk, dread, mire, withering, a throw, torpor, a crust of chitin, dissolving and hatching. Once a turn, as a bonus action, the great head's stare rots a band of the room: heroes in it cannot use anything with limited uses through their next turn.",
   },
   // The lich is in two pieces. He is the one who fights; the phylactery is the one that has to die. It drops beside
   // the tile he is placed on. At 0 HP he collapses and reforms next to it two rounds later with half his health; break
@@ -1063,7 +1093,7 @@ export const TEMPLATES: Record<string, UnitTemplate> = Object.fromEntries(T.map(
 /** The main characters: the four the story is about. */
 export const MAIN_HEROES = ["knife", "fahar", "zaxon", "zidrani"];
 /** Mercenaries: hired for a share of the gold. In play they are party members like any other; the difference is lore. */
-export const MERCENARIES: string[] = ["muddle", "borc"];
+export const MERCENARIES: string[] = ["muddle", "borc", "sutha"];
 /** Everyone who can be played. A party is at most PARTY_MAX of these. */
 export const ROSTER = [...MAIN_HEROES, ...MERCENARIES];
 /** Rooms are balanced for four. Fewer is allowed (and harder); more is not. */
@@ -1095,7 +1125,13 @@ export const SPAWNABLE = [
   "brute", "champion", "imp", "eggsac",
 ];
 
-export const BOSSES = ["pitfiend", "matriarch", "lich", "warden", "beholder"];
+export const BOSSES = ["pitfiend", "matriarch", "lich", "warden"];
+/**
+ * Bosses that are never dealt into a boss room and guard no node: the party calls one up at the table and the DM stands
+ * it in whatever fight is on the board, in the hive or under the open sky, for free and on any free tile (it arrives
+ * where it likes). The Vir Auditor is the first (the DM's ask of 2026-12-26).
+ */
+export const SUMMONED = ["auditor"];
 /** What the DM may stand on a small outcropping for free, one a fight (his ask of 2026-12-22): the hive's bosses, and the two the surface has that fit on a rock. */
 export const OUTCROP_BOSSES = [...BOSSES, "efreet", "hydra"];
 

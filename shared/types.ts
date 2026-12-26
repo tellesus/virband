@@ -150,10 +150,11 @@ export interface Unit {
   watched?: string[]; // the enemies an overwatching hero has already struck this hive turn (one blow each)
   /** This hero's player has called for the party to flee. When every standing hero has, the party runs (fleeFight). */
   flee?: boolean;
-  jumped?: boolean; // Knife Handle has made his one leap this turn
+  jumped?: boolean; // Knife Handle (or Sutha) has made their one leap this turn
+  sentried?: boolean; // Sutha has made her one Sentinel cut this round (it comes back as her turn begins)
   /** A hero carrying the Prism of Changing: the damage type their elemental damage is turned into (missing: unchanged). */
   element?: string;
-  /** The Infested Beholder: the eye rays it has fired this turn (each once a turn). */
+  /** The Vir Auditor: the rays it has fired this turn (each lesser head once a turn). */
   raysUsed?: string[];
   /** An alpha (a hive boon the DM spent on it): it is told apart on the board. */
   alpha?: boolean;

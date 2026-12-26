@@ -118,6 +118,7 @@ Mercenaries
   muddle_mounted.png   the monkey riding Bill the Bird (Call Bill)
   borc.png             Borc, the firbolg druid
   borc_tree.png        Borc as a Tree of Life
+  sutha.png            Sutha, the half-orc berserker
   A hero who changes shape uses <hero>_<shape>.png while in that shape and <hero>_mounted.png while something carries
   them. Without those files the hero's ordinary picture is used.
 
@@ -169,3 +170,18 @@ The fire hydra and an outcropping (2026-11-29)
   splash_stranded.jpg  the wide picture as the stranded ship's fight opens (the boiler venting, three sails closing in)
   chart.jpg            the parchment behind the chart of the Dune Sea (16:10, no river and no labels: the game draws those)
   Without any of these the game draws its own.
+
+The Vir Auditor and the last ability buttons (2026-12-25; the Auditor's own pictures repainted 2026-12-26)
+  auditor.jpg, fig_auditor.webp      the Vir Auditor (a summoned boss: a big token) and its standing figure
+  icon_rayWhisper  icon_rayCocoon  icon_rayDread  icon_rayMire  icon_rayWither  icon_rayFling  icon_rayTorpor
+  icon_rayChitin  icon_rayDissolve  icon_rayHatch      the ten rays of its lesser heads
+  icon_auditorBite  icon_rotGaze                       its Maw and its Rotting Gaze
+  icon_jump                                            Knife Handle's Leap
+  icon_fiendHurl  icon_tailSweep  icon_wingBuffet      the bosses' throws: Backhand, Tail Sweep, Wing Buffet
+  icon_fireWave                                        the efreet's Wave of Fire
+  icon_prismTune  icon_relicFling                      the Prism of Changing and the Auditor's Lesser Head
+  With these every token, figure and ability button has a picture (npx tsx scripts/artaudit.ts lists any that do not).
+
+Sutha, the third mercenary (2026-12-26)
+  sutha.jpg, fig_sutha.webp                            her token and her standing figure (320 tall, drawn a little taller than the others)
+  icon_sharktooth  icon_hurl  icon_longLeap  icon_rage her sword, her throw, her leap and her rage

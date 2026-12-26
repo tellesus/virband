@@ -56,6 +56,8 @@ export const MOD_NOTES: Record<string, string> = {
   elementals: "this many more earth spirits can stand at once",
   rejuvTurns: "Rejuvenation lasts this many rounds longer",
   treeSpeed: "this much faster as a Tree of Life",
+  rageTurns: "Sutha's Rage lasts this many rounds longer",
+  rend: "the shark-tooth sword does this much more for each point of thin armour",
   rise: "once between camps, gets back up after falling",
   lifeline: "hauled out of the open sand for half the damage, and not knocked flat",
   regen: "heals this much as their turn begins, unless cold damage reached them since their last turn",
@@ -96,6 +98,10 @@ export const BOONS: BoonDef[] = [
   { id: "b_rejuv", hero: "borc", name: "Long Bloom", text: "Rejuvenation mends for 4 rounds (3 before).", mods: { rejuvTurns: 1 }, abilities: ["rejuvenation"] },
   { id: "b_tree", hero: "borc", name: "Walking Tree", text: "As a Tree of Life he moves at speed 5 (3 before).", mods: { treeSpeed: 2 }, abilities: ["treeForm"] },
   { id: "b_sun", hero: "borc", name: "Second Sunrise", text: "Sunbeam twice a fight (once before).", uses: { sunbeam: 1 }, abilities: ["sunbeam"] },
+  // ---- Sutha
+  { id: "s_rage", hero: "sutha", name: "Long Fury", text: "Rage lasts 6 rounds (4 before).", mods: { rageTurns: 2 }, abilities: ["rage"] },
+  { id: "s_hurl", hero: "sutha", name: "Shot Put", text: "Hurl 5 times a room (3 before).", uses: { hurl: 2 }, abilities: ["hurl"] },
+  { id: "s_teeth", hero: "sutha", name: "Fresh Teeth", text: "Sharktooth does +3 for every point of defense under 19, up to +18 (+2, up to +12 before).", mods: { rend: 1 }, abilities: ["sharktooth"] },
   // ---- anyone
   { id: "g_hp", name: "Hardy", text: "+20 maximum HP.", mods: { hp: 20 } },
   { id: "g_def", name: "Tough Hide", text: "+1 defense.", mods: { def: 1 } },
@@ -122,8 +128,8 @@ export const RELICS: RelicDef[] = [
   { id: "s_respirator", tier: "shop", name: "Resin Respirator", text: "Half damage from poison: spore pods, vapour, venom.", resist: { poison: 0.5 }, rarity: "Rare", tabletop: "Resistance to poison damage while worn." },
   { id: "s_grapple", tier: "shop", name: "Arcanomechanic Grappling Hook", text: "Three times a room, a bonus action: the hook bites on a high place within 7 tiles, and the wearer swings to any open spot within 7 tiles of that high place.", grant: ["grapple"], rarity: "Very rare", tabletop: "Attach to a high place within 7 squares and swing to any spot within 7 squares of that high place." },
   { id: "s_prism", tier: "shop", name: "Prism of Changing", text: "For free, once a turn: choose an element. Whatever fire, cold, lightning, acid, poison, radiant or necrotic damage the wearer deals comes out as that element instead, until they turn the prism again. It stays set from fight to fight.", grant: ["prismTune"], rarity: "Rare", tabletop: "When you deal acid, cold, fire, lightning, poison, radiant or necrotic damage, you can change it to another type from that list. Choose the type when you attune, and again as a bonus action." },
-  // ---- the Infested Beholder (2026-12-22): found in its hoard
-  { id: "r_beholder", tier: "boss", boss: "beholder", name: "Tyrant's Eyestalk", text: "Once a room, a bonus action: one enemy you can see within 8 tiles is thrown 5 tiles straight away from you.", grant: ["relicFling"], rarity: "Very rare", tabletop: "Once per short rest, as a bonus action, a creature you can see within 40 feet must succeed on a DC 16 Strength save or be hurled 25 feet away from you, taking 3d8 bludgeoning damage if it strikes something." },
+  // ---- the Vir Auditor (2026-12-22): left where it falls (it is summoned, and guards no hoard)
+  { id: "r_auditor", tier: "boss", boss: "auditor", name: "Auditor's Lesser Head", text: "Once a room, a bonus action: one enemy you can see within 8 tiles is thrown 5 tiles straight away from you.", grant: ["relicFling"], rarity: "Very rare", tabletop: "Once per short rest, as a bonus action, a creature you can see within 40 feet must succeed on a DC 16 Strength save or be hurled 25 feet away from you, taking 3d8 bludgeoning damage if it strikes something." },
   // ---- the Dune Sea's dungeon bosses (2026-12-01): found in that boss's hoard, at the end of its dungeon
   { id: "r_commodore", tier: "boss", boss: "commodore", name: "The Commodore's Flag", text: "Once a room, a bonus action: you and every ally within 5 tiles are 2 better to hit for 2 rounds.", grant: ["relicFlag"], rarity: "Very rare", tabletop: "Once per short rest, as a bonus action, you and allies within 25 feet who can see the flag gain +2 to attack rolls until the end of your next turn." },
   { id: "r_hydra", tier: "boss", boss: "hydra", name: "Hydra's Blood", text: "When your turn begins you heal 5, unless you took cold damage since your last turn.", mods: { regen: 5 }, rarity: "Very rare", tabletop: "At the start of each of your turns you regain 5 hit points if you have at least 1, unless you took cold damage since the start of your last turn." },

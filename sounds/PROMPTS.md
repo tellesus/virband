@@ -301,3 +301,49 @@ Twelve sounds, four takes each, all usable (816 credits). Filed by `scripts/move
 | `death-arcSentinel` | Iron golem collapsing: grinding gears and heavy iron plates crashing to the ground, a fading electric whine. About three seconds. Very loud and close up, no music |
 | `relicGlass` | Sand fusing into glass: a quick electric sizzle and crackle ending in a bright glassy ringing chime. About one and a half seconds. Very loud and close up, no music |
 | `wyrmlingBreath` | Wyrmling lightning spit: a small dragon's short sharp crackling zap of lightning. About one second. Very loud and close up, punchy, no music |
+
+## The Vir Auditor, the bosses' throws, and the last gaps (2026-12-25)
+Thirteen sounds, four takes each, all usable (871 credits; 21,208 left). Filed by `scripts/movesounds.ps1`. (The boss was given its own shape and the name Vir Auditor on 2026-12-26. Its sounds were kept and its two files renamed with it; the prompts below are as they were typed.)
+
+| Name | Prompt |
+|---|---|
+| `spawn-auditor` | Eye tyrant waking: a huge floating monster opening its eyes, a deep wet gurgling growl rising into a many-voiced hissing roar, with a swarm of insects chittering inside it. About three seconds. Creature sound design, very loud and close up, no music |
+| `death-auditor` | Eye tyrant dying: a huge floating monster bursting apart, a many-voiced shriek breaking into wet gurgles, a heavy slumping fall and a swarm of insects pouring out and scattering. About four seconds. Creature sound design, very loud and close up, no music |
+| `eyeRay` | Eyestalk ray: a magical beam fired from a monster's eye, a quick wet blink, a rising whine and a sharp sizzling zap of energy. About one second. Dark fantasy, very loud and close up, punchy, no music |
+| `rotGaze` | Rotting gaze: a giant eye opening with a wet peel, then a low sickly droning hum and a hiss of things withering to dust. About two seconds. Dark fantasy, very loud and close up, no music |
+| `fireWave` | Rolling wave of fire: a wall of flame sweeping across the ground like an ocean wave, a deep building roar that rushes past and fades into crackling. About two and a half seconds. Cinematic, very loud and close up, no music |
+| `jump` | Acrobatic leap: an armoured warrior jumping high, a quick push off stone, a swish of cloak through the air and a solid two-footed landing. About one second. Very loud and close up, punchy, no music |
+| `relicFling` | Telekinetic throw: an invisible force seizing something heavy and hurling it away, a deep warping hum, a sharp whoosh and a distant crash. About one and a half seconds. Dark fantasy, very loud and close up, no music |
+| `prismTune` | Crystal prism turning: a small crystal twisted in the fingers, a soft glassy click and a bright shimmering chime that shifts in pitch. About one second. Clean, loud and close up, no music |
+| `fiendHurl` | Backhand blow: a giant demon's fist smashing into an armoured warrior and sending them flying, a huge meaty impact, a clang of plate and a rush of air. About one second. Very loud and close up, punchy, no music |
+| `tailSweep` | Tail sweep: an enormous insect's armoured tail whipping round in a full circle, a heavy rushing whoosh, a crack like a whip and bodies knocked down. About one and a half seconds. Very loud and close up, no music |
+| `wingBuffet` | Wing buffet: a dragon's huge leathery wings slamming down once, a deep thump of air, a blast of wind and scattering sand. About one and a half seconds. Very loud and close up, no music |
+| `map-bolt` | Lantern bolt in a tunnel: a bright bolt of holy light fired down a dark stone tunnel, a ringing shimmer flying away and echoing. About one and a half seconds. Fantasy magic, loud and close up, no music |
+| `map-loot` | Looting a cache: a heavy chest lid creaking open, then a rush of gold coins poured into a sack with a bright jingle. About one and a half seconds. Loud and close up, no music |
+
+What was learned:
+
+- The ten rays share one recording, `eyeRay` (a ray's own id is tried first, so one ray can still be given its own).
+  The Auditor's Maw uses `hydraBite`.
+- "About two seconds" came back as three for `rotGaze`; every other length was as asked.
+- The quietest takes (`map-bolt`, `prismTune`, `rotGaze_3`) are faint but above the game's cut-off, and the game evens them out.
+- Downloading: each take's download button opens a small menu (MP3, WAV, Save to assets). Chrome lets a page start one
+  download for each real click or key press. A script that starts several in a row gets the rest held back with no message,
+  and they stay held back until the tab is closed. Opening the History tab in a new tab and choosing MP3 by hand
+  (or by key presses) for each take works.
+- Nobody has listened to these yet: `soundcheck.html` plays every take.
+
+## Sutha, the third mercenary (2026-12-26)
+Three sounds, four takes each, all usable (201 credits; 21,007 left). Filed by `scripts/movesounds.ps1`.
+
+| Name | Prompt |
+|---|---|
+| `sharktooth` | Sawtooth sword cut: a heavy sword edged with shark teeth ripping through leather and flesh, a fast swing, a ragged tearing bite and a wet rip. About one second. Very loud and close up, punchy, no music |
+| `hurl` | Monster throw: a huge warrior woman heaving a heavy chitinous creature through the air, a strained grunt of effort, a rushing whoosh and a crunching crash as it smashes into another body. About one and a half seconds. Very loud and close up, punchy, no music |
+| `rage` | Berserker war cry: a big powerful orc woman's furious roar, building from a low growl into a full-throated battle scream. About two seconds. Very loud and close up, no music |
+
+- "About one second" came back as two for `sharktooth`; the game stops it at 1.2 seconds.
+- Downloading, again: one click on MP3 in a take's menu saved the file twice, and the menu stays open afterwards. Pressing
+  Esc before opening the next take's menu, and waiting three seconds after each MP3, got all twelve from one History tab.
+  `movesounds.ps1` throws the second copies away.
+- Nobody has listened to these yet: `soundcheck.html` plays every take.

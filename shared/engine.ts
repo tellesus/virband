@@ -4,12 +4,12 @@ import type {
 } from "./types";
 import { GEM_TYPES } from "./types";
 import {
-  ABILITIES, ADAPTATIONS, BOSSES, OUTCROP_BOSSES, CHARGE, ENTHERANAX, GEM_INFO, HYDRA, headCount, headsOf, regrowOf, MAIN_HEROES, PARTY_MAX, ROSTER, SITES, siteRoster, SPAWNABLE, SURFACE_UNITS, TEMPLATES, TERRAIN_COSTS, TRAP_COSTS,
+  ABILITIES, ADAPTATIONS, BOSSES, OUTCROP_BOSSES, SUMMONED, CHARGE, ENTHERANAX, GEM_INFO, HYDRA, headCount, headsOf, regrowOf, MAIN_HEROES, PARTY_MAX, ROSTER, SITES, siteRoster, SPAWNABLE, SURFACE_UNITS, TEMPLATES, TERRAIN_COSTS, TRAP_COSTS,
   TREASURE, TREASURE_COSTS, ZONES, allAbilities, kitOf, treasureGold,
 } from "./data";
 import { clearTape, d20, pick, rand, randInt, rollDice, takeTape, tapeNote } from "./rng";
 import { generateRoom, generateSite } from "./mapgen";
-import { GROWTH_RULES, gearOf, growthOn, hoardRelic, owePicks, unfoundRelic } from "./growth";
+import { GROWTH_RULES, RELICS, gearOf, growthOn, hoardRelic, owePicks, unfoundRelic } from "./growth";
 import { DIRS, DIR_NAMES, GLITCH_ACT, GLITCH_HIDE, PROGRAM_SLOTS, dirToward, laneTiles, programOrigin, programShape, type Grid } from "./program";
 import { HIVE_RULES, hiveCharges, hiveMods } from "./hive";
 import { between, grappleAnchor } from "./grapple";
@@ -199,6 +199,7 @@ export function resetTurn(u: Unit) {
   u.done = false;
   u.sneaked = false;
   u.jumped = false;
+  if (u.sentried) delete u.sentried;
   if (u.watched) delete u.watched;
   if (u.raysUsed) delete u.raysUsed;
   u.moveLeft = u.speed;
@@ -206,6 +207,7 @@ export function resetTurn(u: Unit) {
     u.actions += 1;
     u.moveLeft += 4;
   }
+  if (u.status.raging) u.actions += 1; // (Sutha's rage: a third attack)
   if (u.status.slowed) u.moveLeft = Math.max(0, u.moveLeft - 2);
   if (u.status.sunk) u.moveLeft = Math.floor(u.moveLeft / 2);
   if (u.status.prone) {
@@ -216,7 +218,7 @@ export function resetTurn(u: Unit) {
   if (u.templ === "echo" || u.isObject) {
     u.actions = 0; u.bonus = 0; u.free = 0; u.moveLeft = 0;
   }
-  // asleep (the beholder's Torpor Ray): the turn is lost, unless something hurt them awake before it came
+  // asleep (the Auditor's Torpor Ray): the turn is lost, unless something hurt them awake before it came
   if (u.status.asleep) { u.actions = 0; u.bonus = 0; u.free = 0; u.moveLeft = 0; u.done = true; }
 }
 
@@ -855,6 +857,7 @@ export function damage(
     return 0;
   }
   let mult = tgt.resist[type] ?? 1;
+  if (tgt.status.raging && type !== "psychic") mult *= RAGE.resist; // (Sutha in her rage: half of everything but what is done to her mind)
   if (hasTag(tgt, "phylactery") && lichOf(g, tgt)) mult *= LICH.ward; // while he stands, his phylactery shrugs off half
   let dealt = Math.max(0, Math.floor(amount * mult));
   if (amount > 0 && mult > 0 && dealt === 0) dealt = 1;
@@ -940,6 +943,16 @@ function kill(g: Game, src: Unit | null, u: Unit) {
       }
       return;
     }
+    // Relentless (Sutha): once a delve, the blow that should have dropped her leaves her on her feet.
+    if (hasTag(u, "relentless") && g.delve && !(g.delve.spent ?? []).includes("relentless")) {
+      g.delve.spent = [...(g.delve.spent ?? []), "relentless"];
+      u.hp = 1;
+      u.down = false;
+      log(g, `${u.name} will not go down: still standing, at 1 health. (Relentless, once a delve.)`);
+      emit({ t: "text", pos: u.pos, msg: "Relentless!", color: "#ff8a5a" });
+      emit({ t: "shake", amount: 4 });
+      return;
+    }
     // A relic that will not let its wearer lie (the lich's shard): once between camps.
     if (u.mods?.rise && g.delve && !(g.delve.spent ?? []).includes("rise")) {
       g.delve.spent = [...(g.delve.spent ?? []), "rise"];
@@ -1007,6 +1020,17 @@ function kill(g: Game, src: Unit | null, u: Unit) {
     hs.kills++;
   }
   g.ledger.killsByTempl[u.templ] = (g.ledger.killsByTempl[u.templ] ?? 0) + 1;
+  // A summoned boss (the Vir Auditor) guards no hoard, so what it leaves it leaves where it falls: its own relic, once a map.
+  if (SUMMONED.includes(u.templ)) {
+    const m = expeditionMap(g);
+    const rel = m && growthOn(m) ? RELICS.find((x) => x.tier === "boss" && x.boss === u.templ && !(m.relics ?? []).some((y) => y.id === x.id)) : undefined;
+    if (m && rel) {
+      m.relics = [...(m.relics ?? []), { id: rel.id, from: u.name }];
+      const line = `What is left of the ${u.name} holds a relic: ${rel.name}. ${rel.text}`;
+      g.ledger.lines.push(line);
+      log(g, line);
+    }
+  }
   const r = g.room!;
   if (hasTag(u, "phylactery")) { breakPhylactery(g, src, u); return; }
   if (u.templ === "eggsac") {
@@ -1482,7 +1506,12 @@ export interface AttackParam {
   sweep?: boolean; // an Arcanomechanic Sentinel: the swing goes on through whoever stands beside the target
   allActions?: boolean; // costs every attack left this turn (Eldritch Blast), not one
   ignite?: boolean; // a hit sets the target alight (burning for two rounds)
+  /** Sutha's shark-tooth sword: `per` more damage for every point the target's defense is under `under`, at most `max`. */
+  rend?: { under: number; per: number; max: number };
 }
+
+/** Sutha's rage: how long it lasts, what share of damage (all but psychic) gets through, and what it adds to her blows. One more attack a turn as well. */
+export const RAGE = { turns: 4, resist: 0.5, dmg: 3 };
 
 /** What it costs to strike a thing of fire hand to hand, each blow that lands. */
 export const SCALD = "1d6";
@@ -1586,6 +1615,13 @@ function attackAbility(g: Game, u: Unit, def: AbilityDef, target: Unit): string 
     if (p.eruptBonus && wasBurrowed && i === 0) dmg += rollDice(g, "2d6");
     if (u.side === "enemy" && hasTag(u, "vir")) dmg += hiveMods(g).dmg; // Venom Glands (a hive boon)
     if (u.alpha) dmg += HIVE_RULES.alphaDmg;
+    if (p.rend) {
+      // (a boon sharpens it: more for each point, and the ceiling rises with it)
+      const per = p.rend.per + (u.mods?.rend ?? 0);
+      const more = Math.min(Math.round((p.rend.max / p.rend.per) * per), Math.max(0, p.rend.under - tdef) * per);
+      if (more > 0) { dmg += more; tapeNote(`thin armour (DEF ${tdef}, ${p.rend.under - tdef} under ${p.rend.under}): + ${more}`); }
+    }
+    if (u.status.raging && p.melee) { dmg += RAGE.dmg; tapeNote(`rage: + ${RAGE.dmg}`); }
     damage(g, u, target, dmg, p.type, { crit });
     if (target.hp <= 0 || target.down) {
       // still apply riders? no
@@ -1754,17 +1790,17 @@ function hold(g: Game, tgt: Unit, dc: number, rounds: number, by: string): boole
   return true;
 }
 
-// ================================================================ the Infested Beholder's eye rays
-// Ten eyes, each a beholder's ray gone wrong (the DM's ask of 2026-12-22). The names in brackets are the rays they
-// were. Every one is a save against the ability's DC; what a failed save costs is below.
-function beholderRay(g: Game, u: Unit, def: AbilityDef, v: Unit) {
+// ================================================================ the Vir Auditor's rays
+// Ten lesser heads, each with a ray of its own (the DM's asks of 2026-12-22 and 2026-12-26). Every one is a save
+// against the ability's DC; what a failed save costs is below.
+function auditorRay(g: Game, u: Unit, def: AbilityDef, v: Unit) {
   const p = def.param;
   const saved = saveRoll(g, v, p.dc);
   const say = (msg: string, color = "#d9a8ff") => emit({ t: "text", pos: v.pos, msg, color });
   const hurt = (dice: string, type: string) => damage(g, u, v, saved ? Math.floor(rollDice(g, dice) / 2) : rollDice(g, dice), type, { via: `${u.name}'s ${def.name}` });
-  log(g, `${u.name} turns an eye on ${v.name}: ${def.name}${saved ? ` (saved against DC ${p.dc})` : ""}.`);
+  log(g, `${u.name} turns one of its heads on ${v.name}: ${def.name}${saved ? ` (saved against DC ${p.dc})` : ""}.`);
   switch (p.ray) {
-    case "whisper": { // [charm] the hive speaks in their head: they strike a friend, and cannot strike the eye
+    case "whisper": { // the hive speaks in their head: they strike a friend, and cannot strike the Auditor
       if (saved) { say("Shakes it off", "#ccc"); break; }
       v.status.charmed = 2;
       say("The hive whispers");
@@ -1776,46 +1812,46 @@ function beholderRay(g: Game, u: Unit, def: AbilityDef, v: Unit) {
       }
       break;
     }
-    case "cocoon": // [paralysis] spun fast in silk: restrained until pulled free
+    case "cocoon": // spun fast in silk: restrained until pulled free
       if (saved) { say("Tears loose", "#ccc"); break; }
       v.status.restrained = Math.max(v.status.restrained ?? 0, 2);
       v.moveLeft = 0;
       say("Cocooned!");
       log(g, `${v.name} is spun fast: restrained through their next turn. An ally beside them can spend an action to pull them free.`);
       break;
-    case "dread": // [fear]
+    case "dread": // fear of the swarm
       hurt(p.dmg, "psychic");
       if (!saved && alive(v) && !auraProtected(g, v)) { v.status.frightened = 2; say("Frightened", "#e0a0ff"); }
       break;
-    case "mire": // [slowing] the ground under them turns to rot
+    case "mire": // the ground under them turns to rot
       hurt(p.dmg, "acid");
       if (!saved && alive(v)) { v.status.sunk = 2; v.status.slowed = 2; v.moveLeft = Math.floor(v.moveLeft / 2); say("Mired: half speed"); }
       break;
-    case "wither": { // [enervation] it drinks what it takes
+    case "wither": { // it drinks what it takes
       const got = hurt(p.dmg, "necrotic");
       if (got > 0 && alive(u) && u.hp < u.maxHp) heal(g, u, u, Math.floor(got / 2));
       break;
     }
-    case "fling": // [telekinesis]
+    case "fling": // thrown straight away from it
       if (saved) { say("Holds their ground", "#ccc"); break; }
       emit({ t: "shake", amount: 4 });
       shoveAway(g, u, v, p.push, true);
       break;
-    case "torpor": // [sleep] they lose their next turn, unless something hurts them awake first
+    case "torpor": // they lose their next turn, unless something hurts them awake first
       if (saved) { say("Stays awake", "#ccc"); break; }
       v.status.asleep = 2;
       say("Asleep");
       log(g, `${v.name} sinks into a torpor: they lose their next turn unless something hurts them first, or an ally beside them spends an action to shake them awake.`);
       break;
-    case "chitin": // [petrification] a shell grows over them, and eats their armour as it sets
+    case "chitin": // a shell grows over them, and eats their armour as it sets
       hurt(p.dmg, "acid");
       if (!saved && alive(v)) { v.status.corroded = 3; v.status.slowed = 2; say("Crusted over: 2 easier to hit"); }
       break;
-    case "dissolve": // [disintegration] and it leaves a pool where they stood
+    case "dissolve": // a great deal of acid, and it leaves a pool where they stood
       hurt(p.dmg, "acid");
       g.room!.fx.push({ id: newId(g, "fx"), kind: "acidpool", pos: { ...v.pos }, turns: 2 });
       break;
-    case "hatch": { // [death] whoever it drops, something crawls out of
+    case "hatch": { // whoever it drops, something crawls out of
       const at = { ...v.pos };
       hurt(p.dmg, "necrotic");
       if (v.down || v.hp <= 0) {
@@ -1824,6 +1860,30 @@ function beholderRay(g: Game, u: Unit, def: AbilityDef, v: Unit) {
         if (n) { emit({ t: "text", pos: at, msg: "Something hatches", color: "#9be04a" }); log(g, `Where ${v.name} fell, ${n} maggotling${n === 1 ? "" : "s"} crawl${n === 1 ? "s" : ""} out.`); }
       }
       break;
+    }
+  }
+}
+
+/**
+ * Sentinel (Sutha): an enemy beside her that attacks anyone but her gets a cut from her sword for it, free, once a
+ * round. If the cut lands, the enemy goes nowhere for the rest of its turn. Called when an enemy's attack has been made.
+ */
+function sentinelStrike(g: Game, e: Unit, victim: Unit) {
+  if (e.side !== "enemy" || !g.room) return;
+  for (const h of liveHeroes(g)) {
+    if (!hasTag(h, "sentinel") || h === victim || h.sentried || h.status.asleep) continue;
+    if (!g.units.includes(e) || !alive(e) || e.burrowed || e.isObject) return;
+    if (dist(h.pos, e.pos) > 1) continue;
+    const def = watchAttack(g, h, e);
+    if (!def || !def.param?.melee) continue;
+    h.sentried = true;
+    emit({ t: "text", pos: h.pos, msg: "Sentinel!", color: "#ffb070" });
+    log(g, `${h.name} makes the ${e.name} pay for turning on ${victim.templ === "echo" ? "the echo" : victim.name}: ${def.name}.`);
+    const before = e.hp;
+    attackAbility(g, h, def, e);
+    if (g.units.includes(e) && alive(e) && e.hp < before && e.moveLeft > 0) {
+      e.moveLeft = 0;
+      emit({ t: "text", pos: e.pos, msg: "Held where it stands", color: "#ffd" });
     }
   }
 }
@@ -2204,7 +2264,7 @@ function spend(u: Unit, def: AbilityDef): string | null {
   const key = def.param?.group ?? def.id;
   if (def.uses) {
     if ((u.uses[key] ?? 0) <= 0) return "No uses left.";
-    // (the beholder's central eye: while it is on a hero, nothing they have a limited number of answers)
+    // (the Auditor's stare: while it is on a hero, nothing they have a limited number of answers)
     if (u.status.gazed && u.side === "hero") return "The Rotting Gaze is on you: nothing with limited uses answers until it passes.";
   }
   if (def.cost === "action") {
@@ -2264,6 +2324,7 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
       if (!byDm && u.side === "hero" && tgtUnit.hidden) return "Can't target that.";
       if (u.status.charmed && hasTag(tgtUnit, "charmer")) return "The Whisper is in your head: you cannot bring yourself to strike it this turn.";
       err = attackAbility(g, u, def, tgtUnit);
+      if (!err && u.side === "enemy") sentinelStrike(g, u, tgtUnit); // (Sutha, if it stood beside her and went for somebody else)
       break;
     }
     case "aoe":
@@ -2833,6 +2894,53 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
       emit({ t: "sfx", name: "haste", pos: u.pos, id: u.id });
       break;
     }
+    case "rage": {
+      // Sutha: half of all damage but psychic, harder blows, and a third attack, for a few rounds.
+      const n = RAGE.turns + (u.mods?.rageTurns ?? 0);
+      u.status.raging = n;
+      u.actions += 1;
+      emit({ t: "text", pos: u.pos, msg: "RAGE!", color: "#ff5a3a" });
+      emit({ t: "burst", pos: u.pos, color: "#ff5a3a", radius: 1 });
+      emit({ t: "shake", amount: 4 });
+      emit({ t: "sfx", name: "roar", special: def.id, pos: u.pos, id: u.id });
+      log(g, `${u.name} rages: half damage from everything but psychic, ${RAGE.dmg} more on every blow, and a third attack, for ${n} rounds.`);
+      break;
+    }
+    case "hurl": {
+      // Sutha picks up something that is not a boss and throws it at something else. `targetUnit` is what she picks
+      // up (it must be beside her); `target` is the tile of the enemy she throws it at. No roll: both are hurt, and
+      // the one she threw comes down flat on the free tile beside the other that is nearest to her.
+      const p = def.param;
+      if (!tgtUnit || tgtUnit.side === u.side || !alive(tgtUnit)) return "Pick an enemy beside you to pick up.";
+      if (dist(u.pos, tgtUnit.pos) > 1) return "What you pick up must be beside you.";
+      if (tgtUnit.burrowed) return "That one is underground.";
+      if (!byDm && u.side === "hero" && tgtUnit.hidden) return "Can't target that.";
+      if (tgtUnit.isObject || tgtUnit.templ === "echo") return "That is not something to throw.";
+      if (hasTag(tgtUnit, "boss")) return "Too big to lift, even for you.";
+      if (u.status.restrained) return "You are restrained.";
+      const at = a.targetUnit && a.target ? g.units.find((x) => samePos(x.pos, a.target!) && x !== tgtUnit && x.side !== u.side && alive(x) && !x.burrowed && x.templ !== "echo") : undefined;
+      if (!at || (!byDm && u.side === "hero" && (at.hidden || at.ambush))) return "Now pick another enemy to throw it at.";
+      if (dist(u.pos, at.pos) > def.range) return "Out of range.";
+      if (!los(g, u.pos, at.pos)) return "No line of sight.";
+      const more = u.status.raging ? RAGE.dmg : 0;
+      const from = { ...tgtUnit.pos };
+      const land = freeAdjacent(g, at.pos, 1).sort((x, y) => dist(x, u.pos) - dist(y, u.pos))[0];
+      u.hidden = false;
+      for (const f of g.room?.fx ?? []) if (f.kind === "elemental" && f.held === tgtUnit.id) letGo(g, f); // (out of an earth spirit's hands)
+      emit({ t: "cast", id: u.id, ability: def.id, from: { ...u.pos }, to: { ...from }, melee: true });
+      log(g, `${u.name} picks up the ${tgtUnit.name} and throws it at the ${at.name}.`);
+      if (land) { tgtUnit.pos = land; emit({ t: "move", id: tgtUnit.id, path: [from, { ...land }], slide: true, leap: true }); }
+      emit({ t: "shake", amount: 5 });
+      damage(g, u, at, rollDice(g, p.dmg) + more, p.type, { via: `${u.name}'s ${def.name}` });
+      if (g.units.includes(tgtUnit) && alive(tgtUnit)) damage(g, u, tgtUnit, rollDice(g, p.dmg) + more, p.type, { via: `${u.name}'s ${def.name}` });
+      if (g.units.includes(tgtUnit) && alive(tgtUnit)) {
+        tgtUnit.status.prone = 1;
+        tgtUnit.moveLeft = 0;
+        emit({ t: "text", pos: tgtUnit.pos, msg: "Thrown flat", color: "#ffd" });
+        if (land) enterTile(g, tgtUnit);
+      }
+      break;
+    }
     case "smite": {
       u.smite = true;
       emit({ t: "text", pos: u.pos, msg: "Smite ready", color: "#fff3a8" });
@@ -2908,7 +3016,7 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
       break;
     }
     case "jump": {
-      // Knife Handle's leap (2026-12-22): part of his movement, once a turn. Nothing between here and there matters
+      // Knife Handle's leap (2026-12-22), and Sutha's longer one: part of the movement, once a turn. Nothing between here and there matters
       // except rock: he goes over pits, acid, rubble and whoever is in the way.
       if (!a.target) return "Click where to land.";
       if (u.status.restrained || u.status.rooted) return "You are restrained.";
@@ -2930,7 +3038,7 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
       delete u.status.sunk; // (out of the quicksand, if that is where he was)
       u.pos = to;
       emit({ t: "move", id: u.id, path: [from, { ...to }], slide: true, leap: true });
-      emit({ t: "sfx", name: "dash", special: def.id, pos: from, id: u.id });
+      emit({ t: "sfx", name: "dash", special: [def.id, "jump"], pos: from, id: u.id }); // (Sutha's leap borrows his sound)
       log(g, `${u.name} leaps ${n} tile${n === 1 ? "" : "s"}.`);
       enterTile(g, u);
       break;
@@ -2965,25 +3073,25 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
       break;
     }
     case "eyeRay": {
-      // The Infested Beholder: one eye, one ray, each eye once a turn. What each does is its `ray` (see beholderRay).
+      // The Vir Auditor: one lesser head, one ray, each head once a turn. What each does is its `ray` (see auditorRay).
       if (!tgtUnit || tgtUnit.side === u.side || !alive(tgtUnit)) return "Pick a target.";
       if (tgtUnit.burrowed) return "Target is underground.";
-      if (tgtUnit.templ === "echo" || tgtUnit.isObject) return "The eye wants something living.";
+      if (tgtUnit.templ === "echo" || tgtUnit.isObject) return "The Auditor wants something living.";
       if (dist(u.pos, tgtUnit.pos) > def.range) return "Out of range.";
       if (!los(g, u.pos, tgtUnit.pos)) return "No line of sight.";
-      if (u.raysUsed?.includes(def.id)) return "That eye has fired this turn. Each ray once a turn.";
+      if (u.raysUsed?.includes(def.id)) return "That head has fired this turn. Each ray once a turn.";
       u.raysUsed = [...(u.raysUsed ?? []), def.id];
       u.hidden = false;
       emit({ t: "cast", id: u.id, ability: def.id, from: { ...u.pos }, to: { ...tgtUnit.pos }, books: 0, ranged: true, type: def.param.type ?? "necrotic" });
       emit({ t: "arc", from: { ...u.pos }, to: { ...tgtUnit.pos }, color: def.param.color });
       emit({ t: "sfx", name: "eldritchblast", special: [def.id, "eyeRay"], pos: u.pos, id: u.id });
-      beholderRay(g, u, def, tgtUnit);
+      auditorRay(g, u, def, tgtUnit);
       break;
     }
     case "gaze": {
-      // The beholder's central eye, corrupted: a band of rot in one of four directions. Whoever of the party it falls
+      // The Auditor's own stare: a band of rot in one of four directions. Whoever of the party it falls
       // on cannot use anything they have a limited number of (spells, bombs, relic powers) through their next turn.
-      if (!a.target || samePos(a.target, u.pos)) return "Click a tile in the direction the eye should turn.";
+      if (!a.target || samePos(a.target, u.pos)) return "Click a tile in the direction its stare should fall.";
       const p = def.param;
       const dir = dirToward(u.pos, a.target);
       const tiles = laneTiles(u.pos, dir, gridOf(g), p.half ?? 1, p.len);
@@ -2996,7 +3104,7 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
         v.status.gazed = p.rounds ?? 2;
         emit({ t: "text", pos: v.pos, msg: "Under the Gaze", color: "#9be04a" });
       }
-      log(g, `${u.name} turns its great eye ${DIR_NAMES[dir]}${hit.length ? `: ${hit.map((v) => v.name).join(", ")} cannot use anything with limited uses through their next turn` : ", and it falls on nobody"}.`);
+      log(g, `${u.name} turns its stare ${DIR_NAMES[dir]}${hit.length ? `: ${hit.map((v) => v.name).join(", ")} cannot use anything with limited uses through their next turn` : ", and it falls on nobody"}.`);
       break;
     }
     case "prism": {
@@ -3008,11 +3116,12 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
       if (m) { m.elements = { ...(m.elements ?? {}) }; if (el === "off") delete m.elements[u.templ]; else m.elements[u.templ] = el; }
       emit({ t: "text", pos: u.pos, msg: el === "off" ? "Prism put away" : `Prism: ${el}`, color: "#cfe8ff" });
       emit({ t: "burst", pos: u.pos, color: "#cfe8ff", radius: 1 });
+      emit({ t: "sfx", name: "click", special: def.id, pos: u.pos, id: u.id }); // the prism's own chime if it is recorded, else a click
       log(g, el === "off" ? `${u.name} puts the Prism of Changing away: their elements are their own again.` : `${u.name} turns the Prism of Changing: whatever fire, cold, lightning, acid, poison, radiant or necrotic damage they deal is ${el} now.`);
       break;
     }
     case "fling": {
-      // A ray that throws (the Tyrant's Eyestalk, a relic): one enemy in sight, hurled straight away from the wearer.
+      // A ray that throws (the Auditor's Lesser Head, a relic): one enemy in sight, hurled straight away from the wearer.
       if (!tgtUnit || tgtUnit.side === u.side || !alive(tgtUnit)) return "Pick an enemy.";
       if (tgtUnit.burrowed) return "Target is underground.";
       if (!byDm && u.side === "hero" && tgtUnit.hidden) return "Can't target that.";
@@ -3179,7 +3288,7 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
   // moment they do anything but move: otherwise a cloaked healer could mend the party all room and never be a target.
   if (u.side === "hero" && u.hidden && !hasTag(u, "sneak") && !["hide", "dash", "dashAll"].includes(def.kind)) u.hidden = false;
   // (a Rewrite is the DM's draft, not news; a leap, a wave, a ray, the gaze and the prism have said their own piece)
-  if (!["attack", "progClear", "jump", "wave", "eyeRay", "gaze", "prism"].includes(def.kind)) log(g, `${u.name} uses ${def.name}.`);
+  if (!["attack", "progClear", "jump", "wave", "eyeRay", "gaze", "prism", "rage", "hurl"].includes(def.kind)) log(g, `${u.name} uses ${def.name}.`);
   return null;
 }
 
@@ -3649,7 +3758,7 @@ export function applyAction(g: Game, actor: string, a: Action): Result {
       if (!tgt.status.restrained && !tgt.status.asleep) return fail(`${tgt.name} is not restrained.`);
       u.actions--;
       if (tgt.status.asleep) {
-        // (the beholder's Torpor Ray: shaken awake, they have their turn after all)
+        // (the Auditor's Torpor Ray: shaken awake, they have their turn after all)
         delete tgt.status.asleep;
         resetTurn(tgt);
         emit({ t: "text", pos: tgt.pos, msg: "Shaken awake", color: "#cfe0ff" });
@@ -4129,6 +4238,7 @@ export const outcropFight = (g: Game) => g.delve?.site === "outcrop" || g.delve?
 /** Is this something the DM could bring to the fight on the board, wherever it is? (The spawn list and the server both ask.) */
 export function spawnAllowed(g: Game, templ: string): boolean {
   const site = g.delve?.site;
+  if (SUMMONED.includes(templ)) return true; // (called up at the table: it comes wherever the party is)
   if (!site) return !SURFACE_UNITS.includes(templ) || BOSSES.includes(templ);
   if (siteRoster(site, g.delve?.wave).includes(templ)) return true;
   if (outcropFight(g) && OUTCROP_BOSSES.includes(templ)) return true;
@@ -4154,6 +4264,7 @@ function dmCanPlaceHere(g: Game, pos: Pos, kind: string, templ?: string): string
   if (kind === "spawn") {
     if (unitAt(g, pos, true)) return "Tile occupied.";
     if (g.phase === "setup") return null;
+    if (SUMMONED.includes(templ ?? "")) return null; // (a summoned boss arrives where it likes, in plain sight if it likes)
     const vis = visibleSet(g);
     const seen = vis.has(pos.y * g.room!.w + pos.x);
     const mouth = g.room!.mouths.some((m) => samePos(m, pos));
@@ -4185,16 +4296,17 @@ export function dmAction(g: Game, a: DmAction): Result {
         // the surface and the hive keep to themselves
         const site = g.delve?.site;
         // (two ways round that: an outcropping's one free boss, and the hive boon that lets the Vir out)
-        const outcropBoss = outcropFight(g) && OUTCROP_BOSSES.includes(a.templ);
-        const abroad = !!site && !outcropBoss && hiveMods(g).surface && SPAWNABLE.includes(a.templ);
-        if (site && !outcropBoss && !abroad && !SITES[site]?.roster.includes(a.templ)) return fail("Nothing of the hive is out here.");
-        if (site && !outcropBoss && !abroad && !siteRoster(site, g.delve?.wave).includes(a.templ)) return fail("Not yet: that one comes with a later wave.");
+        const summoned = SUMMONED.includes(a.templ); // (called up at the table: anywhere, free, as often as the DM likes)
+        const outcropBoss = !summoned && outcropFight(g) && OUTCROP_BOSSES.includes(a.templ);
+        const abroad = !!site && !summoned && !outcropBoss && hiveMods(g).surface && SPAWNABLE.includes(a.templ);
+        if (site && !summoned && !outcropBoss && !abroad && !SITES[site]?.roster.includes(a.templ)) return fail("Nothing of the hive is out here.");
+        if (site && !summoned && !outcropBoss && !abroad && !siteRoster(site, g.delve?.wave).includes(a.templ)) return fail("Not yet: that one comes with a later wave.");
         if (!site && SURFACE_UNITS.includes(a.templ) && !BOSSES.includes(a.templ)) return fail("That belongs to the surface, not the hive.");
         if (outcropBoss) {
           if (g.phase !== "setup") return fail("An outcropping's boss is stood on it while you set the fight up, not once it has begun.");
           if (g.units.some((x) => x.id === g.delve!.freeBoss && x.hp > 0)) return fail("An outcropping gets one boss for free, and it is already here. Remove it to choose another.");
         }
-        const boss = BOSSES.includes(a.templ) || outcropBoss;
+        const boss = BOSSES.includes(a.templ) || outcropBoss || summoned;
         const cost = boss ? 0 : tpl.cost + (a.ambush ? 1 : 0);
         if (g.phase !== "setup" && g.phase !== "dm" && g.phase !== "players") return fail("Not now.");
         if (g.budget < cost) return fail(`Need ${cost} budget.`);
@@ -4277,7 +4389,7 @@ export function dmAction(g: Game, a: DmAction): Result {
         const unseen = !!(u.ambush || u.hidden);
         if (other) { g.units = g.units.filter((x) => x !== other); emit({ t: "death", id: other.id, pos: other.pos, templ: other.templ, silent: true, ...(unseen ? { dmOnly: true } : {}) }); }
         g.units = g.units.filter((x) => x !== u);
-        if (g.phase === "setup") g.budget += BOSSES.includes(u.templ) ? 0 : TEMPLATES[u.templ].cost + (u.ambush ? 1 : 0);
+        if (g.phase === "setup") g.budget += BOSSES.includes(u.templ) || SUMMONED.includes(u.templ) ? 0 : TEMPLATES[u.templ].cost + (u.ambush ? 1 : 0);
         emit({ t: "death", id: u.id, pos: u.pos, templ: u.templ, silent: true, ...(unseen ? { dmOnly: true } : {}) });
         break;
       }

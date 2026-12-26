@@ -166,5 +166,22 @@ More exact sounds (all optional; each falls back to the general sound above, or 
     relicGlass                         the Stormglass Scale fusing sand into glass
     (kobolds and dragonborn die like pirates; the wyrmling comes up and dies like a beast of the sand)
 
+  The Vir Auditor, the bosses' throws, and the last gaps (2026-12-25)
+    spawn-auditor  death-auditor       the Auditor's waking (its roar when combat begins) and its death
+    eyeRay                             any of its ten rays (a ray's own name, such as rayDissolve, is tried first)
+    rotGaze                            the great head's Rotting Gaze
+    (its Maw uses hydraBite)
+    fiendHurl  tailSweep  wingBuffet   the bosses' throws: the fiend's Backhand, the Matriarch's Tail Sweep, Entheranax's Wing Buffet
+    fireWave                           the efreet's Wave of Fire
+    jump                               Knife Handle's Leap
+    prismTune  relicFling              turning the Prism of Changing, and the Auditor's Lesser Head throwing something
+    map-bolt  map-loot                 on the hive map and the chart: lighting a dark passage, and a find (wrecks, purchases, caches)
+
+  Sutha, the third mercenary (2026-12-26)
+    sharktooth                         a cut with her shark-tooth sword (her Sentinel cut too)
+    hurl                               picking a Vir up and throwing it at another
+    rage                               her war cry as she rages
+    (her Long Leap uses Knife Handle's jump)
+
 After adding or changing a file, everyone refreshes the page. No restart needed.
 Remove the file to go back to the built-in sound. The speaker button in the top right corner still mutes everything.

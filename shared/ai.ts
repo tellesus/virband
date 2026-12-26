@@ -79,7 +79,7 @@ function attackAbilityFor(u: Unit, maxRange?: number): string[] {
 }
 
 /**
- * Which way to send something that goes out in a band (the efreet's Wave of Fire, the beholder's Rotting Gaze): the
+ * Which way to send something that goes out in a band (the efreet's Wave of Fire, the Auditor's Rotting Gaze): the
  * direction with the most of the party in it. Returns a tile on that side to aim at, and how many it would catch.
  */
 function bestBand(g: Game, u: Unit, abilityId: string): { at: Pos; n: number } | null {
@@ -94,10 +94,10 @@ function bestBand(g: Game, u: Unit, abilityId: string): { at: Pos; n: number } |
 }
 
 /**
- * The Infested Beholder on its own: its great eye first, then three different rays at whoever it can see, each ray on
+ * The Vir Auditor on its own: its stare first, then three different rays at whoever it can see, each ray on
  * the hero it suits best, and then it floats back out of reach. It bites only when cornered with no ray left to fire.
  */
-function beholderTurn(g: Game, u: Unit, run: Runner) {
+function auditorTurn(g: Game, u: Unit, run: Runner) {
   const seen = () => targetable(g, u).filter((h) => dist(h.pos, u.pos) <= 12 && los(g, u.pos, h.pos));
   const nearest = chooseTarget(g, u, targetable(g, u)) ?? chooseTarget(g, u, partyUnits(g));
   if (!nearest) return;
@@ -136,7 +136,7 @@ function beholderTurn(g: Game, u: Unit, run: Runner) {
     hitOn.set(best.h.id, (hitOn.get(best.h.id) ?? 0) + 1);
   }
   const beside = partyUnits(g).find((h) => dist(h.pos, u.pos) <= 1);
-  if (beside && u.actions > 0) run.act({ type: "ability", ability: "beholderBite", targetUnit: beside.id });
+  if (beside && u.actions > 0) run.act({ type: "ability", ability: "auditorBite", targetUnit: beside.id });
   if (u.moveLeft > 0 && partyUnits(g).some((h) => dist(h.pos, u.pos) <= 3) && !u.status.restrained) approach(run, nearest, 9, true, 4);
 }
 
@@ -272,7 +272,7 @@ export function autoActUnit(g: Game, u: Unit, force = false): GameEvent[] {
     u.actions = 0; u.moveLeft = 0;
     return run.events;
   }
-  if (ai === "beholder") { beholderTurn(g, u, run); return run.events; }
+  if (ai === "auditor") { auditorTurn(g, u, run); return run.events; }
   if (ai === "gunner") {
     // a gun crew does not leave its gun: it lays it on the line across the deck with the most of the party on it
     if (!u.program?.length && u.actions > 0) { const at = bestGunLine(g, u); if (at) run.act({ type: "ability", ability: "broadside", target: at }); }

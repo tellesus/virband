@@ -71,6 +71,9 @@ const LEVEL: Record<string, number> = {
   "spawn-hydra": 0.95, "death-hydra": 1, "spawn-captain": 0.8, rally: 0.8, firebreath: 0.85, tremor: 0.9, swivelgun: 0.8, // the Dune Sea (2026-12-01)
   "spawn-commodore": 0.95, "death-commodore": 1, "spawn-efreet": 0.95, "death-efreet": 1, broadside: 0.9, pillaroffire: 0.9, risingheat: 0.6, laygun: 0.7, // the dungeons
   "spawn-entheranax": 1, "death-entheranax": 1, lightningbreath: 0.9, lightningstrike: 0.85, charge: 0.6, "death-arcsentinel": 0.9, // Entheranax
+  "spawn-auditor": 0.95, "death-auditor": 1, eyeray: 0.7, rotgaze: 0.8, firewave: 0.95, fiendhurl: 0.9, tailsweep: 0.85, wingbuffet: 0.85, // the Auditor, the bosses' throws (2026-12-25)
+  jump: 0.5, prismtune: 0.5, relicfling: 0.75,
+  sharktooth: 0.75, hurl: 0.85, rage: 0.85, // Sutha (2026-12-26)
 };
 /** Longest each recorded sound may play, in seconds; a longer clip fades out here. Anything not listed gets 2. */
 const MAXLEN: Record<string, number> = {
@@ -100,6 +103,10 @@ const MAXLEN: Record<string, number> = {
   // Entheranax and his lair (2026-12-01)
   "spawn-entheranax": 3.2, "death-entheranax": 3.6, lightningbreath: 2.4, dragonrend: 1.1, sandflight: 2, lightningstrike: 2.2, charge: 2,
   greed: 1.6, sentinelblade: 1.2, "death-arcsentinel": 3, relicglass: 1.8, wyrmlingbreath: 1.2,
+  // the Vir Auditor, the bosses' throws, the leap, the prism, the lesser head (2026-12-25)
+  "spawn-auditor": 3.2, "death-auditor": 4.5, eyeray: 1.2, rotgaze: 3.2, firewave: 2.8, fiendhurl: 1.2, tailsweep: 1.8, wingbuffet: 1.8,
+  jump: 1.1, prismtune: 1.2, relicfling: 1.8, "map-bolt": 1.8, "map-loot": 1.8,
+  sharktooth: 1.2, hurl: 1.6, rage: 2.2, // Sutha
 };
 /** A setting for a sound: its own entry, else its family's (the part before the hyphen), else the default. */
 function setting(table: Record<string, number>, name: string, dflt: number) {

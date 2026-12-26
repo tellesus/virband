@@ -126,6 +126,7 @@ const ALSO_SOUNDS: Record<string, string[]> = {
   dragonRend: ["hydraBite", "bite"], wyrmlingBite: ["hydraBite", "bite"], koboldSpear: ["harpoon", "slash"], fanaticGlaive: ["slash"], sentinelBlade: ["progslam", "maul"],
   lightningBreath: ["eldritchblast"], wyrmlingBreath: ["lightningBreath", "eldritchblast"], fanaticBreath: ["lightningBreath", "eldritchblast"], relicGlass: ["lightningBreath", "eldritchblast"],
   sandflight: ["sandDive", "burrow"], koboldSnare: ["snare"], callEntheranax: ["spawn-hydra"],
+  auditorBite: ["hydraBite", "bite"], // the Auditor's Maw closes like the hydra's jaws
 };
 export function kinOf(templ: string | undefined): Kin {
   const tg = TEMPLATES[templ ?? ""]?.tags ?? [];
@@ -286,7 +287,7 @@ export function playEvents(events: any[], units: ViewUnit[]) {
         // a spell that lights up a set of tiles: Borc's Sunbeam (op "sun")
         const sun = e.op === "sun", gun = e.op === "gun"; // (gun: the Felis Margarita's swivel gun)
         if (e.op === "wave" || e.op === "gaze") {
-          // the efreet's Wave of Fire rolls out from him row by row; the beholder's Rotting Gaze is a sick light that hangs
+          // the efreet's Wave of Fire rolls out from him row by row; the Auditor's Rotting Gaze is a sick light that hangs
           const fire = e.op === "wave";
           const far = (p: Pos) => Math.abs(p.x - e.from.x) + Math.abs(p.y - e.from.y);
           const rows = new Map<number, Pos[]>();
@@ -939,7 +940,7 @@ const FIG_TALL: Record<string, number> = {
   maggotling: 0.62, eggsac: 0.62, imp: 0.72, hatchling: 0.7, dustmephit: 0.72, magmin: 0.7, scalekobold: 0.74, drone: 0.66,
   muddle: 0.74, muddle_monkey: 0.7, bluewyrmling: 0.9, phylactery: 0.66, burrower: 0.9, spitter: 0.95, salamander: 1.0,
   brute: 1.3, champion: 1.22, earthel: 1.35, xorn: 1.12, borc: 1.22, borc_tree: 1.45, arcsentinel: 1.32, yearling: 1.3,
-  captain: 1.12, fireel: 1.3, guncrew: 1.1, muddle_mounted: 1.1, scalefanatic: 1.14,
+  captain: 1.12, fireel: 1.3, guncrew: 1.1, muddle_mounted: 1.1, scalefanatic: 1.14, sutha: 1.12,
   lich: 1.6, commodore: 1.55, warden: 1.8,
 };
 function figSize(u: ViewUnit, im: HTMLImageElement, ts: number): { H: number; boss: boolean } {
@@ -1653,31 +1654,42 @@ export function drawToken(ctx: CanvasRenderingContext2D, templ: string, cx: numb
       ctx.beginPath(); ctx.moveTo(face * s * 0.28, s * 0.3); ctx.lineTo(face * s * 0.42, -s * 0.46); ctx.stroke();
       break;
     }
-    case "beholder": {
-      // an eye tyrant the hive got into: a bloated ball of chitin, one great eye gone the hive's green, a maw of
-      // needles, ten stalks that never stop moving, and grubs crawling over all of it
+    case "auditor": {
+      // the hive's assessor: a great pale head hanging in the air, hollow-eyed, and ten tentacles out of the back of
+      // it that never stop moving, each ending in a small head of its own with a ray's colour in its eyes
       ctx.save(); ctx.scale(1.8, 1.8);
       const fl = Math.sin(t / 600) * s * 0.03;
-      ctx.translate(0, -s * 0.06 + fl); // it floats
+      ctx.translate(0, -s * 0.04 + fl); // it floats
+      const RAYS = ["#e79bff", "#e8e3d0", "#b07cff", "#8fb24a", "#7d5aa8", "#cfe8ff", "#9bb8ff", "#c9a25a", "#9be04a", "#d24a6a"];
       for (let i = 0; i < 10; i++) {
-        const a = -Math.PI * 0.08 - (i / 9) * Math.PI * 0.84, sw = Math.sin(t / 380 + i * 1.3) * 0.16;
-        const x0 = Math.cos(a) * s * 0.24, y0 = Math.sin(a) * s * 0.24;
-        const x1 = Math.cos(a + sw) * s * (0.44 + (i % 3) * 0.04), y1 = Math.sin(a + sw) * s * (0.44 + (i % 3) * 0.04);
-        ctx.strokeStyle = "#3d4a1e"; ctx.lineWidth = s * 0.045; ctx.lineCap = "round";
-        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo((x0 + x1) / 2 + Math.sin(t / 300 + i) * s * 0.05, (y0 + y1) / 2, x1, y1); ctx.stroke();
-        circ(ctx, x1, y1, s * 0.045, "#e8e3c0", "#1a1c08", 1);
-        circ(ctx, x1, y1, s * 0.02, ["#e79bff", "#e8e3d0", "#b07cff", "#8fb24a", "#7d5aa8", "#cfe8ff", "#9bb8ff", "#c9a25a", "#9be04a", "#d24a6a"][i]);
+        // (fanned out round the back and the top of the head, the two ends of the fan hanging lowest)
+        const a = Math.PI * 0.14 - (i / 9) * Math.PI * 1.28, sw = Math.sin(t / 380 + i * 1.3) * 0.14;
+        const reach = s * (0.42 + (i % 3) * 0.04);
+        const x0 = Math.cos(a) * s * 0.2, y0 = Math.sin(a) * s * 0.22;
+        const x1 = Math.cos(a + sw) * reach, y1 = Math.sin(a + sw) * reach;
+        ctx.strokeStyle = "#6b5a4a"; ctx.lineWidth = s * 0.04; ctx.lineCap = "round";
+        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo((x0 + x1) / 2 + Math.sin(t / 300 + i) * s * 0.06, (y0 + y1) / 2 + Math.cos(t / 340 + i) * s * 0.03, x1, y1); ctx.stroke();
+        // the lesser head: a small pale face, two lit eyes and a mouth
+        ctx.fillStyle = "#d8cdb8"; ctx.strokeStyle = "#1c1612"; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.ellipse(x1, y1, s * 0.042, s * 0.052, 0, 0, TAU); ctx.fill(); ctx.stroke();
+        circ(ctx, x1 - s * 0.016, y1 - s * 0.008, s * 0.011, RAYS[i]);
+        circ(ctx, x1 + s * 0.016, y1 - s * 0.008, s * 0.011, RAYS[i]);
+        ctx.fillStyle = "#1c1612"; ctx.fillRect(x1 - s * 0.012, y1 + s * 0.022, s * 0.024, s * 0.006);
       }
-      circ(ctx, 0, 0, s * 0.28, "#5a6a2a", "#12160a", 2);
-      ctx.fillStyle = "rgba(20,26,8,0.45)"; // plates of chitin
-      for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.ellipse(-s * 0.14 + i * s * 0.09, s * 0.13, s * 0.05, s * 0.09, 0.3 * (i - 1.5), 0, TAU); ctx.fill(); }
-      circ(ctx, face * s * 0.03, -s * 0.07, s * 0.12, "#efe9c8", "#12160a", 1.5); // the great eye
-      circ(ctx, face * s * 0.05, -s * 0.07, s * 0.07, "#9be04a", "#2a3a0a", 1);
-      ctx.fillStyle = "#0a0c04"; ctx.beginPath(); ctx.ellipse(face * s * 0.055, -s * 0.07, s * 0.018, s * 0.055, 0, 0, TAU); ctx.fill(); // a slit pupil
-      ctx.fillStyle = "#1a0a0a"; ctx.beginPath(); ctx.ellipse(face * s * 0.02, s * 0.13, s * 0.15, s * 0.05 + Math.abs(Math.sin(t / 700)) * s * 0.02, 0, 0, TAU); ctx.fill(); // the maw
+      // the great head: a long pale face, taller than it is wide, a heavy brow of chitin, and no neck under it
+      ctx.fillStyle = "#cfc3ab"; ctx.strokeStyle = "#1c1612"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.ellipse(0, 0, s * 0.21, s * 0.27, 0, 0, TAU); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#8a6a3a"; // the brow
+      ctx.beginPath(); ctx.ellipse(0, -s * 0.17, s * 0.19, s * 0.09, 0, Math.PI, TAU); ctx.fill();
+      for (const e of [-1, 1]) { // hollow sockets, and the hive's green a long way down in them
+        ctx.fillStyle = "#14100c"; ctx.beginPath(); ctx.ellipse(e * s * 0.085 + face * s * 0.012, -s * 0.05, s * 0.05, s * 0.04, e * 0.25, 0, TAU); ctx.fill();
+        circ(ctx, e * s * 0.085 + face * s * 0.024, -s * 0.05, s * 0.018, "#9be04a");
+      }
+      ctx.strokeStyle = "#5a4a3a"; ctx.lineWidth = s * 0.012; // the nose: two slits
+      ctx.beginPath(); ctx.moveTo(-s * 0.014 + face * s * 0.012, s * 0.03); ctx.lineTo(-s * 0.014 + face * s * 0.012, s * 0.07); ctx.moveTo(s * 0.014 + face * s * 0.012, s * 0.03); ctx.lineTo(s * 0.014 + face * s * 0.012, s * 0.07); ctx.stroke();
+      ctx.fillStyle = "#1a0a0a"; ctx.beginPath(); ctx.ellipse(face * s * 0.012, s * 0.15, s * 0.1, s * 0.03 + Math.abs(Math.sin(t / 700)) * s * 0.02, 0, 0, TAU); ctx.fill(); // the maw
       ctx.fillStyle = "#efe6a8";
-      for (let i = 0; i < 6; i++) { const tx = face * s * 0.02 - s * 0.12 + i * s * 0.048; ctx.beginPath(); ctx.moveTo(tx - s * 0.014, s * 0.1); ctx.lineTo(tx + s * 0.014, s * 0.1); ctx.lineTo(tx, s * 0.15); ctx.fill(); }
-      for (let i = 0; i < 7; i++) circ(ctx, Math.sin(t / 420 + i * 2.1) * s * 0.22, Math.cos(t / 360 + i * 1.3) * s * 0.2, s * 0.02, "#efe6a8"); // grubs
+      for (let i = 0; i < 5; i++) { const tx = face * s * 0.012 - s * 0.072 + i * s * 0.036; ctx.beginPath(); ctx.moveTo(tx - s * 0.012, s * 0.125); ctx.lineTo(tx + s * 0.012, s * 0.125); ctx.lineTo(tx, s * 0.165); ctx.fill(); }
       ctx.restore();
       break;
     }
@@ -1976,7 +1988,7 @@ function knownBox(room: NonNullable<View["room"]>) {
 export const PROGRAM_COL = ["#ffb347", "#6fd8ff"];
 const STATUS_COL: Record<string, string> = {
   withdrawal: "#c8a040", burning: "#ff7a3a", slowed: "#7fd0ff", restrained: "#d9a8ff", frightened: "#ff8ad8", corroded: "#9be04a", guided: "#fff3a8",
-  asleep: "#9bb8ff", charmed: "#e79bff", gazed: "#9be04a", frenzied: "#ff5a3a",
+  asleep: "#9bb8ff", charmed: "#e79bff", gazed: "#9be04a", frenzied: "#ff5a3a", raging: "#ff5a3a",
   blessed: "#ffe066", haste: "#fff07a", frostbitten: "#9bdcff", blinded: "#c9b38a", prone: "#aaa", challenged: "#ffd25a", sunk: "#c9a060", revealed: "#8ee", rooted: "#8fe060",
 };
 

@@ -78,7 +78,7 @@ export interface ViewUnit {
   element?: string;
   /** An enemy the DM spent an Alpha on (a hive boon). */
   alpha?: boolean;
-  /** The Infested Beholder: the eyes that have fired this turn. */
+  /** The Vir Auditor: the lesser heads that have fired this turn. */
   raysUsed?: string[];
 }
 

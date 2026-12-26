@@ -125,6 +125,15 @@ export function heroTurn(g: Game, h: Unit) {
         ? foes.filter((f) => !f.isObject && !f.status.restrained && dist(h.pos, f.pos) <= 10 && los(g, h.pos, f.pos)).sort((x, y) => y.hp - x.hp)[0] : undefined;
       if (big && big.hp >= 60 && use("entanglingRoots", { targetUnit: big.id })) continue;
     }
+    if (h.templ === "sutha") {
+      // Sutha: rage once the fight has closed in, and throw whatever stands beside her at the toughest other Vir in reach.
+      if (h.bonus > 0 && (h.uses.rage ?? 0) > 0 && foes.some((f) => !f.isObject && dist(f.pos, h.pos) <= 3) && use("rage")) continue;
+      if (h.actions > 0 && (h.uses.hurl ?? 0) > 0) {
+        const grab = foes.filter((f) => !f.isObject && !f.tags.includes("boss") && dist(f.pos, h.pos) <= 1).sort((a, b) => a.hp - b.hp)[0];
+        const at = grab ? foes.filter((f) => f !== grab && !f.ambush && dist(f.pos, h.pos) <= 5 && dist(f.pos, h.pos) > 1 && los(g, h.pos, f.pos)).sort((a, b) => b.hp - a.hp)[0] : undefined;
+        if (grab && at && use("hurl", { targetUnit: grab.id, target: at.pos })) continue;
+      }
+    }
     // support first
     if (h.templ === "zidrani") {
       const hurt = heroes(g).filter((x) => x.hp / x.maxHp < 0.5 || x.down).sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
