@@ -2,6 +2,7 @@ node_modules/
 dist/
 saves/
 saves-test/
+saves-playtest/
 backups/
 *.log
 room-gallery.html

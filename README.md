@@ -30,6 +30,10 @@ To get the latest version later: close the game, then double-click `update.bat`.
 
 The DM link stays the same between launches (the token is kept in `saves/dm-token.txt`), so you can bookmark it.
 
+**A playtest beside the real game:** double-click `playtest.bat`. It runs a second, separate copy on port 3002 with its own saves
+(`saves-playtest/`, with its own copy of the lore library and its own DM link), so nothing you do there touches the real campaign,
+the game on port 3000 or the online game; both can run at once. `playtest.bat fresh` throws the playtest campaign away and starts a new one.
+
 **Trying it alone, or a player is missing:** on the DM link, click hero cards in the lobby to run those heroes yourself.
 During the hero phase, click a hero to select it, then play it like a player would. Players can take a DM-held hero over in the lobby.
 
