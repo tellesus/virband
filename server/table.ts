@@ -96,13 +96,28 @@ function parseDelve(text: string): { game: Game; seats: Seats; campaignAtStart: 
   return { game: g as Game, seats, campaignAtStart: typeof raw?.campaignAtStart === "string" ? raw.campaignAtStart : null };
 }
 
+/**
+ * A save is there and the machine will not hand it over (the file is locked by another program, the disk is failing).
+ * The table does not start over it. Until 2026-12-28 a failed read was taken for "no save yet": the game opened at an
+ * empty lobby and the next change wrote that over the campaign, with nothing kept aside and nothing said.
+ */
+export class SaveUnreadable extends Error {
+  constructor(public save: string, why: unknown) {
+    super(`${save} is there but could not be read (${(why as Error)?.message ?? why}). The game has not started, so the save has not been touched.`);
+  }
+}
+
 export function createTable(host: Host): Table {
   const { store } = host;
 
+  /** A save's text, or null when there is no such save. A read that fails is neither: see SaveUnreadable. */
+  function readSave(name: string): string | null {
+    try { return store.read(name); } catch (e) { throw new SaveUnreadable(name, e); }
+  }
+
   function readCampaign(): Campaign | undefined {
-    let text: string | null = null;
-    try { text = store.read(CAMPAIGN); } catch { /* no save yet: a fresh campaign */ }
-    if (text === null) return undefined;
+    const text = readSave(CAMPAIGN);
+    if (text === null) return undefined; // no save yet: a fresh campaign
     try {
       const campaign = parseCampaign(text);
       console.log("Loaded campaign save.");
@@ -164,8 +179,7 @@ export function createTable(host: Host): Table {
   // The running delve is saved after every change, with who sits where,
   // so a crash or restart mid-session picks up exactly where the table stopped.
   function readDelve(): ReturnType<typeof parseDelve> {
-    let text: string | null = null;
-    try { text = store.read(DELVE); } catch { return null; }
+    const text = readSave(DELVE);
     if (text === null) return null;
     try {
       return parseDelve(text);
@@ -177,8 +191,7 @@ export function createTable(host: Host): Table {
     }
   }
   /** Take up the game that was running when the saves were last written, if one was. */
-  function resume(why: "restart" | "import") {
-    const resumed = readDelve();
+  function resume(why: "restart" | "import", resumed = readDelve()) {
     if (!resumed) return;
     for (const k of Object.keys(game)) delete (game as any)[k];
     Object.assign(game, resumed.game);
@@ -1059,14 +1072,18 @@ export function createTable(host: Host): Table {
       return { ok: false, error: "The save could not be written: " + ((e as Error)?.message ?? e) };
     }
     loreCache = null;
-    const fresh = newGame(readCampaign());
+    // (both read back before the game in memory is touched)
+    let fresh: Game, running: ReturnType<typeof parseDelve>;
+    try { fresh = newGame(readCampaign()); running = readDelve(); } catch (e) {
+      return { ok: false, error: "The save was written but could not be read back: " + ((e as Error)?.message ?? e) };
+    }
     for (const k of Object.keys(game)) delete (game as any)[k];
     Object.assign(game, fresh);
     history.length = 0;
     for (const h of Object.keys(seats)) delete seats[h];
     campaignAtStart = null;
     lastDelveSave = "";
-    resume("import");
+    resume("import", running);
     // A save carried from another address: its seats belong to pages that address knew, and nobody here could take them.
     if (opts.freeSeats) for (const h of Object.keys(seats)) delete seats[h];
     for (const cl of clients.values()) { cl.heroId = undefined; for (const [hid, s] of Object.entries(seats)) if (s.clientId === cl.id) cl.heroId = hid; }

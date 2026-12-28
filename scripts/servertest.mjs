@@ -241,6 +241,21 @@ try {
     c?.close();
     await stop();
   }
+  // A save that is there and cannot be read at all (here a folder of that name; at a table, a file some other program
+  // is holding). Found in the review of 2026-12-28: the game opened at an empty lobby and the next save wrote over it.
+  for (const name of ["campaign.json", "delve-current.json"]) {
+    wipe();
+    fs.mkdirSync(path.join(DIR, name), { recursive: true });
+    fs.writeFileSync(path.join(DIR, name, "kept.txt"), "the real save");
+    let started = true;
+    try { await start(); } catch { started = false; }
+    for (let i = 0; i < 60 && alive(); i++) await wait(50);
+    const written = fs.readdirSync(DIR).filter((f) => f !== name && /\.json/.test(f));
+    check(`a ${name} that cannot be read at all: the server does not start over it, says which file, and writes nothing`,
+      !started && !alive() && /VIRBAND DID NOT START/.test(out) && out.includes(name) && fs.readFileSync(path.join(DIR, name, "kept.txt"), "utf8") === "the real save" && written.length === 0,
+      `started ${started}, alive ${alive()}, said ${/VIRBAND DID NOT START/.test(out)}, written ${written.join()}`);
+    await stop();
+  }
   // ================================================================ 7. the lore library after a bad hand-edit
   for (const [what, text] of [["has a mistake in it", '[{"title":"The Drowned Bell","text":"mine, written by hand" "dm":""}]'], ["is not a list of cards", '{"title":"just one"}']]) {
     wipe();

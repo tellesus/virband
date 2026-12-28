@@ -9,7 +9,7 @@ import {
 import { ABILITIES, BOSSES, MAIN_HEROES, OUTCROP_BOSSES, SPAWNABLE, SUMMONED, TEMPLATES, kitOf } from "../shared/data";
 import { autoActUnit } from "../shared/ai";
 import { HIVE_BOONS, HIVE_RULES, hiveOwed, takeHiveBoon } from "../shared/hive";
-import { mapBegin, newMap } from "../shared/overworld";
+import { mapBegin, mapClose, newMap } from "../shared/overworld";
 import { RELICS } from "../shared/growth";
 import { GOODS } from "../shared/shop";
 import { DEFAULT_LORE } from "../shared/lore";
@@ -451,11 +451,12 @@ const toDm = (g: Game) => { if (g.phase === "players") endPlayersPhase(g); };
 }
 {
   // Surface Brood: the hive's creatures in a fight on the Dune Sea
-  const mk = (surface: boolean) => {
+  // (a fight met on the chart, which is part of the expedition; one started from the lobby stands alone)
+  const mk = (surface: boolean, atSea = true) => {
     const g = newGame(); g.rngState = 7;
     newMap(g, 4242, DEFAULT_LORE, true); mapBegin(g, MAIN);
     if (surface) g.campaign.map!.hiveBoons = ["hb_surface"];
-    startSurface(g, "deck", MAIN, 3);
+    startSurface(g, "deck", MAIN, 3, atSea ? { kind: "travel" } : undefined);
     return g;
   };
   const spotOn = (g: Game) => { const r = g.room!; for (let y = 2; y < r.h - 2; y++) for (let x = r.w - 3; x > 10; x--) if (tile(g, { x, y })?.t === "sand" && !g.units.some((u) => u.pos.x === x && u.pos.y === y)) return { x, y }; throw new Error("no deck"); };
@@ -464,6 +465,8 @@ const toDm = (g: Game) => { if (g.phase === "players") endPlayersPhase(g); };
   const bud = on.budget, r = dmAction(on, { type: "spawn", templ: "soldier", pos: spotOn(on) } as any);
   check("with Surface Brood the DM spawns the hive's creatures there, at their cost", r.ok && on.budget === bud - TEMPLATES.soldier.cost && JSON.stringify(makeView(on, "dm").abroad) === JSON.stringify(SPAWNABLE), r.error);
   check("but not its bosses", !dmAction(on, { type: "spawn", templ: "pitfiend", pos: spotOn(on) } as any).ok);
+  const alone = mk(true, false);
+  check("nor anything of the hive in a deck fight started from the lobby, which is no part of the expedition", !dmAction(alone, { type: "spawn", templ: "soldier", pos: spotOn(alone) } as any).ok && makeView(alone, "dm").abroad === undefined);
 }
 
 // ================================================================ the Prism of Changing
@@ -491,6 +494,76 @@ const toDm = (g: Game) => { if (g.phase === "players") endPlayersPhase(g); };
   const g2 = newGame(); g2.rngState = 7; g2.campaign = g.campaign;
   startDelve(g2, 1, MAIN, 12, { hex: m.at, kinds: ["skirmish"] });
   check("it stays set from fight to fight", hero(g2, "zidrani").element === "acid");
+}
+
+// ================================================================ what the review of 2026-12-28 found
+{
+  // a held shot and the Whisper
+  const g = hall();
+  const fahar = hero(g, "fahar"), knife = hero(g, "knife");
+  fahar.pos = { x: 6, y: 6 }; knife.pos = { x: 7, y: 6 };
+  fahar.hp = fahar.maxHp = 5000; knife.hp = knife.maxHp = 5000;
+  fahar.save = -99; // (so the Whisper takes)
+  const aud = put(g, "auditor", { x: 14, y: 6 });
+  stance(g, fahar, "overwatch", true);
+  for (const h of liveHeroes(g)) applyAction(g, h.id, { type: "endTurn", unit: h.id } as any);
+  toDm(g);
+  const held = fahar.actions, hp = aud.hp;
+  const r = act(g, aud, "rayWhisper", { targetUnit: fahar.id });
+  check("(the Whisper takes a hero on overwatch)", r.ok && !!fahar.status.charmed && held > 0, [r.error, fahar.status.charmed, held].join());
+  check("charmed, his held shot does not go into the Auditor", fahar.actions === held && aud.hp === hp, `held ${held} -> ${fahar.actions}, the Auditor ${hp} -> ${aud.hp}`);
+  // (and a hero it has not charmed still answers it)
+  const g2 = hall();
+  const f2 = hero(g2, "fahar");
+  f2.pos = { x: 6, y: 6 }; f2.hp = f2.maxHp = 5000; f2.atk = 100;
+  const a2 = put(g2, "auditor", { x: 14, y: 6 });
+  stance(g2, f2, "overwatch", true);
+  for (const h of liveHeroes(g2)) applyAction(g2, h.id, { type: "endTurn", unit: h.id } as any);
+  toDm(g2);
+  const held2 = f2.actions;
+  act(g2, a2, "rayHatch", { targetUnit: f2.id });
+  check("...and uncharmed, it does", f2.actions === held2 - 1, `held ${held2} -> ${f2.actions}`);
+}
+{
+  // the one who would not run falls
+  const g = hall();
+  const hs = liveHeroes(g);
+  const last = hs[hs.length - 1];
+  for (const h of hs) if (h !== last) stance(g, h, "flee", true);
+  check("(three of four call for it, and the party stays)", g.phase === "players");
+  damage(g, null, last, 99999, "slashing");
+  const first = liveHeroes(g)[0];
+  applyAction(g, first.id, { type: "move", unit: first.id, to: { x: first.pos.x + 1, y: first.pos.y } } as any);
+  check("when the holdout falls, everyone standing has called it: the party runs without anyone calling again", g.phase === "delveEnd" && g.delve?.fled === true, g.phase);
+  // (and it is not counted while one who stands has not called it)
+  const g2 = hall();
+  const h2 = liveHeroes(g2);
+  stance(g2, h2[0], "flee", true);
+  damage(g2, null, h2[3], 99999, "slashing");
+  applyAction(g2, h2[1].id, { type: "move", unit: h2[1].id, to: { x: h2[1].pos.x + 1, y: h2[1].pos.y } } as any);
+  check("...and not while somebody still standing has not", g2.phase === "players");
+}
+{
+  // the hive's boons belong to the expedition, as the heroes' do
+  const g = newGame();
+  g.rngState = 7;
+  if (!newMap(g, 4242, DEFAULT_LORE, true).ok) throw new Error("no map");
+  const m = g.campaign.map!;
+  if (!mapBegin(g, MAIN).ok) throw new Error("could not begin");
+  m.boonRounds = 4;
+  for (const b of ["hb_carapace", "hb_brood", "hb_legs", "hf_swarm"]) takeHiveBoon(m, b);
+  mapClose(g);
+  startDelve(g, 4, MAIN, 99); // from the lobby: a delve that stands alone
+  const r = g.room!;
+  let spot: Pos | null = null;
+  for (let y = 1; y < r.h - 1 && !spot; y++) for (let x = r.w - 6; x > 10 && !spot; x--) if (tile(g, { x, y }).t === "sand" && !g.units.some((u) => u.pos.x === x && u.pos.y === y)) spot = { x, y };
+  const sol = spawnUnit(g, "soldier", spot!)!;
+  const T = TEMPLATES.soldier;
+  check("in a delve started from the lobby the hive's lasting boons do not count", sol.def === T.def && sol.maxHp === T.hp && sol.speed === T.speed, [sol.def, sol.maxHp, sol.speed].join());
+  const bud = g.budget;
+  const sp = dmAction(g, { type: "hiveSpend", boon: "hf_swarm" } as any);
+  check("...and no charge can be spent there: it stays with the map", !sp.ok && g.budget === bud && (m.hiveCharges?.hf_swarm ?? 0) === 1, [sp.error, g.budget - bud, m.hiveCharges?.hf_swarm].join());
+  check("...and the DM is told why", /not part of the expedition/.test(sp.error ?? ""), sp.error);
 }
 
 console.log(`\n${pass} passed, ${failN} failed`);

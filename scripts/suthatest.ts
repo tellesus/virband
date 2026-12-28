@@ -521,5 +521,59 @@ const lo = (a: number[]) => Math.min(...a);
   check("...and the bot does rage and does throw", raged > 0 && thrown > 0, [raged, thrown].join());
 }
 
+// ================================================================ what the review of 2026-12-28 found
+{
+  // a refused throw leaves the dice where they were
+  const g = hall();
+  const s = hero(g, "sutha");
+  s.pos = { x: 10, y: 6 };
+  for (let y = 3; y <= 9; y++) tile(g, { x: 12, y }).t = "wall"; // a wall across the hall, two tiles off
+  const m = spawn(g, "brute", { x: 10, y: 5 }, 9000); // heavy: she throws it two tiles and no further
+  for (const y of [5, 6, 7]) spawn(g, "soldier", { x: 11, y }, 9000); // everything at the wall's foot is taken
+  beginCombat(g);
+  const dice = g.rngState, uses = s.uses.hurl, actions = s.actions;
+  const r = act(g, s, "hurl", { targetUnit: m.id, target: { x: 12, y: 6 } });
+  check("a throw at a wall with no clear foot is refused", !r.ok && /No clear throw/.test(r.error ?? ""), r.error ?? "it was allowed");
+  check("...and the dice are where they were, her action and her throw unspent", g.rngState === dice && s.uses.hurl === uses && s.actions === actions, [g.rngState === dice, s.uses.hurl, s.actions].join());
+}
+{
+  // Unstoppable: a snare or a mire in her path does not take her legs for the turn
+  const walk = (rage: boolean, trap: "barbs" | "quicksand") => {
+    const g = hall();
+    const s = hero(g, "sutha");
+    s.pos = { x: 10, y: 6 };
+    spawn(g, "soldier", { x: 22, y: 9 }, 9000);
+    beginCombat(g);
+    if (rage) act(g, s, "rage");
+    if (trap === "barbs") g.room!.traps.push({ id: "t1", kind: "barbs", pos: { x: 11, y: 6 } } as any);
+    else tile(g, { x: 11, y: 6 }).t = "quicksand";
+    const r = applyAction(g, s.id, { type: "move", unit: s.id, to: { x: 11, y: 6 } } as any);
+    return { r, s, held: !!(s.status.restrained || s.status.sunk) };
+  };
+  const snare = walk(true, "barbs"), mire = walk(true, "quicksand");
+  check("raging, a barbed snare bites her and does not stop her: she has movement left", snare.r.ok && !snare.held && snare.s.moveLeft > 0 && snare.s.hp < snare.s.maxHp, [snare.r.error, snare.s.moveLeft, JSON.stringify(snare.s.status)].join());
+  check("...and she wades on out of quicksand", mire.r.ok && !mire.held && mire.s.moveLeft > 0, [mire.r.error, mire.s.moveLeft, JSON.stringify(mire.s.status)].join());
+  const calm = walk(false, "barbs"), calm2 = walk(false, "quicksand");
+  check("not raging, both hold her where she stands as they hold anyone", calm.held && calm.s.moveLeft === 0 && calm2.held && calm2.s.moveLeft === 0, [calm.s.moveLeft, calm2.s.moveLeft].join());
+}
+{
+  // Sentinel and the Whisper
+  const cut = (charmed: boolean) => {
+    const g = hall();
+    const s = hero(g, "sutha"), knife = hero(g, "knife");
+    s.pos = { x: 10, y: 6 }; knife.pos = { x: 12, y: 6 };
+    const aud = spawn(g, "auditor", { x: 11, y: 6 }, 5000);
+    beginCombat(g);
+    s.atk = 100;
+    if (charmed) s.status.charmed = 2;
+    endPlayersPhase(g);
+    const r = act(g, aud, "auditorBite", { targetUnit: knife.id });
+    return { r, lost: 5000 - aud.hp, sentried: !!s.sentried };
+  };
+  const free = cut(false), held = cut(true);
+  check("(Sentinel answers the Auditor when it bites somebody beside her)", free.r.ok && free.sentried && free.lost > 0, [free.r.error, free.lost].join());
+  check("with the Whisper in her head she cannot: no free cut at the Auditor, and Sentinel is not spent", held.r.ok && !held.sentried && held.lost === 0, [held.r.error, held.sentried, held.lost].join());
+}
+
 console.log(`\n${pass} passed, ${failN} failed`);
 process.exit(failN ? 1 : 0);

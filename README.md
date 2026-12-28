@@ -67,6 +67,12 @@ If the server stops mid-session, start it again: it comes back in the same room,
 to their own hero. Only Undo history is lost. (A hero is remembered per web address, so if the tunnel link changes after a restart,
 players open the new link and pick their hero again in the "Rejoin the delve" window.) To end a delve early, use **Abandon delve** (see DM tools).
 
+**If the window says "VIRBAND DID NOT START":** a save file is there and Windows would not let the server read it, usually because
+another program was holding it (a virus scan, a backup, a cloud sync). The server asks again for about a second and then stops
+without touching anything, so the save is as it was: close what holds the file, or wait a minute, and start again. (Since 2026-12-28.
+Before that, a save it could not read was taken for no save at all: the game opened at an empty lobby and the next change wrote over
+the campaign.) A save that reads but is damaged is a different case: it is moved aside as `campaign.unreadable-….json` and a fresh one begun.
+
 ## Run it online, without this PC (Cloudflare)
 
 The game can also live on Cloudflare: one permanent link, no tunnel, and the DM's PC can be off. It is the same game:
@@ -606,7 +612,8 @@ from the palette, and plays them by hand. Numbers for the two new ones are first
   - **Clamp:** the nearest hero in the 5×5 round it: 4d8 and restrained through their next turn (DC 17: no hold). Follow it with a Beam.
   - **Assemble** (3 a room): builds a Gear-Grub Drone on a tile within 3, unless someone is standing there (the party can block it).
   - **March:** up to 6 tiles in a straight line, trampling heroes (6d8, knocked aside, prone on a failed save). What is queued after it
-    is measured from where the March ends.
+    is measured from where the March ends. It stops short of a pit, a tall wall and the open sand round an outcropping (the sand
+    since 2026-12-28: it used to march off the rock and stand on the sand unharmed).
   - **Repair** (2 a room): mends 60, unless the party deals it 40 or more between the queueing and the running.
   - **Rewrite** wipes this turn's queue. Slots left empty when the DM ends the hive's turn fill themselves, and its first two orders are
     written for it when combat begins, so every round is announced. **Auto-act selected** has it step and write its own program.
@@ -684,7 +691,8 @@ Every hero can **Dash**: give up every attack left this turn (at least one) to m
   **Whirling Teeth** (every attack she has left, twice a room): one Sharktooth cut at every enemy beside her. Egg sacs are left alone.
   **Rage** (bonus action, once a room, 4 rounds): half damage from everything but psychic, 3 more on every cut and every throw, and a third
   attack each turn (the first one at once). While it lasts she is **Unstoppable**: she cannot be restrained, slowed or frightened, and
-  starting it breaks any hold already on her. And she gets **Stuck In**: once in each of her own turns, dropping an enemy gives her her
+  starting it breaks any hold already on her. A snare or quicksand she walks into still hurts and still ends that step, but she keeps
+  the rest of her movement (2026-12-28). And she gets **Stuck In**: once in each of her own turns, dropping an enemy gives her her
   movement back and one more attack, to spend as the player likes.
   **Hurl** (one attack, three a room): she picks up an enemy beside her, anything but a boss, and throws it up to 5 tiles; a heavy one
   (a brute, a captain, anything a shove moves only 2 tiles) goes 2. Two clicks: the one to pick up, then where it goes. No roll to hit.
@@ -699,7 +707,8 @@ Every hero can **Dash**: give up every attack left this turn (at least one) to m
   it saves against DC 16, and every ally within 3 tiles, herself too, stops being frightened.
   **Long Leap** (once a turn, part of her movement): up to 5 tiles to any open spot she can see, over pits, acid and anyone in the way.
   **Sentinel** (always on, once a round): an enemy beside her that attacks anyone but her gets a free cut from the sword, and if it lands that
-  enemy goes nowhere for the rest of its turn. It answers single-target attacks, not blasts and breaths.
+  enemy goes nowhere for the rest of its turn. It answers single-target attacks, not blasts and breaths. With the Vir Auditor's Whisper
+  in her head she cannot cut the Auditor this way either (2026-12-28; the same holds for anyone's held Overwatch shot).
   **Relentless** (always on, once a delve; on a map with boons, once between camps): the blow that should have dropped her leaves her standing at 1 HP.
   She lifts a sealed gate on the hive map, as Knife Handle does. Her numbers are a first pass from a fifth-level sheet grown to stand beside the others.
 - **Zidrani** - phantom-book spells: Page Cut, **Guiding Bolt** (7d6 radiant, three a room; the target glows, so the next attack on it gets +5 to hit and Fahar gets his sneak attack), Tome-Fireball, Binding Pages, Scholar's Insight (reveals stats/traps/burrowers), heals, Blessed Margin,
@@ -789,7 +798,8 @@ see `packBite`, `elementalSeize` and `elementalTurn` in `shared/engine.ts`.
   fight, waves on the timer, the echo over a pit, an unseen ambusher, a hive's nodes, a lore hex's gifts.
 - `node scripts/servertest.mjs` starts its own server on a spare port with a throwaway saves folder (it never touches a game
   somebody is playing) and checks that nothing a browser or anything else on the link sends can stop it or spoil its game: paths
-  that will not decode, frames that break the WebSocket protocol, rubbish messages, tiles that are not tiles, saves that will not read.
+  that will not decode, frames that break the WebSocket protocol, rubbish messages, tiles that are not tiles, saves that will not read
+  (a damaged one is kept aside; one the machine will not hand over stops the server from starting, so nothing is written over it).
 - `npx tsx scripts/fuzz.ts [campaigns] [steps] [first seed]` plays random campaigns through the rule functions the server calls
   (legal moves, illegal ones, rubbish arguments, the shop's goods used in fights, fights won, lost and run from) and reports anything
   that throws, a number gone bad, two units on one tile, a refused move that changed something, or a chart or map where nothing can
@@ -807,6 +817,12 @@ see `packBite`, `elementalSeize` and `elementalTurn` in `shared/engine.ts`.
 - `npx tsx scripts/tablefixtest.ts` checks the fixes after the first night (2026-12-15): straight paths that go round acid, the start box,
   gems that are a mystery until tasted, the dice behind each line of the chronicle. `npx tsx scripts/newrulestest.ts` checks the list of
   2026-12-22: overwatch, fleeing, captains and gun crews, the Vir Auditor, the hive's own boons.
+- The review of 2026-12-28 changed six rules, each with a check in the script for its part of the game: the Warden's March stops at
+  the open sand (`outcroptest`); the hive's boons, like the heroes', count only in a fight of the expedition (a hex of the map or a
+  fight met on the chart) and no charge can be spent in a fight started from the lobby; a hero charmed by the Whisper holds an
+  Overwatch shot or a Sentinel cut at the Auditor; when everyone still standing has called for the party to run, it runs, without
+  a fresh call, even if the one who would not has only just fallen (`newrulestest`); a snare or quicksand does not take a raging
+  Sutha's movement; and an action that is refused leaves the dice where they were (`suthatest`).
 - `npx tsx scripts/zaxontest.ts` checks Zaxon's Translocate; `npx tsx scripts/enginetest.ts` is a few early checks (an ambusher is seen once it acts).
 - The lich's rules are under "the lich and his phylactery" in `shared/engine.ts`; the Warden's under "the Clockwork Warden" there, with the
   shapes of its instructions in `shared/program.ts` (shared with the DM's screen, so the preview is what the server locks). A new boss

@@ -500,6 +500,7 @@ const clientGrid: Grid = {
   solid: (x, y) => { const c = tileCode(x, y); return c === "w" || c === "?"; },
   tall: (x, y) => tileCode(x, y) === "c",
   pit: (x, y) => tileCode(x, y) === "p",
+  sand: (x, y) => tileCode(x, y) === "d",
 };
 /** Where the Warden will stand when a new instruction is measured: the end of a queued March, else where it is. */
 const programFrom = (u: ViewUnit) => programOrigin(u.pos, u.program);
@@ -1580,11 +1581,13 @@ function dmPanel(): string {
     if (hv) {
       const sel0 = selUnit();
       const charges = hv.boons.filter((b) => b.kind === "fight");
+      // (a fight started from the lobby stands alone: neither side's boons count in it, and no charge can be spent)
+      const apart = !!v.delve && v.mapHex === undefined && !v.delve.sea;
       h += `<div class="card"><div class="sub">Hive boons ${hv.owed > 0 ? `<b style="color:#ffd25a">· ${hv.owed} to pick</b>` : ""} <button class="btn small" id="hiveOpen" style="float:right;margin-top:-3px">${hv.owed > 0 ? "Choose…" : "Look"}</button></div>` +
         (hv.boons.some((b) => b.have) ? `<div class="sub" style="margin-top:4px">Lasting: ${hv.boons.filter((b) => b.have).map((b) => `<span${tipAttr(`<b>${escHtml(b.name)}</b><div>${escHtml(b.text)}</div>`)}>${escHtml(b.name)}</span>`).join(", ")}</div>` : "") +
         `<div class="grid2" style="margin-top:6px">` + charges.map((b) => {
           const needsSel = b.id === "hf_alpha";
-          const off = !(b.charges ?? 0) || (needsSel && sel0?.side !== "enemy");
+          const off = apart || !(b.charges ?? 0) || (needsSel && sel0?.side !== "enemy");
           return `<button class="btn small" data-hive="${b.id}" ${off ? "disabled" : ""}${tipAttr(`<b>${escHtml(b.name)}</b><div class="tmeta">one-fight boon · ${b.charges ?? 0} in hand</div><div>${escHtml(b.text)}</div>${needsSel ? `<div class="tsub">Select the creature first, then press this.</div>` : ""}`)}>${escHtml(b.name)} ×${b.charges ?? 0}</button>`;
         }).join("") + `</div></div>`;
     }

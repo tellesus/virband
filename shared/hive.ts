@@ -74,7 +74,10 @@ export function takeHiveBoon(m: Overworld | null | undefined, id: string): { ok:
 
 /** What the lasting boons add up to, for the engine. All nothing on a map without boons. */
 export function hiveMods(g: Game) {
-  const m = g.campaign.map;
+  // Only in a fight that belongs to the expedition (a hex of the map, or a fight at sea on the chart). A delve or a
+  // surface fight started from the lobby stands alone: the heroes' boons do not count there, so the hive's do not either
+  // (2026-12-28: they did, and a charge could be spent there from the map's hand).
+  const d = g.delve, m = d && (d.hex !== undefined || d.sea) ? g.campaign.map : null;
   const has = (id: string) => hiveHas(m, id);
   return {
     def: has("hb_carapace") ? HIVE_RULES.def : 0,

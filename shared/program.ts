@@ -15,12 +15,14 @@ export const DIR_NAMES = ["east", "south", "west", "north"];
 
 /**
  * What the shapes need to know about the room. `solid` is rock nobody can stand in (or off the map); `tall` is a tall
- * wall, which a climber can be standing on; `pit` is a hole in the floor.
+ * wall, which a climber can be standing on; `pit` is a hole in the floor; `sand` is the open sand round a ship or an
+ * outcropping, which holds nothing up (left out, a room has none).
  */
 export interface Grid {
   solid: (x: number, y: number) => boolean;
   tall: (x: number, y: number) => boolean;
   pit: (x: number, y: number) => boolean;
+  sand?: (x: number, y: number) => boolean;
 }
 
 /** Which of the four directions a tile lies in, as seen from `from` (the longer axis wins). */
@@ -49,14 +51,17 @@ export function programShape(op: string, p: any, from: Pos, target: Pos | undefi
       if (!target || (target.x === from.x && target.y === from.y)) return "Click a tile in the direction it should go.";
       const dir = dirToward(from, target), d = DIRS[dir];
       const max = op === "march" ? p.tiles ?? 6 : 99;
+      let edge = false;
       for (let i = 1; i <= max; i++) {
         const x = from.x + d.x * i, y = from.y + d.y * i;
         if (grid.solid(x, y)) break;
-        if (op === "march" && (grid.pit(x, y) || grid.tall(x, y))) break; // it cannot walk into a hole or up a wall
+        // it cannot walk into a hole or up a wall, and it stops at the edge of the open sand (2026-12-28: it marched
+        // off an outcropping and stood on the sand that swallows everything else)
+        if (op === "march" && (grid.pit(x, y) || grid.tall(x, y) || grid.sand?.(x, y))) { edge = !!grid.sand?.(x, y); break; }
         tiles.push({ x, y });
         if (grid.tall(x, y)) break; // a Beam strikes the tall wall it meets (and whoever is perched on it) and goes no further
       }
-      if (!tiles.length) return "Rock is in the way.";
+      if (!tiles.length) return edge ? "Open sand lies that way: it will not march off the edge." : "Rock is in the way.";
       return { tiles, dir, end: op === "march" ? tiles[tiles.length - 1] : undefined };
     }
     case "slam":
@@ -75,7 +80,7 @@ export function programShape(op: string, p: any, from: Pos, target: Pos | undefi
       if (!target) return "Click the tile the drone should be built on.";
       if (Math.max(Math.abs(target.x - from.x), Math.abs(target.y - from.y)) > (p.range ?? 3)) return "Too far: within 3 tiles of it.";
       if (target.x === from.x && target.y === from.y) return "Not on its own tile.";
-      if (grid.solid(target.x, target.y) || grid.tall(target.x, target.y) || grid.pit(target.x, target.y)) return "Needs open floor.";
+      if (grid.solid(target.x, target.y) || grid.tall(target.x, target.y) || grid.pit(target.x, target.y) || grid.sand?.(target.x, target.y)) return "Needs open floor.";
       return { tiles: [{ ...target }], target: { ...target } };
     }
     case "repair":

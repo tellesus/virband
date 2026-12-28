@@ -6,7 +6,7 @@ import path from "node:path";
 import os from "node:os";
 import crypto from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
-import { createTable } from "./table";
+import { createTable, SaveUnreadable } from "./table";
 import type { Conn, Store } from "./table";
 
 const ROOT = path.resolve(__dirname, "..");
@@ -34,9 +34,19 @@ const DM_TOKEN = loadDmToken();
 // by hand as well as from the map screen.
 const LORE_FILE = path.join(ROOT, arg("lore") ?? "lore.json");
 const fileOf = (name: string) => (name === "lore.json" ? LORE_FILE : path.join(SAVE_DIR, path.basename(name)));
+/** Stand still for a moment (the saves are read in one go, before anything else is running). */
+const pause = (ms: number) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
 const store: Store = {
   read(name) {
-    try { return fs.readFileSync(fileOf(name), "utf8"); } catch (e: any) { if (e?.code === "ENOENT") return null; throw e; }
+    // No such file is "no save". A file another program is holding (a virus scan, a backup, a sync) is asked for
+    // again over about a second; a read that still fails is thrown, and the table will not start over that save.
+    for (let tries = 0; ; tries++) {
+      try { return fs.readFileSync(fileOf(name), "utf8"); } catch (e: any) {
+        if (e?.code === "ENOENT") return null;
+        if (tries >= 6 || !["EBUSY", "EPERM", "EACCES", "EAGAIN", "EMFILE", "ENFILE"].includes(e?.code)) throw e;
+        pause(150);
+      }
+    }
   },
   write(name, text) {
     // written beside the real file and then swapped in, so a crash mid-write can't leave half a save
@@ -56,14 +66,30 @@ const store: Store = {
   },
 };
 
-const table = createTable({
-  store,
-  dmToken: DM_TOKEN,
-  netLog(line) {
-    console.log(line);
-    fs.appendFile(path.join(SAVE_DIR, "connections.log"), line + "\n", () => {});
-  },
-});
+let table: ReturnType<typeof createTable>;
+try {
+  table = createTable({
+    store,
+    dmToken: DM_TOKEN,
+    netLog(line) {
+      console.log(line);
+      fs.appendFile(path.join(SAVE_DIR, "connections.log"), line + "\n", () => {});
+    },
+  });
+} catch (e) {
+  if (!(e instanceof SaveUnreadable)) throw e;
+  // Better no game than an empty one written over the real one.
+  console.error(`
+=========== VIRBAND DID NOT START ===========
+${e.message}
+
+The file is ${fileOf(e.save)}
+Something else on this PC may be holding it (a virus scan, a backup, a cloud sync, an editor). Close that, or wait a
+minute, and start the game again. If it still will not read, copy the saves folder somewhere safe before anything else.
+=============================================
+`);
+  process.exit(1);
+}
 
 // ---------------------------------------------------------------- HTTP + WS
 const MIME: Record<string, string> = {

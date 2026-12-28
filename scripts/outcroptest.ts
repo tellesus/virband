@@ -355,5 +355,38 @@ function clearing(g: Game): Pos {
   }
 }
 
+// ================================================================ the Warden at the edge (the review of 2026-12-28)
+{
+  const g = fight(MAIN, 5, 7);
+  const r = g.room!;
+  // rock with open sand to its east, for the Warden to stand on
+  let at: Pos | null = null;
+  for (let y = 1; y < r.h - 1 && !at; y++) for (let x = r.w - 4; x > 8 && !at; x--) {
+    if (tile(g, { x, y }).t === "sand" && tile(g, { x: x + 1, y }).t === "dune" && tile(g, { x: x + 2, y }).t === "dune" && tile(g, { x: x - 1, y }).t === "sand" && tile(g, { x: x - 2, y }).t === "sand"
+      && !g.units.some((u) => u.pos.x >= x - 2 && u.pos.x <= x && u.pos.y === y)) at = { x, y };
+  }
+  const sp = at ? dmAction(g, { type: "spawn", templ: "warden", pos: at } as any) : { ok: false, error: "no such rock" };
+  const w = enemies(g).find((e) => e.templ === "warden");
+  check("(the Warden stands at the edge of an outcropping)", sp.ok && !!w, sp.error);
+  if (w && at) {
+    beginCombat(g);
+    w.program = [];
+    endPlayersPhase(g);
+    const q = act(g, w, "progMarch", { target: { x: at.x + 3, y: at.y } });
+    check("it will not be told to march off the edge", !q.ok && /sand/i.test(q.error ?? "") && !w.program?.length, q.error ?? "queued");
+    // one step back from the edge, a march toward the sand stops at the last rock
+    w.pos = { x: at.x - 2, y: at.y };
+    const q2 = act(g, w, "progMarch", { target: { x: at.x + 3, y: at.y } });
+    const line = w.program?.[0]?.tiles ?? [];
+    check("a march toward the sand is locked to the rock, and stops at the edge", q2.ok && line.length === 2 && line.every((p) => tile(g, p).t !== "dune"), [q2.error, JSON.stringify(line)].join());
+    // a line locked by an older save, running out over the sand
+    w.program = [{ id: "progMarch", dir: 0, tiles: [1, 2, 3, 4].map((i) => ({ x: at!.x - 2 + i, y: at!.y })), end: { x: at.x + 2, y: at.y } } as any];
+    endDmPhase(g);
+    for (const h of liveHeroes(g)) applyAction(g, h.id, { type: "endTurn", unit: h.id } as any);
+    if (g.phase === "players") endPlayersPhase(g);
+    check("...and a line that does run out over the sand is walked only as far as the rock goes", enemies(g).includes(w) && tile(g, w.pos).t !== "dune" && w.pos.y === at.y && w.pos.x <= at.x, JSON.stringify(w.pos) + " " + tile(g, w.pos).t);
+  }
+}
+
 console.log(`\n${pass} passed, ${failN} failed`);
 if (failN) process.exit(1);

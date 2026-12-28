@@ -560,7 +560,7 @@ function enterTile(g: Game, u: Unit): boolean {
     }
     if (tile.t === "magma" && !magmaProof(u)) damage(g, null, u, rollDice(g, MAGMA.dmg), "fire", { label: "magma" });
     if (tile.t === "quicksand" && !isClimber(u)) {
-      u.moveLeft = 0;
+      if (!unstoppable(u)) u.moveLeft = 0; // (Sutha in her rage wades on: shrugOff takes the mire off her again)
       u.status.sunk = 2;
       emit({ t: "text", pos: u.pos, msg: "Sinking!", color: "#d8b070" });
       emit({ t: "sfx", name: "sink", pos: u.pos, id: u.id });
@@ -583,7 +583,7 @@ function triggerTrap(g: Game, u: Unit, kind: TrapKind, at: Pos) {
     damage(g, null, u, rollDice(g, "3d10"), "piercing", { label: "snare" });
     if (alive(u)) {
       u.status.restrained = 1;
-      u.moveLeft = 0;
+      if (!unstoppable(u)) u.moveLeft = 0; // (Sutha in her rage: the snare bites and does not hold, see shrugOff)
     }
   } else if (kind === "spores") {
     log(g, `A spore pod bursts under ${u.name}!`);
@@ -1572,6 +1572,7 @@ function shrugOff(g: Game) {
 /** An action has been carried out: what it leaves behind is settled, and its events go back. */
 function settled(g: Game): Result {
   shrugOff(g);
+  fleeIfAllCall(g);
   return { ok: true, events: EV };
 }
 
@@ -1940,6 +1941,7 @@ function sentinelStrike(g: Game, e: Unit, victim: Unit) {
     if (!hasTag(h, "sentinel") || h === victim || h.sentried || h.status.asleep) continue;
     if (!g.units.includes(e) || !alive(e) || e.burrowed || e.isObject) return;
     if (dist(h.pos, e.pos) > 1) continue;
+    if (h.status.charmed && hasTag(e, "charmer")) continue; // (the Whisper: she cannot bring herself to strike it)
     const def = watchAttack(g, h, e);
     if (!def || !def.param?.melee) continue;
     h.sentried = true;
@@ -1980,6 +1982,7 @@ function overwatchFire(g: Game, e: Unit) {
     if (!h.overwatch || h.actions <= 0 || h.status.asleep) continue;
     if (!g.units.includes(e) || e.hp <= 0 || e.burrowed || e.ambush || e.isObject) return;
     if (h.watched?.includes(e.id)) continue;
+    if (h.status.charmed && hasTag(e, "charmer")) continue; // the Whisper holds a held shot as it holds any other
     if (!visibleSet(g).has(e.pos.y * r.w + e.pos.x)) continue;
     const def = watchAttack(g, h, e);
     if (!def) continue;
@@ -2009,6 +2012,17 @@ function stanceStep(g: Game, u: Unit, a: Extract<Action, { type: "overwatch" | "
   log(g, a.on ? `${u.name} calls for the party to run (${yes} of ${up.length} agree).` : `${u.name} will stand and fight.`);
   if (a.on && yes === up.length) fleeFight(g);
   return null;
+}
+
+/**
+ * Everyone still standing has called for it: the party runs. Asked whenever an action has been settled in the party's
+ * turn, because the one who would not run may have fallen since (2026-12-28: until then only a fresh call was counted,
+ * so three who had called it stood there until one of them took the call back and made it again).
+ */
+function fleeIfAllCall(g: Game) {
+  if (g.phase !== "players" || !g.room || !g.delve) return;
+  const up = liveHeroes(g);
+  if (up.length && up.every((h) => h.flee)) fleeFight(g);
 }
 
 /** The whole party has called it: they break off and run. It costs blood on the way out and part of what they carried. */
@@ -2138,6 +2152,7 @@ export const gridOf = (g: Game): Grid => ({
   solid: (x, y) => { const t = tileAt(g, { x, y }); return !t || t.t === "wall"; },
   tall: (x, y) => tileAt(g, { x, y })?.t === "climb",
   pit: (x, y) => tileAt(g, { x, y })?.t === "pit",
+  sand: (x, y) => tileAt(g, { x, y })?.t === "dune",
 });
 
 /** Put an instruction on the Warden's queue. Returns a sentence when it cannot be queued. Spends nothing. */
@@ -2288,6 +2303,7 @@ function runProgram(g: Game, u: Unit) {
         const roll = rollDice(g, p.dmg);
         for (const t of ins.tiles) {
           if (!alive(u) || dist(u.pos, t) !== 1) break; // shoved off its line: the march is over
+          if (tileAt(g, t)?.t === "dune") break; // (a line locked before 2026-12-28 could run out over the open sand)
           const o = unitAt(g, t, true); // (an echo in the way is a phantom: the Warden walks through it and leaves it be)
           if (o && o !== u) {
             if (o.isObject || o.burrowed) break; // it will not walk through a machine, a sac or a worm in the ground
@@ -3873,8 +3889,10 @@ function setupStep(g: Game, u: Unit, a: Extract<Action, { type: "place" | "ready
 
 export function applyAction(g: Game, actor: string, a: Action): Result {
   EV = []; clearTape();
+  const dice = g.rngState;
   const ok = (): Result => settled(g);
-  const fail = (error: string): Result => ({ ok: false, error, events: [] });
+  // (a refused action changes nothing, the dice included: a Hurl at a wall with no clear foot had shuffled them first)
+  const fail = (error: string): Result => { g.rngState = dice; return { ok: false, error, events: [] }; };
   const shape = actionShapeError(a);
   if (shape) return fail(shape);
   if (a.type === "ability" && a.target) a = { ...a, target: { x: a.target.x, y: a.target.y } };
@@ -4605,7 +4623,9 @@ export function dmAction(g: Game, a: DmAction): Result {
         break;
       case "hiveSpend": {
         // a one-fight hive boon (hive.ts), spent on the fight on the board
-        const m = g.campaign.map;
+        // (in a fight that belongs to the expedition: one started from the lobby stands alone, see hiveMods)
+        const m = expeditionMap(g);
+        if (!m && g.campaign.map) return fail("This fight is not part of the expedition. The hive's boons stay with the map.");
         if (!isWord(raw.boon) || !m || hiveCharges(m, a.boon) <= 0) return fail("You have no such boon to spend.");
         if (g.phase !== "setup" && g.phase !== "dm" && g.phase !== "players") return fail("Not now.");
         if (a.boon === "hf_swarm") {
