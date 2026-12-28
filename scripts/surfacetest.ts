@@ -98,7 +98,7 @@ function put(g: Game, templ: string, pos: Pos, hp = 0) {
   const knife = hero(g, "knife"), fahar = hero(g, "fahar");
   check("nobody on foot can step onto the open sand", stepCost(g, knife, 3, 3) === Infinity && tile(g, { x: 3, y: 3 }).t === "dune" && ![...reachable(g, { ...knife, moveLeft: 30 } as Unit).keys()].some((i) => g.room!.tiles[i].t === "dune"));
   check("the DM cannot stand a pirate on the sand", !dmAction(g, { type: "spawn", templ: "pirate", pos: { x: 3, y: 3 } } as any).ok);
-  // a monster shoved in is gone, and its purse with it
+  // a pirate shoved in is on a safety line (2026-12-27): hauled back battered. Anything else is gone, and its purse with it.
   knife.pos = { x: 14, y: 10 };
   const p1 = put(g, "pirate", { x: 14, y: 11 });
   p1.purse = true;
@@ -106,8 +106,16 @@ function put(g: Game, templ: string, pos: Pos, hp = 0) {
   beginCombat(g);
   const gold = g.campaign.inventory.gold;
   const s = act(g, knife, "shove", { targetUnit: p1.id });
-  check("Titan Shove puts a pirate over the rail: gone, whatever its health", s.ok && !g.units.includes(p1) && g.log.some((l) => /Sand Pirate goes into the open sand and is gone/.test(l)) && !g.log.some((l) => /Sand Pirate dies/.test(l)), s.error);
-  check("...the kill is Knife Handle's, and the purse went down with it", g.ledger.heroStats.knife.kills === 1 && g.campaign.inventory.gold === gold);
+  check("Titan Shove puts a pirate over the rail: hauled back on its line, battered and flat", s.ok && g.units.includes(p1) && p1.pos.x === 14 && p1.pos.y === 12 && tile(g, p1.pos).t !== "dune" && p1.maxHp - p1.hp >= 6 && p1.maxHp - p1.hp <= 36 && !!p1.status.prone && g.log.some((l) => /Sand Pirate goes into the open sand and is hauled back on the line/.test(l)), s.error ?? p1.maxHp - p1.hp);
+  check("...no kill, and it still has its purse", g.ledger.heroStats.knife.kills === 0 && p1.purse === true && g.campaign.inventory.gold === gold);
+  p1.hp = 1; p1.status = {}; knife.actions = 1; knife.pos = { x: 14, y: 11 };
+  act(g, knife, "shove", { targetUnit: p1.id });
+  check("...but the sand can still finish one: a pirate on its last health dies of it, and the kill is Knife Handle's", !g.units.includes(p1) && g.ledger.heroStats.knife.kills === 1);
+  const vir = put(g, "soldier", { x: 14, y: 12 });
+  vir.purse = true; knife.actions = 1;
+  const gold2 = g.campaign.inventory.gold;
+  act(g, knife, "shove", { targetUnit: vir.id });
+  check("anything that is not a pirate is gone, whatever its health, and its purse with it", !g.units.includes(vir) && g.log.some((l) => /Unfurled Soldier goes into the open sand and is gone/.test(l)) && g.ledger.heroStats.knife.kills === 2 && g.campaign.inventory.gold === gold2);
   // a heavy one cannot be thrown far
   const cap = put(g, "captain", { x: 14, y: 9 });
   knife.pos = { x: 14, y: 8 }; knife.actions = 1;
@@ -115,7 +123,10 @@ function put(g: Game, templ: string, pos: Pos, hp = 0) {
   check("a captain is too heavy to throw far: 2 tiles, not 4, and she is still aboard", g.units.includes(cap) && cap.pos.y === 11, JSON.stringify(cap.pos));
   knife.pos = { x: 14, y: 10 }; knife.actions = 1;
   act(g, knife, "shove", { targetUnit: cap.id });
-  check("...but from the rail she goes in like anyone", !g.units.includes(cap));
+  check("...and from the rail she goes in and is back aboard on her line, unhurt: an officer", g.units.includes(cap) && cap.hp === cap.maxHp && cap.pos.y === 12 && !cap.status.prone && g.log.some((l) => /back on deck on the line, unhurt/.test(l)), JSON.stringify([cap.pos, cap.hp]));
+  cap.status.restrained = 2; knife.actions = 1; knife.pos = { x: 14, y: 11 };
+  act(g, knife, "shove", { targetUnit: cap.id });
+  check("...unless she is helpless when she goes in: held fast, the sand batters her like a deckhand", g.units.includes(cap) && cap.maxHp - cap.hp >= 6 && cap.maxHp - cap.hp <= 36 && !!cap.status.prone && cap.pos.y === 12, cap.maxHp - cap.hp);
   // a hero in the sand: hauled back where they stood, 6d6, prone
   fahar.pos = { x: 16, y: 6 }; // at the rail, where no plank ever lands
   const hp = fahar.hp;
@@ -152,7 +163,7 @@ function put(g: Game, templ: string, pos: Pos, hp = 0) {
   beginCombat(g);
   mud.atk = 99;
   const w = act(g, mud, "thornWhip", { targetUnit: p.id });
-  check("Thorn Whip drags a pirate off the far deck and into the sand", w.ok && !g.units.includes(p), w.error);
+  check("Thorn Whip drags a pirate off the far deck and into the sand: hauled back on its line, flat", w.ok && g.units.includes(p) && tile(g, p.pos).t !== "dune" && !!p.status.prone && g.log.some((l) => /Musketeer goes into the open sand and is hauled back on the line/.test(l)), w.error ?? JSON.stringify(p.pos));
 }
 
 {
@@ -179,7 +190,7 @@ function put(g: Game, templ: string, pos: Pos, hp = 0) {
   put(g, "musketeer", { x: 26, y: 2 }, 9000);
   beginCombat(g);
   damage(g, a, knife, 9999, "slashing");
-  check("Knife Handle's gift, at the rail: the pirate on the sand side is thrown in and gone, the one inboard is only thrown back", !knife.down && g.delve!.resurrectUsed && !g.units.includes(a) && g.units.includes(b) && b.pos.y < 10, JSON.stringify(b.pos));
+  check("Knife Handle's gift, at the rail: the pirate on the sand side is thrown in and hauled back battered, the one inboard is only thrown back", !knife.down && g.delve!.resurrectUsed && g.units.includes(a) && a.hp < a.maxHp && !!a.status.prone && tile(g, a.pos).t !== "dune" && g.units.includes(b) && b.pos.y < 10 && b.hp === b.maxHp, JSON.stringify([a.pos, a.hp, b.pos]));
 }
 
 // ================================================================ 3. each pirate

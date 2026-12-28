@@ -128,9 +128,19 @@ export function heroTurn(g: Game, h: Unit) {
     if (h.templ === "sutha") {
       // Sutha: rage once the fight has closed in, and throw whatever stands beside her at the toughest other Vir in reach.
       if (h.bonus > 0 && (h.uses.rage ?? 0) > 0 && foes.some((f) => !f.isObject && dist(f.pos, h.pos) <= 3) && use("rage")) continue;
+      const beside = foes.filter((f) => !f.isObject && !f.ambush && dist(f.pos, h.pos) <= 1);
+      // heedless while the rage halves what comes back; a bellow into a crowd; the mark on the biggest thing that bleeds
+      if (h.status.raging && !h.status.heedless && beside.length && h.actions > 0 && use("heedless")) continue;
+      if (h.bonus > 0 && (h.uses.absolutelyNot ?? 0) > 0 && foes.filter((f) => !f.isObject && !f.ambush && !f.status.frightened && dist(f.pos, h.pos) <= 3).length >= 3 && use("absolutelyNot")) continue;
+      if (h.bonus > 0 && (h.uses.bloodInWater ?? 0) > 0) {
+        const prey = foes.filter((f) => !f.isObject && !f.ambush && !f.status.blooded && f.hp < f.maxHp && f.hp >= 80 && dist(f.pos, h.pos) <= 8 && los(g, h.pos, f.pos)).sort((a, b) => b.hp - a.hp)[0];
+        if (prey && use("bloodInWater", { targetUnit: prey.id })) continue;
+      }
+      if (h.actions > 0 && (h.uses.whirlingTeeth ?? 0) > 0 && beside.length >= Math.max(3, h.actions + 1) && use("whirlingTeeth")) continue;
       if (h.actions > 0 && (h.uses.hurl ?? 0) > 0) {
-        const grab = foes.filter((f) => !f.isObject && !f.tags.includes("boss") && dist(f.pos, h.pos) <= 1).sort((a, b) => a.hp - b.hp)[0];
-        const at = grab ? foes.filter((f) => f !== grab && !f.ambush && dist(f.pos, h.pos) <= 5 && dist(f.pos, h.pos) > 1 && los(g, h.pos, f.pos)).sort((a, b) => b.hp - a.hp)[0] : undefined;
+        const grab = beside.filter((f) => !f.tags.includes("boss")).sort((a, b) => a.hp - b.hp)[0];
+        const reach = grab && ["brute", "heavy"].some((t) => grab.tags.includes(t)) ? 2 : 5;
+        const at = grab ? foes.filter((f) => f !== grab && !f.ambush && dist(f.pos, h.pos) <= reach && dist(f.pos, h.pos) > 1 && los(g, h.pos, f.pos)).sort((a, b) => b.hp - a.hp)[0] : undefined;
         if (grab && at && use("hurl", { targetUnit: grab.id, target: at.pos })) continue;
       }
     }

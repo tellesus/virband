@@ -1,8 +1,10 @@
 // Rule checks for Sutha, the half-orc berserker mercenary added on 2026-12-26: the shark-tooth sword against thin
-// armour, Rage, the Long Leap, Hurl, Sentinel and Relentless. Run:  npx tsx scripts/suthatest.ts
+// armour, Rage, the Long Leap, Hurl, Sentinel and Relentless; and her second set, added on 2026-12-27: Heedless Attack,
+// Whirling Teeth, Get Out Here, Blood in the Water, Absolutely Not, Unstoppable, Stuck In, and a Hurl that can be aimed
+// at the floor, a wall, a pit or open sand. Run:  npx tsx scripts/suthatest.ts
 import {
   applyAction, beginCombat, damage, endDmPhase, endPlayersPhase, enemies, heroes, liveHeroes, newGame, startDelve,
-  spawnUnit, nextRoom, dmAction, RAGE,
+  spawnUnit, nextRoom, dmAction, hitBonus, RAGE,
 } from "../shared/engine";
 import { ABILITIES, MERCENARIES, ROSTER, TEMPLATES } from "../shared/data";
 import { BOONS } from "../shared/growth";
@@ -174,8 +176,11 @@ const lo = (a: number[]) => Math.min(...a);
   check("...each for 2d8+7", [400 - small.hp, 900 - big.hp].every((n) => n >= 9 && n <= 23));
   check("...and the thrown one lies flat beside the other, on the side nearest her", cheb(small.pos, big.pos) === 1 && small.pos.x === 13 && !!small.status.prone, JSON.stringify(small.pos));
   check("it cost one attack and one of three throws", s.actions === 1 && s.uses.hurl === 2);
-  // a brute is no boss: she can throw that too, at the lich
+  // a brute is no boss: she can throw that too, at the lich, but it is heavy and goes 2 tiles at most
   s.pos = { x: 13, y: 7 }; s.actions = 1;
+  const heavyFar = act(g, s, "hurl", { targetUnit: big.id, target: boss.pos });
+  check("a brute is heavy: three tiles is too far to throw it", !heavyFar.ok && /heavy/i.test(heavyFar.error ?? "") && s.uses.hurl === 2, heavyFar.error);
+  s.pos = { x: 12, y: 5 }; big.pos = { x: 13, y: 5 };
   const lichHp = boss.hp;
   const r2 = act(g, s, "hurl", { targetUnit: big.id, target: boss.pos });
   check("a brute is no boss: she throws that too, at the lich", r2.ok && big.hp < 900 && cheb(big.pos, boss.pos) === 1 && boss.hp <= lichHp, r2.error);
@@ -190,6 +195,236 @@ const lo = (a: number[]) => Math.min(...a);
   const r3 = act(g2, s2, "hurl", { targetUnit: a.id, target: b.pos });
   check("raging, a throw does 3 more, and what dies of it is gone", r3.ok && 400 - b.hp >= 12 && 400 - b.hp <= 26 && !enemies(g2).includes(a), 400 - b.hp);
   check("Hurl is not an attack the bots or overwatch reach for by themselves", ABILITIES.hurl.kind === "hurl");
+}
+
+// ================================================================ hurl, at somewhere and not at someone
+{
+  const g = hall();
+  const s = hero(g, "sutha"), knife = hero(g, "knife");
+  s.pos = { x: 10, y: 6 }; knife.pos = { x: 9, y: 4 };
+  for (let y = 5; y <= 7; y++) tile(g, { x: 13, y }).t = "wall"; // a stub of wall three tiles off
+  tile(g, { x: 11, y: 8 }).t = "pit";
+  tile(g, { x: 9, y: 8 }).t = "dune";
+  tile(g, { x: 8, y: 6 }).t = "acid";
+  const m = spawn(g, "maggotling", { x: 11, y: 6 }, 100000);
+  const keep = spawn(g, "soldier", { x: 22, y: 3 }, 9000);
+  beginCombat(g);
+  const again = () => { s.actions = 1; s.uses.hurl = 3; m.pos = { x: 11, y: 6 }; m.status = {}; };
+  const throwAt = (target: Pos) => { again(); const hp = m.hp; const r = act(g, s, "hurl", { targetUnit: m.id, target }); return { r, took: hp - m.hp }; };
+  check("she cannot throw it onto a friend, or onto herself", !throwAt(knife.pos).r.ok && !throwAt(s.pos).r.ok);
+  check("...or to a tile she cannot see", !throwAt({ x: 14, y: 6 }).r.ok);
+  const far = throwAt({ x: 16, y: 6 });
+  check("six tiles is out of range", !far.r.ok, far.r.error);
+  check("none of that cost her anything", s.uses.hurl === 3 && s.actions === 1 && m.pos.x === 11);
+  const flo = throwAt({ x: 10, y: 9 });
+  check("thrown at an empty tile it lands there, flat, and takes 2d8+7", flo.r.ok && m.pos.x === 10 && m.pos.y === 9 && !!m.status.prone && flo.took >= 9 && flo.took <= 23 && s.actions === 0 && s.uses.hurl === 2, [flo.r.error, flo.took].join());
+  const walls: number[] = [];
+  let atFoot = true;
+  for (let i = 0; i < 40; i++) { const w = throwAt({ x: 13, y: 6 }); if (!w.r.ok) throw new Error("wall throw: " + w.r.error); walls.push(w.took); if (m.pos.x !== 12 || !m.status.prone) atFoot = false; }
+  check("thrown into a wall it comes down at the wall's foot", atFoot);
+  check("...and the wall adds 3d8 to the 2d8+7", Math.min(...walls) >= 12 && Math.max(...walls) > 23 && Math.max(...walls) <= 47, `${Math.min(...walls)}..${Math.max(...walls)}`);
+  // slammed where it stands: a wall right beside it
+  tile(g, { x: 12, y: 5 }).t = "wall";
+  const inPlace = throwAt({ x: 12, y: 5 });
+  check("a wall right beside it: slammed where it stands", inPlace.r.ok && inPlace.took >= 12 && cheb(m.pos, { x: 12, y: 5 }) === 1, [inPlace.r.error, JSON.stringify(m.pos)].join());
+  tile(g, { x: 12, y: 5 }).t = "sand";
+  const pits: number[] = [];
+  let out = true;
+  for (let i = 0; i < 20; i++) { const p = throwAt({ x: 11, y: 8 }); if (!p.r.ok) throw new Error("pit throw: " + p.r.error); pits.push(p.took); if (tile(g, m.pos).t === "pit" || !m.status.prone) out = false; }
+  check("thrown down a pit it takes the throw and the fall (6d6 more), and climbs out flat", out && Math.min(...pits) >= 15 && Math.max(...pits) > 23, `${Math.min(...pits)}..${Math.max(...pits)}`);
+  const acid = throwAt({ x: 8, y: 6 });
+  check("thrown into acid it is burned by it as well", acid.r.ok && acid.took >= 11 && g.log.slice(-6).some((l) => /acid/.test(typeof l === "string" ? l : (l as any).text ?? (l as any).msg ?? "")), acid.took);
+  // open sand: gone
+  again();
+  const sand = act(g, s, "hurl", { targetUnit: m.id, target: { x: 9, y: 8 } });
+  check("thrown out into the open sand it is gone", sand.ok && !enemies(g).includes(m) && enemies(g).includes(keep), sand.error);
+  // a heavy thing: two tiles, onto the floor
+  const brute = spawn(g, "brute", { x: 11, y: 6 }, 9000);
+  s.actions = 2; s.uses.hurl = 3;
+  check("a heavy thing will not go three tiles", !act(g, s, "hurl", { targetUnit: brute.id, target: { x: 10, y: 3 } }).ok && s.uses.hurl === 3);
+  const two = act(g, s, "hurl", { targetUnit: brute.id, target: { x: 10, y: 4 } });
+  check("...but two it will", two.ok && brute.pos.x === 10 && brute.pos.y === 4 && brute.hp < 9000 && !!brute.status.prone, two.error);
+  // the player's view offers her the same thing: the card says so
+  check("the ability's card says where it can go", /wall/.test(ABILITIES.hurl.desc) && /pit/.test(ABILITIES.hurl.desc) && /sand/.test(ABILITIES.hurl.desc));
+}
+
+// ================================================================ heedless attack
+{
+  const g = hall(5);
+  const s = hero(g, "sutha");
+  s.pos = { x: 10, y: 6 };
+  const plate = spawn(g, "soldier", { x: 11, y: 6 }, 9000000, 19);
+  beginCombat(g);
+  const crits = () => g.ledger.heroStats.sutha?.crits ?? 0;
+  const mine = hitBonus(g, s, plate), theirs = hitBonus(g, plate, s);
+  cuts(g, s, plate, 400);
+  const plain = crits();
+  s.actions = 2;
+  const r = act(g, s, "heedless");
+  check("Heedless Attack costs nothing: no attack, no bonus action", r.ok && s.actions === 2 && s.bonus === 1 && s.status.heedless === 1, r.error);
+  check("...and cannot be done twice, or taken back", !act(g, s, "heedless").ok);
+  check("heedless, she is 4 better to hit", hitBonus(g, s, plate) === mine + 4, hitBonus(g, s, plate) - mine);
+  check("...and everything is 4 better to hit her", hitBonus(g, plate, s) === theirs + 4, hitBonus(g, plate, s) - theirs);
+  cuts(g, s, plate, 400);
+  const wild = crits() - plain;
+  check("...and she crits on 18 and up: three times as often", plain >= 8 && plain <= 34 && wild >= 40 && wild <= 85, `${plain} then ${wild} crits in 400 cuts each`);
+  check("the party sees it on her", !!makeView(g, "player", "sutha").units.find((u) => u.id === s.id)!.status.heedless);
+  endPlayersPhase(g);
+  check("it lasts through the hive's turn", s.status.heedless === 1 && hitBonus(g, plate, s) === theirs + 4);
+  endDmPhase(g);
+  check("...and is over when her next turn begins", !s.status.heedless && hitBonus(g, plate, s) === theirs && hitBonus(g, s, plate) === mine);
+}
+
+// ================================================================ whirling teeth
+{
+  const g = hall();
+  const s = hero(g, "sutha");
+  s.pos = { x: 10, y: 6 };
+  spawn(g, "soldier", { x: 20, y: 9 }, 9000);
+  beginCombat(g);
+  check("with nothing beside her Whirling Teeth is refused, and costs nothing", !act(g, s, "whirlingTeeth").ok && s.uses.whirlingTeeth === 2 && s.actions === 2);
+  const ring = [{ x: 11, y: 6 }, { x: 11, y: 5 }, { x: 9, y: 6 }, { x: 10, y: 7 }, { x: 9, y: 7 }].map((p) => spawn(g, "soldier", p, 5000));
+  const sac = spawn(g, "eggsac", { x: 10, y: 5 });
+  const off = spawn(g, "soldier", { x: 12, y: 6 }, 5000);
+  s.atk = 100;
+  const sacHp = sac.hp;
+  const r = act(g, s, "whirlingTeeth");
+  const hurt = ring.filter((e) => e.hp < 5000).length;
+  check("Whirling Teeth: one cut at every enemy beside her", r.ok && hurt >= 4, `${hurt} of 5 cut${r.error ? ", " + r.error : ""}`);
+  check("...not at one a tile further off, and not at an egg sac", off.hp === 5000 && sac.hp === sacHp);
+  check("...for every attack she had left, and one of its two uses", s.actions === 0 && s.uses.whirlingTeeth === 1);
+  check("with no attack left it is refused", !act(g, s, "whirlingTeeth").ok && s.uses.whirlingTeeth === 1);
+}
+
+// ================================================================ stuck in
+{
+  const g = hall();
+  const s = hero(g, "sutha");
+  s.pos = { x: 10, y: 6 };
+  const grubs = [{ x: 11, y: 6 }, { x: 11, y: 5 }, { x: 11, y: 7 }, { x: 9, y: 6 }, { x: 9, y: 5 }].map((p) => spawn(g, "maggotling", p, 1));
+  spawn(g, "soldier", { x: 20, y: 9 }, 9000);
+  beginCombat(g);
+  s.atk = 100;
+  const drop = (e: Unit) => { for (let i = 0; i < 8 && enemies(g).includes(e); i++) { const a0 = s.actions; act(g, s, "sharktooth", { targetUnit: e.id }); if (enemies(g).includes(e)) s.actions = a0; } };
+  s.moveLeft = 2;
+  drop(grubs[0]);
+  check("not raging, a kill gives her nothing back", !enemies(g).includes(grubs[0]) && s.moveLeft === 2 && s.actions === 1 && !s.stuckIn, [s.moveLeft, s.actions].join());
+  act(g, s, "rage");
+  s.actions = 2; s.moveLeft = 2;
+  drop(grubs[1]);
+  check("raging, a kill gives her her movement back and one more attack", !enemies(g).includes(grubs[1]) && s.moveLeft === 8 && s.actions === 2 && s.stuckIn === true, [s.moveLeft, s.actions].join());
+  s.moveLeft = 1;
+  drop(grubs[2]);
+  check("...once a turn: the next kill does not", !enemies(g).includes(grubs[2]) && s.moveLeft === 1 && s.actions === 1, [s.moveLeft, s.actions].join());
+  nextRound(g);
+  check("...and again the turn after", !s.stuckIn && s.actions === 3);
+  // a kill made with Whirling Teeth keeps the attack it earns
+  s.moveLeft = 0;
+  const w = act(g, s, "whirlingTeeth");
+  check("a kill in the middle of Whirling Teeth still leaves her the attack it earned", w.ok && s.actions === 1 && s.moveLeft === 8 && s.stuckIn === true, [w.error, s.actions, s.moveLeft].join());
+}
+
+// ================================================================ unstoppable
+{
+  const g = hall();
+  const s = hero(g, "sutha"), knife = hero(g, "knife");
+  s.pos = { x: 10, y: 6 };
+  const e = spawn(g, "soldier", { x: 20, y: 9 }, 9000);
+  beginCombat(g);
+  s.status.frightened = 2;
+  act(g, knife, "dashAll");
+  check("before she rages, fear stays on her", s.status.frightened === 2);
+  s.status.restrained = 2; s.status.slowed = 2; s.moveLeft = 0;
+  const r = act(g, s, "rage");
+  check("starting Rage breaks what held her, and she has her legs back", r.ok && !s.status.restrained && !s.status.slowed && !s.status.frightened && s.moveLeft === 8, [r.error, s.moveLeft, JSON.stringify(s.status)].join());
+  endPlayersPhase(g);
+  s.status.restrained = 2; s.status.frightened = 2; s.status.slowed = 2; s.status.sunk = 2;
+  applyAction(g, "dm", { type: "endTurn", unit: e.id } as any);
+  check("raging, whatever is put on her to hold, slow or frighten her does not take", !s.status.restrained && !s.status.frightened && !s.status.slowed && !s.status.sunk && !!s.status.raging, JSON.stringify(s.status));
+  check("...and the log says so", g.log.some((l) => /Unstoppable/.test(typeof l === "string" ? l : (l as any).text ?? (l as any).msg ?? "")));
+  s.status.restrained = 2;
+  endDmPhase(g);
+  check("...nor does anything left on her when her turn begins", !s.status.restrained && s.moveLeft === 8);
+  s.status.asleep = 1;
+  act(g, knife, "dashAll");
+  check("it is no proof against everything: sleep still takes her", s.status.asleep === 1);
+  delete s.status.asleep;
+  for (let i = 0; i < RAGE.turns; i++) nextRound(g);
+  s.status.frightened = 2;
+  act(g, knife, "dashAll");
+  check("when the rage has passed she can be frightened again", !s.status.raging && s.status.frightened === 2);
+}
+
+// ================================================================ blood in the water
+{
+  const g = hall();
+  const s = hero(g, "sutha");
+  s.pos = { x: 10, y: 6 };
+  const plate = spawn(g, "soldier", { x: 11, y: 6 }, 9000000, 21);
+  const distant = spawn(g, "soldier", { x: 19, y: 6 }, 9000);
+  beginCombat(g);
+  const fresh = act(g, s, "bloodInWater", { targetUnit: plate.id });
+  check("she cannot mark what has not bled", !fresh.ok && s.bonus === 1 && s.uses.bloodInWater === 2, fresh.error);
+  damage(g, null, plate, 10, "slashing"); damage(g, null, distant, 10, "slashing");
+  check("...or what is nine tiles off", !act(g, s, "bloodInWater", { targetUnit: distant.id }).ok && s.bonus === 1);
+  const before = cuts(g, s, plate, 80);
+  const r = act(g, s, "bloodInWater", { targetUnit: plate.id });
+  check("Blood in the Water: a bonus action, twice a room, on a wounded enemy", r.ok && s.bonus === 0 && s.uses.bloodInWater === 1 && plate.status.blooded === 3, r.error);
+  const after = cuts(g, s, plate, 80);
+  check("against defense 21 the sword did its plain 2d8+7", lo(before) >= 9 && lo(before) <= 12, lo(before));
+  check("marked, it is reckoned defense 17 (+4) and bleeds 2d8 more", lo(after) >= 15 && lo(after) <= 21 && Math.max(...after) > 27, `${lo(after)}..${Math.max(...after)}`);
+  check("everyone can see the mark on it", !!makeView(g, "player", "sutha").units.find((u) => u.id === plate.id)!.status.blooded);
+  nextRound(g); nextRound(g);
+  check("it lasts three of her turns", plate.status.blooded === 1);
+  nextRound(g);
+  const gone = cuts(g, s, plate, 80);
+  check("...and then it is gone", !plate.status.blooded && lo(gone) >= 9 && lo(gone) <= 12, lo(gone));
+}
+
+// ================================================================ absolutely not
+{
+  const g = hall();
+  const s = hero(g, "sutha"), knife = hero(g, "knife"), zax = hero(g, "zaxon");
+  s.pos = { x: 10, y: 6 }; knife.pos = { x: 11, y: 7 }; zax.pos = { x: 2, y: 9 };
+  const weak = spawn(g, "soldier", { x: 12, y: 6 }, 5000), weak2 = spawn(g, "soldier", { x: 13, y: 4 }, 5000);
+  const firm = spawn(g, "soldier", { x: 12, y: 5 }, 5000), farOne = spawn(g, "soldier", { x: 14, y: 6 }, 5000);
+  const sac = spawn(g, "eggsac", { x: 10, y: 5 });
+  weak.save = weak2.save = farOne.save = -100; firm.save = 100;
+  beginCombat(g);
+  knife.status.frightened = 2; zax.status.frightened = 2; s.status.frightened = 2;
+  const was = hitBonus(g, weak, knife);
+  const r = act(g, s, "absolutelyNot");
+  check("Absolutely Not: a bonus action, twice a room", r.ok && s.bonus === 0 && s.uses.absolutelyNot === 1 && s.actions === 2, r.error);
+  check("every enemy within 3 tiles that fails its save is frightened for 2 rounds", weak.status.frightened === 2 && weak2.status.frightened === 2);
+  check("...one that saves is not, nor one four tiles off, nor an egg sac", !firm.status.frightened && !farOne.status.frightened && !sac.status.frightened);
+  check("...and a frightened one is 4 worse to hit", hitBonus(g, weak, knife) === was - 4);
+  check("her friends within 3 tiles stop being frightened, and so does she", !knife.status.frightened && !s.status.frightened);
+  check("...one across the room does not", zax.status.frightened === 2);
+  nextRound(g);
+  check("the fear lasts through two of the hive's turns", weak.status.frightened === 1);
+  nextRound(g);
+  check("...and no longer", !weak.status.frightened);
+}
+
+// ================================================================ get out here
+{
+  const g = hall();
+  const s = hero(g, "sutha");
+  s.pos = { x: 10, y: 6 };
+  const worm = spawn(g, "burrower", { x: 11, y: 7 }, 5000), under = spawn(g, "burrower", { x: 12, y: 3 }, 5000);
+  const farWorm = spawn(g, "burrower", { x: 12, y: 6 }, 5000);
+  worm.burrowed = farWorm.burrowed = true;
+  beginCombat(g);
+  under.pos = { ...s.pos }; under.burrowed = true; // (one directly under her feet)
+  check("what is under the ground shows the party only its ripples", makeView(g, "player", "sutha").units.find((u) => u.id === worm.id)?.burrowed === true);
+  s.atk = 100;
+  const r = act(g, s, "haulOut");
+  check("Get Out Here: everything burrowed within a tile of her is hauled up", r.ok && !worm.burrowed && !under.burrowed && cheb(under.pos, s.pos) === 1, [r.error, JSON.stringify(under.pos)].join());
+  check("...one two tiles off stays down", farWorm.burrowed === true && farWorm.hp === 5000);
+  check("...and one of them gets the sword, for the one attack it cost", s.actions === 1 && [worm, under].filter((e) => e.hp < 5000).length === 1, [5000 - worm.hp, 5000 - under.hp].join());
+  check("now it stands in the open", makeView(g, "player", "sutha").units.find((u) => u.id === worm.id)?.burrowed === false);
+  const r2 = act(g, s, "haulOut");
+  check("with nothing down there the attack is spent all the same", r2.ok && s.actions === 0 && farWorm.burrowed === true);
 }
 
 // ================================================================ sentinel
@@ -253,7 +488,7 @@ const lo = (a: number[]) => Math.min(...a);
 
 // ================================================================ whole fights with Sutha in the party
 {
-  let done = 0, wins = 0, dmg = 0, raged = 0, thrown = 0;
+  let done = 0, wins = 0, dmg = 0, raged = 0, thrown = 0, whirled = 0, marked = 0, bellowed = 0;
   const N = 8;
   for (let n = 0; n < N; n++) {
     const g = newGame();
@@ -271,14 +506,18 @@ const lo = (a: number[]) => Math.min(...a);
         if (g.phase === "players") endPlayersPhase(g);
       }
       else if (g.phase === "dm") { autoActAll(g); for (const e of enemies(g)) if (e.manual) autoActUnit(g, e, true); if (g.phase === "dm") endDmPhase(g); }
-      else if (g.phase === "cleared") { thrown += 3 - (hero(g, "sutha").uses.hurl ?? 0); nextRoom(g); }
+      else if (g.phase === "cleared") {
+        const u = hero(g, "sutha").uses;
+        thrown += 3 - (u.hurl ?? 0); whirled += 2 - (u.whirlingTeeth ?? 0); marked += 2 - (u.bloodInWater ?? 0); bellowed += 2 - (u.absolutelyNot ?? 0);
+        nextRoom(g);
+      }
       else break;
     }
     if (g.phase === "delveEnd") done++;
     if (g.delve?.result === "victory") wins++;
     dmg += g.ledger.heroStats.sutha?.damage ?? 0;
   }
-  check("bots with Sutha in Fahar's seat: every delve ends", done === N, `${done}/${N} ended, ${wins} won, Sutha dealt ${Math.round(dmg / N)} a delve, raged ${raged} times, threw ${thrown} Vir`);
+  check("bots with Sutha in Fahar's seat: every delve ends", done === N, `${done}/${N} ended, ${wins} won, Sutha dealt ${Math.round(dmg / N)} a delve, raged ${raged} times, threw ${thrown} Vir, whirled ${whirled}, marked ${marked}, bellowed ${bellowed}`);
   check("...and the bot does rage and does throw", raged > 0 && thrown > 0, [raged, thrown].join());
 }
 

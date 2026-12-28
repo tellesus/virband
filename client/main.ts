@@ -1,7 +1,7 @@
 import type { Pos, AbilityDef, GemType } from "../shared/types";
 import type { View, ViewUnit, ViewHiveBoon } from "../shared/view";
 import {
-  ABILITIES, TEMPLATES, DAMAGE_COLORS, SPAWNABLE, BOSSES, SUMMONED, SITES, siteRoster, headCount, regrowOf, TRAP_COSTS, TRAP_TIPS, TRAP_RULES, TERRAIN_COSTS, TREASURE_COSTS, GEM_INFO, MAIN_HEROES, MERCENARIES, ROSTER, PARTY_MAX, ZONES, kitOf, TREASURE, treasureDice, crText,
+  ABILITIES, TEMPLATES, DAMAGE_COLORS, SPAWNABLE, BOSSES, SUMMONED, SITES, siteRoster, headCount, regrowOf, TRAP_COSTS, TRAP_TIPS, TRAP_RULES, TERRAIN_COSTS, TREASURE_COSTS, GEM_INFO, MAIN_HEROES, MERCENARIES, ROSTER, PARTY_MAX, ZONES, isHeavy, kitOf, TREASURE, treasureDice, crText,
   CHARGE,
 } from "../shared/data";
 import { GEM_TYPES } from "../shared/types";
@@ -472,6 +472,9 @@ function abilityUsable(u: ViewUnit, def: AbilityDef): string | null {
     if (u.status.restrained) return "Restrained";
     if (!view!.units.some((x) => x.side !== u.side && !x.down && !x.burrowed && !x.isObject && x.templ !== "echo" && !x.tags.includes("boss") && dist(x.pos, u.pos) <= 1)) return "Nothing beside you to pick up";
   }
+  if (def.kind === "heedless" && u.status.heedless) return "Already heedless";
+  if (def.kind === "haulOut" && !view!.units.some((x) => x.side !== u.side && x.burrowed && !x.down && dist(x.pos, u.pos) <= def.range)) return "Nothing burrowed beside you";
+  if (def.kind === "whirl" && !view!.units.some((x) => x.side !== u.side && !x.down && !x.burrowed && !x.isObject && x.templ !== "echo" && dist(x.pos, u.pos) <= 1)) return "Nothing beside you to cut";
   if (def.uses && u.side === "hero" && u.status.gazed) return "Under the Rotting Gaze";
   if (u.status.asleep) return "Asleep";
   if (def.cost === "action" && u.actions <= 0) return def.id === "dashAll" ? "No attacks left to trade" : def.param?.allActions ? "No attacks left" : "No action left";
@@ -570,25 +573,48 @@ function sunbeamAoe(u: ViewUnit, def: AbilityDef, toward: Pos): Ui["aoe"] {
   return tiles.length ? { center: from, radius: 0, tiles, color: def.param?.color ?? "#ffd86a", side: u.side, mark: "foes" } : null;
 }
 
-/** Sutha's Hurl is aimed in two clicks: first an enemy beside her that is not a boss, then another enemy she can see within its range. */
+/**
+ * Sutha's Hurl is aimed in two clicks: first an enemy beside her that is not a boss, then where it goes. That is another
+ * enemy she can see, an empty tile she can see (a pit or open sand is one), or a wall with a clear tile at its foot,
+ * within the ability's range: 2 tiles for a heavy thing. (The engine has the last word on all of it.)
+ */
+function hurlReach(def: AbilityDef, first: string | undefined): number {
+  const held = first ? view!.units.find((o) => o.id === first) : undefined;
+  return !first ? 1 : held && isHeavy(held.tags) ? Math.min(def.param?.heavy ?? 2, def.range) : def.range;
+}
 function hurlTargets(u: ViewUnit, def: AbilityDef): { range: Set<number>; targets: Set<number> } {
   const r = view!.room!, range = new Set<number>(), targets = new Set<number>();
   const first = armed?.ability === def.id ? armed.first : undefined;
-  const reach = first ? def.range : 1;
+  const held = first ? view!.units.find((o) => o.id === first) : undefined;
+  const reach = hurlReach(def, first);
+  const isWall = (c: string) => c === "w" || c === "c";
+  // a tile she could put it down on: known floor in reach and in sight, with nobody on it (or where it stands now)
+  const clear = (x: number, y: number) => x >= 0 && y >= 0 && x < r.w && y < r.h && !isWall(tileCode(x, y)) && tileCode(x, y) !== "?"
+    && dist(u.pos, { x, y }) <= reach && losC(u.pos, { x, y }) && (!occupied({ x, y }, first) || (held?.pos.x === x && held?.pos.y === y)) && !(x === u.pos.x && y === u.pos.y);
   for (let y = u.pos.y - reach; y <= u.pos.y + reach; y++)
     for (let x = u.pos.x - reach; x <= u.pos.x + reach; x++) {
       if (x < 0 || y < 0 || x >= r.w || y >= r.h) continue;
       const code = tileCode(x, y);
-      if (code === "?" || code === "w") continue;
-      if (first && !losC(u.pos, { x, y })) continue;
+      if (code === "?") continue;
       const i = y * r.w + x;
+      if (isWall(code)) {
+        // a wall to throw it into: there must be somewhere at its foot for it to come down
+        if (!first) continue;
+        let foot = false;
+        for (let dy = -1; dy <= 1 && !foot; dy++) for (let dx = -1; dx <= 1 && !foot; dx++) if ((dx || dy) && clear(x + dx, y + dy) && code2ok(tileCode(x + dx, y + dy))) foot = true;
+        if (foot) { range.add(i); targets.add(i); }
+        continue;
+      }
+      if (first && !losC(u.pos, { x, y })) continue;
       range.add(i);
       const here = view!.units.find((o) => o.pos.x === x && o.pos.y === y && o.side !== u.side && !o.burrowed && !o.down && o.templ !== "echo");
-      if (!here) continue;
-      if (first ? here.id !== first : !here.isObject && !here.tags.includes("boss")) targets.add(i);
+      if (!first) { if (here && !here.isObject && !here.tags.includes("boss")) targets.add(i); continue; }
+      if (here ? here.id !== first : clear(x, y) && !(held?.pos.x === x && held?.pos.y === y)) targets.add(i);
     }
   return { range, targets };
 }
+/** Solid ground (not a pit, not open sand): what the foot of a wall must be for something to be thrown against it. */
+const code2ok = (c: string) => c !== "p" && c !== "d";
 
 function validTargetTiles(u: ViewUnit, def: AbilityDef): { range: Set<number>; targets: Set<number> } {
   if (def.kind === "program") return programTargets(u, def);
@@ -846,9 +872,14 @@ function handleArmedClick(u: ViewUnit, p: Pos) {
     return;
   }
   if (def.kind === "hurl") {
-    // two clicks: what she picks up, then what she throws it at
-    if (!here) { toast("Pick a unit."); return; }
-    if (!armed!.first) { armed!.first = here.id; toast(`${here.name} is off the ground. Now click the enemy to throw it at.`); renderBottom(); return; }
+    // two clicks: what she picks up, then where it goes (another enemy, an empty tile, a wall, a pit, open sand)
+    if (!armed!.first) {
+      if (!here) { toast("Pick a unit."); return; }
+      armed!.first = here.id;
+      toast(`${here.name} is off the ground. Now click where to throw it: another enemy, an empty tile, a wall, a pit or open sand${isHeavy(here.tags) ? " (it is heavy: 2 tiles at most)" : ""}.`);
+      renderBottom();
+      return;
+    }
     act.targetUnit = armed!.first;
     act.target = p;
   } else if (def.target === "enemy" || def.target === "ally" || def.target === "allyOrSelf" || def.target === "downedAlly") {
@@ -1174,7 +1205,7 @@ function abilityTip(def: AbilityDef): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 /** A status as people read it: "restrained 2", or for a Vir in the earth spirit's grip (no count of rounds) "held". */
-const statusText = (k: string, n: number, sep = " ") => (k === "asleep" ? "asleep: loses their turn unless hurt or shaken awake" : k === "charmed" ? "the hive's whisper: cannot attack the Auditor" : k === "gazed" ? "under the Rotting Gaze: nothing with limited uses works" : k === "raging" ? `raging${sep}${sep === "(" ? n + ")" : n}: half damage from all but psychic, harder blows, a third attack` : k === "frenzied" ? `frenzied${sep}${sep === "(" ? n + ")" : n}: 2 better to hit` : k === "withdrawal" ? "royal jelly withdrawal: poisoned, 4 worse to hit" : k === "bounty" ? `a price on their head (${n}): every pirate 3 better to hit` : k === "thief" ? "a thief of the dragon's gold: he and his faithful 3 better to hit" : k === "lastStand" ? "will not fall: dies when its next turn is done" : k === "restrained" && n > 50 ? "held by the earth spirit" : k === "frostbitten" ? "stumps frozen" : k === "blinded" ? `blinded${sep}${sep === "(" ? n + ")" : n}: 4 worse to hit` : `${k}${sep}${sep === "(" ? n + ")" : n}`);
+const statusText = (k: string, n: number, sep = " ") => (k === "asleep" ? "asleep: loses their turn unless hurt or shaken awake" : k === "charmed" ? "the hive's whisper: cannot attack the Auditor" : k === "gazed" ? "under the Rotting Gaze: nothing with limited uses works" : k === "raging" ? `raging${sep}${sep === "(" ? n + ")" : n}: half damage from all but psychic, harder blows, a third attack, cannot be held, slowed or frightened` : k === "heedless" ? "heedless: 4 better to hit and crits on 18+, and 4 easier to hit, until her next turn" : k === "blooded" ? `blood in the water${sep}${sep === "(" ? n + ")" : n}: Sutha's sword does 2d8 more to it and reckons its defense 4 lower` : k === "frenzied" ? `frenzied${sep}${sep === "(" ? n + ")" : n}: 2 better to hit` : k === "withdrawal" ? "royal jelly withdrawal: poisoned, 4 worse to hit" : k === "bounty" ? `a price on their head (${n}): every pirate 3 better to hit` : k === "thief" ? "a thief of the dragon's gold: he and his faithful 3 better to hit" : k === "lastStand" ? "will not fall: dies when its next turn is done" : k === "restrained" && n > 50 ? "held by the earth spirit" : k === "frostbitten" ? "stumps frozen" : k === "blinded" ? `blinded${sep}${sep === "(" ? n + ")" : n}: 4 worse to hit` : `${k}${sep}${sep === "(" ? n + ")" : n}`);
 /** The hover card of an ability button: what it costs, how far it reaches, what it does, and why it is greyed out. */
 function abilityCard(def: AbilityDef, u: ViewUnit | null, err: string | null, hotkey = ""): string {
   const ul = u ? usesLeft(u, def) : null;
@@ -2058,7 +2089,7 @@ function hintText(): { html: string; tone: "act" | "wait" | "" } {
       if (def.kind === "grapple") return { html: `<b>${def.name}</b>: click any highlighted tile to swing there. The hook needs a high place within 7 tiles and lands you within 7 of that. Right-click or Esc cancels.`, tone: "act" };
       if (def.kind === "jump") return { html: `<b>${def.name}</b>: click a highlighted tile to leap there, over anything in between. It costs 1 movement a tile. Right-click or Esc cancels.`, tone: "act" };
       if (def.kind === "wave" || def.kind === "gaze") return { html: `<b>${def.name}</b>: move the mouse to one of the four sides to see what it covers, then click. Right-click or Esc cancels.`, tone: "act" };
-      if (def.kind === "hurl") return { html: armed.first ? `<b>${def.name}</b>: now click the <b>enemy to throw it at</b> (in sight, within ${def.range} tiles). Right-click or Esc cancels.` : `<b>${def.name}</b>: click an <b>enemy beside you</b> to pick it up (anything but a boss). Right-click or Esc cancels.`, tone: "act" };
+      if (def.kind === "hurl") return { html: armed.first ? `<b>${def.name}</b>: now click <b>where to throw it</b>, within ${hurlReach(def, armed.first)} tiles: another enemy or an empty tile you can see, a wall, a pit or open sand. Right-click or Esc cancels.` : `<b>${def.name}</b>: click an <b>enemy beside you</b> to pick it up (anything but a boss). Right-click or Esc cancels.`, tone: "act" };
       if (def.kind === "translocate") return { html: `<b>${def.name}</b>: click any highlighted tile to step out of the air there. ${h.uses.translocate ?? 0} left this delve. Right-click or Esc cancels.`, tone: "act" };
       const what = def.target === "enemy" ? "click an <b>enemy</b>" : def.target === "tile" ? "click a <b>tile</b>" : def.target === "downedAlly" ? "click a <b>downed ally</b>" : "click an <b>ally</b>";
       return { html: `<b>${def.name}</b>: ${what} in the highlighted range${def.radius ? ` (blast radius ${def.radius})` : ""}. Right-click or Esc cancels.`, tone: "act" };

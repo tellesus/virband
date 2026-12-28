@@ -185,3 +185,6 @@ The Vir Auditor and the last ability buttons (2026-12-25; the Auditor's own pict
 Sutha, the third mercenary (2026-12-26)
   sutha.jpg, fig_sutha.webp                            her token and her standing figure (320 tall, drawn a little taller than the others)
   icon_sharktooth  icon_hurl  icon_longLeap  icon_rage her sword, her throw, her leap and her rage
+  icon_heedless  icon_whirlingTeeth  icon_haulOut     her second set (2026-12-27): fighting heedless, the whirl, hauling a burrower up,
+  icon_bloodInWater  icon_absolutelyNot                the mark on a wounded enemy, and the bellow
+  (while her picture is loading, or if it is missing, the game draws her itself, as it does the other heroes)

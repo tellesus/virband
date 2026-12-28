@@ -347,3 +347,29 @@ Three sounds, four takes each, all usable (201 credits; 21,007 left). Filed by `
   Esc before opening the next take's menu, and waiting three seconds after each MP3, got all twelve from one History tab.
   `movesounds.ps1` throws the second copies away.
 - Nobody has listened to these yet: `soundcheck.html` plays every take.
+
+## Sutha's second set (2026-12-27)
+Eight sounds, four takes each, all usable by their levels (536 credits; 20,471 left). Filed by `scripts/movesounds.ps1`.
+
+| Name | Prompt |
+|---|---|
+| `heedless` | Reckless charge laugh: a big powerful orc woman's wild fearless bark of laughter turning into a snarling shout as she throws herself into a fight. About one and a half seconds. Very loud and close up, no music |
+| `whirlingTeeth` | Whirling blade spin: a heavy sword edged with shark teeth swung in one full fast circle, a deep rising whoosh that spins all the way round with a ragged tearing buzz of teeth through the air. About one and a half seconds. Very loud and close up, punchy, no music |
+| `haulOut` | Dragged out of the ground: a strong arm punched deep into dry sandy earth, a woman's strained grunt of effort, then a big worm ripped up out of the ground in a burst of dirt and stones with a wet squeal. About two seconds. Very loud and close up, no music |
+| `bloodInWater` | Predator scent sting: one heavy drop of blood falling into still dark water, then a low menacing swell like something huge turning underwater and a sharp hungry sniff. About one and a half seconds. Dark fantasy, loud and close up, no music |
+| `absolutelyNot` | Commanding bellow: a big powerful orc woman shouting one enormous furious NO that shakes the room, with a deep thump of air bursting outward from her. About one and a half seconds. Very loud and close up, no music |
+| `stuckIn` | Savage whoop: a big powerful orc woman's short fierce whoop of delight in the middle of a fight, then two pounding heavy footsteps charging off. About one second. Very loud and close up, punchy, no music |
+| `unstoppable` | Bonds snapping: thick ropes and sticky webbing torn apart by sheer strength, a woman's strained growl, a creak and several sharp snaps at once. About one second. Very loud and close up, punchy, no music |
+| `longLeap` | Long heavy jump: a very big strong warrior woman in leather and scale armour launching into a long leap, a hard push off stone with a grunt, a rush of air and a heavy ground-shaking two-footed landing. About one and a half seconds. Very loud and close up, punchy, no music |
+
+- "About one second" came back as three for `stuckIn`: half a second of quiet, the whoop, a gap, then the footsteps. The game
+  skips the quiet and stops at 1.4 seconds, so only the whoop is heard. Every other length was as asked.
+- The quietest takes are `whirlingTeeth_2` and two of `bloodInWater` (peaks 11 to 13 dB down); the game evens them out.
+  `haulOut` is mostly one hard hit at the start; only take 3 has the second burst of the thing coming up.
+- `stuckIn` and `unstoppable` are asked for by name by the rules (in `kill` and `shrugOff`), and `whirlingTeeth` once at the
+  start of the whirl; the other five ride on what the game already sent (the ability's own name is tried first).
+- Downloading: focusing a take's download button from a script, then real key presses (Enter to open its menu with MP3
+  already picked, Enter again, three seconds, Esc, one second) saved every take once. Without the second's pause after
+  Esc the focus goes back to the previous take's button and that take is saved twice. The History page loads twenty takes
+  at a time; scrolling down loads the rest.
+- Nobody has listened to these yet: `soundcheck.html` plays every take.

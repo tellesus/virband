@@ -72,6 +72,9 @@ $map = [ordered]@{
   '^Lantern_bolt' = 'map-bolt'; '^Looting' = 'map-loot';
   # Sutha, the third mercenary (2026-12-26): her sword, her throw, her rage
   '^Sawtooth' = 'sharktooth'; '^Monster_throw' = 'hurl'; '^Berserker' = 'rage'
+  # her second set (2026-12-27)
+  '^Reckless' = 'heedless'; '^Whirling' = 'whirlingTeeth'; '^Dragged' = 'haulOut'; '^Predator' = 'bloodInWater'
+  '^Commanding' = 'absolutelyNot'; '^Savage' = 'stuckIn'; '^Bonds' = 'unstoppable'; '^Long_heavy' = 'longLeap'
 }
 $dl = Join-Path $env:USERPROFILE "Downloads"
 $files = Get-ChildItem $dl -Filter *.mp3 | Where-Object { $_.Name -match '_#(\d)-\d+( \(\d+\))?\.mp3$' }

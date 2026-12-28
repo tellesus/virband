@@ -1176,6 +1176,44 @@ export function drawToken(ctx: CanvasRenderingContext2D, templ: string, cx: numb
       ctx.fillStyle = "#dfe8c0"; ctx.beginPath(); ctx.moveTo(face * s * 0.56, -s * 0.26 + up); ctx.lineTo(face * s * 0.44, -s * 0.24 + up); ctx.lineTo(face * s * 0.47, -s * 0.15 + up); ctx.fill();
       break;
     }
+    case "sutha": {
+      // half-orc berserker: broad green shoulders, dark scale armour with a red sash, a mane of dark locks, tusks,
+      // and the shark-tooth sword
+      circ(ctx, 0, s * 0.05, s * 0.33, "#2a1612", "#0a0504", 2); // (a little broader than the others)
+      const sg = ctx.createRadialGradient(-s * 0.08, -s * 0.1, s * 0.03, 0, 0, s * 0.3);
+      sg.addColorStop(0, "#6a4a3a"); sg.addColorStop(0.6, "#3e2a22"); sg.addColorStop(1, "#1e1210");
+      circ(ctx, 0, s * 0.01, s * 0.28, sg as unknown as string, "#120a08", 1.5);
+      ctx.strokeStyle = "#8a6a52"; ctx.lineWidth = 1; // rows of scales
+      for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.arc(0, -s * 0.02 + i * s * 0.07, s * 0.2, 0.5, Math.PI - 0.5); ctx.stroke(); }
+      ctx.strokeStyle = "#b0261c"; ctx.lineWidth = s * 0.05; // red sash
+      ctx.beginPath(); ctx.moveTo(-s * 0.2, s * 0.17); ctx.lineTo(s * 0.2, s * 0.17); ctx.stroke();
+      circ(ctx, -s * 0.25, -s * 0.03, s * 0.1, "#7f9a4e", "#1c2a10", 1.5); // bare shoulders
+      circ(ctx, s * 0.25, -s * 0.03, s * 0.1, "#7f9a4e", "#1c2a10", 1.5);
+      for (let i = 0; i < 7; i++) { // the mane, behind the head
+        const a = Math.PI * (0.95 + (i / 6) * 1.1);
+        circ(ctx, face * s * 0.02 + Math.cos(a) * s * 0.13, -s * 0.17 + Math.sin(a) * s * 0.12, s * 0.06, i % 2 ? "#2a1a16" : "#3a241c", "#0a0504", 1);
+      }
+      ctx.fillStyle = "#7f9a4e"; // ears
+      ctx.beginPath(); ctx.moveTo(-s * 0.09, -s * 0.15); ctx.lineTo(-s * 0.2, -s * 0.2); ctx.lineTo(-s * 0.09, -s * 0.2); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(s * 0.09, -s * 0.15); ctx.lineTo(s * 0.2, -s * 0.2); ctx.lineTo(s * 0.09, -s * 0.2); ctx.fill();
+      circ(ctx, face * s * 0.02, -s * 0.15, s * 0.11, "#8aa655", "#0a0a0a", 1);
+      ctx.fillStyle = "#2a1a16"; ctx.beginPath(); ctx.arc(face * s * 0.02, -s * 0.18, s * 0.11, Math.PI, TAU); ctx.fill();
+      circ(ctx, face * s * 0.06, -s * 0.14, s * 0.016, "#1a1008"); circ(ctx, face * s * -0.01, -s * 0.14, s * 0.016, "#1a1008");
+      ctx.fillStyle = "#f4ecd8"; // tusks
+      for (const dx of [-0.025, 0.065]) { ctx.beginPath(); ctx.moveTo(face * s * dx, -s * 0.08); ctx.lineTo(face * s * (dx + 0.013), -s * 0.115); ctx.lineTo(face * s * (dx + 0.026), -s * 0.08); ctx.fill(); }
+      // the shark-tooth sword: a dark flat blade with a row of white teeth down each edge
+      ctx.lineCap = "round";
+      ctx.strokeStyle = "#0e0a08"; ctx.lineWidth = s * 0.11;
+      ctx.beginPath(); ctx.moveTo(face * s * 0.18, s * 0.14); ctx.lineTo(face * s * 0.5, -s * 0.26); ctx.stroke();
+      ctx.strokeStyle = "#5a4636"; ctx.lineWidth = s * 0.06;
+      ctx.beginPath(); ctx.moveTo(face * s * 0.18, s * 0.14); ctx.lineTo(face * s * 0.5, -s * 0.26); ctx.stroke();
+      ctx.fillStyle = "#fffaf0";
+      for (let i = 1; i <= 5; i++) {
+        const k = i / 6, bx = face * s * (0.18 + 0.32 * k), by = s * 0.14 - s * 0.4 * k;
+        for (const side of [-1, 1]) { ctx.beginPath(); ctx.arc(bx + side * face * s * 0.034, by + side * s * 0.027, s * 0.015, 0, TAU); ctx.fill(); }
+      }
+      break;
+    }
     case "knife": {
       // half-elf echo knight: teal plate with a bright trim, dark hair, pointed ears, living mimic sword
       const kg = ctx.createRadialGradient(-s * 0.08, -s * 0.1, s * 0.03, 0, 0, s * 0.32);
@@ -1988,7 +2026,7 @@ function knownBox(room: NonNullable<View["room"]>) {
 export const PROGRAM_COL = ["#ffb347", "#6fd8ff"];
 const STATUS_COL: Record<string, string> = {
   withdrawal: "#c8a040", burning: "#ff7a3a", slowed: "#7fd0ff", restrained: "#d9a8ff", frightened: "#ff8ad8", corroded: "#9be04a", guided: "#fff3a8",
-  asleep: "#9bb8ff", charmed: "#e79bff", gazed: "#9be04a", frenzied: "#ff5a3a", raging: "#ff5a3a",
+  asleep: "#9bb8ff", charmed: "#e79bff", gazed: "#9be04a", frenzied: "#ff5a3a", raging: "#ff5a3a", heedless: "#ff8a5a", blooded: "#e04848",
   blessed: "#ffe066", haste: "#fff07a", frostbitten: "#9bdcff", blinded: "#c9b38a", prone: "#aaa", challenged: "#ffd25a", sunk: "#c9a060", revealed: "#8ee", rooted: "#8fe060",
 };
 

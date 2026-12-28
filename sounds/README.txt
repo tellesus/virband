@@ -135,6 +135,8 @@ More exact sounds (all optional; each falls back to the general sound above, or 
 
   The Dune Sea (2026-12-01)
     death-pirate  spawn-pirate         any pirate dying, or coming aboard (a captain tries death-captain / spawn-captain first)
+                                       KEEP the spawn-pirate takes as they are: the "1.5 seconds" one of them says is the
+                                       sand pirates' own slang now, by the DM's word (2026-12-27). Do not re-record it.
     death-beast  spawn-beast           a hydra hatchling dying, or coming up out of the sand
     death-stone  spawn-stone           a thing of earth crumbling, or the rock opening for it
     death-flame  spawn-flame           a thing of fire going out, or fire roaring up out of a crack
@@ -181,7 +183,15 @@ More exact sounds (all optional; each falls back to the general sound above, or 
     sharktooth                         a cut with her shark-tooth sword (her Sentinel cut too)
     hurl                               picking a Vir up and throwing it at another
     rage                               her war cry as she rages
-    (her Long Leap uses Knife Handle's jump)
+    her second set (2026-12-27):
+    heedless                           her bark of a laugh as she drops her guard (Heedless Attack)
+    whirlingTeeth                      the sword going round in a full circle (each cut then sounds as a cut)
+    haulOut                            an arm into the ground and something ripped up out of it (Get Out Here)
+    bloodInWater                       a drop into dark water and something turning under it (Blood in the Water)
+    absolutelyNot                      the bellow
+    stuckIn                            her whoop when a kill gives her another go (Stuck In; the game plays 1.4 seconds of it)
+    unstoppable                        ropes and webbing torn apart, when a hold fails to take on her in her rage
+    longLeap                           her own leap and landing (it used Knife Handle's jump before)
 
 After adding or changing a file, everyone refreshes the page. No restart needed.
 Remove the file to go back to the built-in sound. The speaker button in the top right corner still mutes everything.

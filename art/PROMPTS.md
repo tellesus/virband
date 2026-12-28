@@ -386,3 +386,14 @@ cliffs, and a three-view turnaround on grey) were attached to the first message,
 - The figure came back twice (two versions side by side to choose from); the first was kept. Same clean-up as the Auditor's
   (the faint haze round it dropped), then 320 tall like the other heroes. The game draws her at 1.12 of a hero's height.
 - Each picture took between 40 and 90 seconds.
+
+### Her second set of buttons (2026-12-27)
+
+Same conversation, one more sheet, for Heedless Attack, Whirling Teeth, Get Out Here, Blood in the Water and Absolutely Not.
+
+| File | Prompt |
+|---|---|
+| five `icon_*.jpg` | Generate an image: a wide sheet with a 3 by 2 grid (three columns, two rows) of six SQUARE game ability icons of this same character (Sutha, the half-orc warrior woman from this conversation) in the same painterly dark fantasy style as the last sheet, thin dark borders between them, no text, each icon filling its own square on a dark background, all six squares exactly the same size: 1) top left: she charges straight at the viewer with no guard at all, shark-tooth sword swung far back over her shoulder, chest wide open, a wild reckless grin, sparks flying; 2) top middle: she spins on the spot and her shark-tooth sword traces a full circle of blood-red light and flying teeth all the way around her; 3) top right: she has one arm plunged to the shoulder into cracked sandy ground and is hauling a pale segmented burrowing worm up out of the earth by its neck, dirt and sand flying; 4) bottom left: a row of white shark teeth on the edge of her blade dripping blood into dark water, red ripples spreading, a shark fin cutting the water behind; 5) bottom middle: she bellows with her head thrown forward and one open palm thrust out in a STOP gesture, a visible ring of shockwave bursting outward from her; 6) bottom right: she sprints forward through a crowd of falling pale insect-like monsters, sword low, red rage glow around her. Cut with `scripts\sliceart.ps1 -Cols 3 -Rows 2 -Inset 0.03 -Names icon_heedless,icon_whirlingTeeth,icon_haulOut,icon_bloodInWater,icon_absolutelyNot,icon_spare`. |
+
+- The sheet came back 1536 by 1024, six clean squares, in under a minute. The sixth (a sprint through falling Vir, meant for
+  Stuck In) has no button to go on and was not kept.

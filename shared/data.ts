@@ -259,8 +259,32 @@ const A: AbilityDef[] = [
   },
   {
     id: "hurl", name: "Hurl", icon: "🤾", cost: "action", target: "enemy", range: 5, uses: 3, kind: "hurl", needsLos: true,
-    desc: "Three times a room, for one of your attacks: pick up an enemy beside you (anything but a boss) and throw it at another enemy you can see within 5 tiles. Click the one to pick up, then the one to hit. 2d8+7 bludgeoning to each, no roll to hit, and the one you threw lands flat on its back beside the other.",
-    param: { dmg: "2d8+7", type: "bludgeoning" },
+    desc: "Three times a room, for one of your attacks: pick up an enemy beside you (anything but a boss) and throw it up to 5 tiles (a heavy one 2). Click the one to pick up, then where it goes. At another enemy you can see: 2d8+7 bludgeoning to each, no roll to hit, and the one you threw lands flat beside the other. At an empty tile you can see: it takes the 2d8+7 and lies flat. Into a wall: 3d8 more. Into a pit: the fall as well. Into acid, magma or open sand: whatever that does to it.",
+    param: { dmg: "2d8+7", type: "bludgeoning", slam: "3d8", heavy: 2 },
+  },
+  {
+    id: "heedless", name: "Heedless Attack", icon: "💢", cost: "none", target: "self", range: 0, kind: "heedless",
+    desc: "Free, at any point in your turn, and it cannot be taken back: you stop guarding yourself. Until your next turn begins every Sharktooth cut (the Sentinel cut too) is 4 better to hit and crits on 18 or more, and every enemy is 4 better to hit you.",
+    param: { atk: 4, crit: 18, open: 4 },
+  },
+  {
+    id: "whirlingTeeth", name: "Whirling Teeth", icon: "🌀", cost: "action", target: "self", range: 1, uses: 2, kind: "whirl",
+    desc: "Twice a room, for every attack you have left this turn (you need at least one): one Sharktooth cut at every enemy beside you. Egg sacs are left alone.",
+    param: { allActions: true },
+  },
+  {
+    id: "haulOut", name: "Get Out Here", icon: "🕳", cost: "action", target: "self", range: 1, kind: "haulOut",
+    desc: "For one of your attacks: you drive an arm into the ground. Every burrowed enemy within 1 tile of you (under your own feet too) is hauled up into the open, and you cut one of them with Sharktooth for free. If nothing is down there the attack is spent all the same.",
+  },
+  {
+    id: "bloodInWater", name: "Blood in the Water", icon: "🩸", cost: "bonus", target: "enemy", range: 8, uses: 2, kind: "bloodMark", needsLos: true,
+    desc: "Twice a room, a bonus action: mark an enemy you can see within 8 tiles that is already wounded. For 3 rounds your Sharktooth cuts do 2d8 more to it and reckon its defense 4 lower for the thin-armour bonus.",
+    param: { turns: 3, dmg: "2d8", def: 4 },
+  },
+  {
+    id: "absolutelyNot", name: "Absolutely Not", icon: "🗯", cost: "bonus", target: "self", range: 3, uses: 2, kind: "bellow",
+    desc: "Twice a room, a bonus action: a bellow that needs no line of sight. Every enemy within 3 tiles is frightened for 2 rounds (4 worse to hit) unless it saves against DC 16, and every ally within 3 tiles, you too, stops being frightened.",
+    param: { dc: 16, turns: 2 },
   },
   {
     id: "longLeap", name: "Long Leap", icon: "🦘", cost: "none", target: "tile", range: 5, kind: "jump", needsLos: true,
@@ -268,7 +292,7 @@ const A: AbilityDef[] = [
   },
   {
     id: "rage", name: "Rage", icon: "🔥", cost: "bonus", target: "self", range: 0, uses: 1, kind: "rage",
-    desc: "Once a room, a bonus action, for 4 rounds: you take half damage from everything but psychic, every Sharktooth cut and every Hurl does 3 more, and you get a third attack each turn (the first one at once).",
+    desc: "Once a room, a bonus action, for 4 rounds: you take half damage from everything but psychic, every Sharktooth cut and every Hurl does 3 more, and you get a third attack each turn (the first one at once). Unstoppable: while it lasts you cannot be restrained, slowed or frightened, and starting it breaks any hold already on you. Stuck In: once in each of your turns while it lasts, dropping an enemy gives you your movement back and one more attack.",
   },
   // ---- Borc (mercenary): firbolg druid, more a healer out of a video game than a tabletop druid. No sheet behind him:
   // every number is a first pass. His heals over time are the `hot` blocks; the tree's bonus is `healMult` on his form.
@@ -832,10 +856,11 @@ const T: UnitTemplate[] = [
   },
   {
     templ: "sutha", name: "Sutha", side: "hero", hp: 170, def: 16, speed: 8, save: 10, atk: 13, cost: 0, actions: 2,
-    abilities: ["sharktooth", "hurl", "longLeap", "rage", "dashAll"], tags: ["hero", "halforc", "sentinel", "relentless"], ai: "hero",
+    abilities: ["sharktooth", "heedless", "whirlingTeeth", "hurl", "haulOut", "longLeap", "rage", "bloodInWater", "absolutelyNot", "dashAll"],
+    tags: ["hero", "halforc", "sentinel", "relentless", "unstoppable", "stuckin"], ai: "hero",
     color: "#d0553f",
     talents: { gate: "Sutha squats, gets both hands under the slab and stands up. The gate goes up with her, and she holds it there until the last of them is through." },
-    desc: "Half-orc berserker, a mercenary: big, built like a powerlifter and far faster than she looks (speed 8, and a leap of 5 tiles). Her sword is edged with shark's teeth and tears deepest where armour is thinnest. Two attacks a turn. Once a room she rages: half damage from nearly everything, harder blows and a third attack. She picks up anything short of a boss and throws it at something else. Sentinel: once a round, an enemy beside her that attacks anyone but her gets a free cut from the sword, and if it lands it goes nowhere for the rest of its turn. Relentless: once a delve (on a map with boons, once between camps), the blow that should have dropped her leaves her standing at 1 HP.",
+    desc: "Half-orc berserker, a mercenary: big, built like a powerlifter and far faster than she looks (speed 8, and a leap of 5 tiles). Her sword is edged with shark's teeth and tears deepest where armour is thinnest. Two attacks a turn. Once a room she rages: half damage from nearly everything, harder blows and a third attack. While she rages nothing holds, slows or frightens her, and a kill sends her on to the next one. She picks up anything short of a boss and throws it: at something else, into a wall, down a pit or out into the sand. She can fight heedless (better to hit, easier to be hit), cut everything beside her at once, haul a burrower up out of the ground, mark a wounded enemy for the sword, and bellow the fear out of her friends and into the hive. Sentinel: once a round, an enemy beside her that attacks anyone but her gets a free cut from the sword, and if it lands it goes nowhere for the rest of its turn. Relentless: once a delve (on a map with boons, once between camps), the blow that should have dropped her leaves her standing at 1 HP.",
   },
   {
     templ: "echo", name: "Echo", side: "hero", hp: 5, def: 16, speed: 0, save: 5, atk: 0, cost: 0,
@@ -1094,6 +1119,9 @@ export const TEMPLATES: Record<string, UnitTemplate> = Object.fromEntries(T.map(
 export const MAIN_HEROES = ["knife", "fahar", "zaxon", "zidrani"];
 /** Mercenaries: hired for a share of the gold. In play they are party members like any other; the difference is lore. */
 export const MERCENARIES: string[] = ["muddle", "borc", "sutha"];
+
+/** Too heavy to be shoved or thrown far: 2 tiles at most (Knife Handle's Titan Shove, Sutha's Hurl). */
+export const isHeavy = (tags: string[]) => tags.includes("brute") || tags.includes("boss") || tags.includes("heavy");
 /** Everyone who can be played. A party is at most PARTY_MAX of these. */
 export const ROSTER = [...MAIN_HEROES, ...MERCENARIES];
 /** Rooms are balanced for four. Fewer is allowed (and harder); more is not. */
@@ -1217,7 +1245,7 @@ export const SITES: Record<string, SiteDef> = {
       lost: "The party is beaten on its own deck. Half the coin from this fight is lost with it.",
     },
     button: "Pirates alongside!",
-    blurb: "One fight on the deck of the Felis Margarita against sand pirates, with open sand all round: whatever goes over the rail is gone.",
+    blurb: "One fight on the deck of the Felis Margarita against sand pirates, with open sand all round. The party and the pirates work on safety lines: whoever goes over the rail is hauled back battered (a pirate officer unhurt, unless helpless). Anything else that goes over is gone.",
   },
   hydra: {
     room: "The Felis Margarita, Dead in the Sand",

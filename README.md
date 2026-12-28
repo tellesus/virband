@@ -439,9 +439,12 @@ ones. **Pirates alongside!** is the deck of the Felis Margarita against sand pir
 the sand!** is the fire hydra and **Go ashore** is an outcropping with things of earth and fire (the two sections after), and **The boiler's blown!** is
 the stranded ship, held against three waves (the section after those).
 
-- **The open sand** round both ships holds nothing up. Nobody can walk onto it or be placed on it. A pirate shoved,
-  thrown or dragged into it is gone, with whatever it carried (no purse). A hero who goes in is on a line: hauled
-  straight back to the tile they left, 6d6 damage, flat on the deck. What flies (Muddle on Bill) crosses it freely.
+- **The open sand** round both ships holds nothing up. Nobody can walk onto it or be placed on it. A hero who goes in is on a line: hauled
+  straight back to the tile they left, 6d6 damage, flat on the deck. **The pirates work on lines too**: a pirate shoved,
+  thrown or dragged in is hauled back the same way, 6d6 and flat (so the sand finishes only one that was nearly dead, and
+  its purse stays on it). **A pirate officer** (a captain, the Commodore) is back aboard on her line unhurt, unless
+  something had her helpless when she went in (held fast, rooted, asleep): then the sand batters her like a deckhand.
+  Anything else that goes in is gone, with whatever it carried. What flies (Muddle on Bill) crosses it freely.
 - **Under the open sky** the party sees the whole board. So once the fight is on, the DM's reinforcements can only come
   up through a hatch on the pirates' deck (in setup, anywhere on either deck).
 - **The pirates** (the DM's palette shows them, and nothing of the hive): Sand Pirate (two cutlass swings), Musketeer
@@ -462,7 +465,7 @@ Where it lives: `SITES` in `shared/data.ts` (the place, its room name, its roste
 `generateSite` in `shared/mapgen.ts` (the deck). A new kind of surface creature is one more template and one more name
 in a roster. Surface creatures are deliberately not in `SPAWNABLE` or `BOSSES`, so they never turn up in the hive.
 The sinking rule is `overboard` in `shared/engine.ts`; a creature tagged `sandswim` is safe in the sand (the hydra,
-its young, the earth elemental). The DM's setting notes that all of this is built from are in `setting/firelands.md`.
+its young, the earth elemental), and one tagged `pirate` is on a safety line (`elite` or `boss` with it: an officer). The DM's setting notes that all of this is built from are in `setting/firelands.md`.
 Each place carries its own words (`SITES`: the banner, the name of the DM's turn, the end screen), its own boss if it
 has one, and its own rule for where more can arrive once the fight is on.
 
@@ -676,11 +679,24 @@ Every hero can **Dash**: give up every attack left this turn (at least one) to m
 - **Sutha** (mercenary) - half-orc berserker, big, built like a powerlifter and far faster than she looks. 170 HP, DEF 16, speed 8, two attacks a turn.
   **Sharktooth** (at will): one cut with her shark-tooth sword for 2d8+7 slashing, and it tears deeper the less armour is in the way:
   +2 for every point the target's defense is under 19, up to +12. Nothing extra against a boss in plate; 12 more against a maggotling.
+  **Heedless Attack** (free, any time in her turn, cannot be taken back): until her next turn every cut is 4 better to hit and crits on 18+
+  (the Sentinel cut too), and every enemy is 4 better to hit her.
+  **Whirling Teeth** (every attack she has left, twice a room): one Sharktooth cut at every enemy beside her. Egg sacs are left alone.
   **Rage** (bonus action, once a room, 4 rounds): half damage from everything but psychic, 3 more on every cut and every throw, and a third
-  attack each turn (the first one at once).
-  **Hurl** (one attack, three a room): she picks up an enemy beside her, anything but a boss, and throws it at another enemy she can see within
-  5 tiles. Two clicks: the one to pick up, then the one to hit. 2d8+7 bludgeoning to each with no roll to hit, and the thrown one lands flat
-  on its back beside the other.
+  attack each turn (the first one at once). While it lasts she is **Unstoppable**: she cannot be restrained, slowed or frightened, and
+  starting it breaks any hold already on her. And she gets **Stuck In**: once in each of her own turns, dropping an enemy gives her her
+  movement back and one more attack, to spend as the player likes.
+  **Hurl** (one attack, three a room): she picks up an enemy beside her, anything but a boss, and throws it up to 5 tiles; a heavy one
+  (a brute, a captain, anything a shove moves only 2 tiles) goes 2. Two clicks: the one to pick up, then where it goes. No roll to hit.
+  At another enemy she can see: 2d8+7 bludgeoning to each, and the thrown one lands flat beside the other. At an empty tile she can see:
+  it takes the 2d8+7 and lies flat. Into a wall: 3d8 more. Down a pit: the 6d6 fall as well. Into acid or magma: what that does. Out
+  into open sand: gone, unless it flies, swims in sand or is a pirate on a line.
+  **Get Out Here** (one attack): every burrowed enemy within 1 tile of her, under her own feet too, is hauled up into the open, and one of
+  them gets a free Sharktooth cut. With nothing down there the attack is spent.
+  **Blood in the Water** (bonus action, twice a room): she marks a wounded enemy she can see within 8 tiles. For 3 rounds her cuts do 2d8
+  more to it and reckon its defense 4 lower for the thin-armour bonus. Her answer to a boss in plate.
+  **Absolutely Not** (bonus action, twice a room): a bellow. Every enemy within 3 tiles is frightened for 2 rounds (4 worse to hit) unless
+  it saves against DC 16, and every ally within 3 tiles, herself too, stops being frightened.
   **Long Leap** (once a turn, part of her movement): up to 5 tiles to any open spot she can see, over pits, acid and anyone in the way.
   **Sentinel** (always on, once a round): an enemy beside her that attacks anyone but her gets a free cut from the sword, and if it lands that
   enemy goes nowhere for the rest of its turn. It answers single-target attacks, not blasts and breaths.
@@ -736,12 +752,17 @@ Tree of Life have their own sounds and still fall back to the tonic's and the sh
 Sutha's kit shows three more: `param.rend: { under, per, max }` on an attack adds damage for every point the target's defense is under a mark;
 a tag on the template can stand for something a hero does without being asked (`sentinel`, answered in `sentinelStrike`, and `relentless`, in `kill`);
 and an ability that needs two targets (Hurl) sends the unit in `targetUnit` and the second one's tile in `target`, with the client holding the first click in `armed.first`.
+Her second set (2026-12-27) adds: statuses she puts on herself or a target that the attack code reads (`heedless` in `hitBonus`, `blooded` beside `rend`);
+`shrugOff` (which also asks for the sound `unstoppable`; Stuck In asks for `stuckIn` in `kill`), run whenever an action has been settled, which is how Unstoppable takes off whatever was just put on her without every source of
+fear or restraint having to know about her; and Stuck In, which is answered in `kill`.
 Plant Growth is the `ZONES` block in `shared/data.ts` (movement cost), with its size and duration on the ability. The spirit pack's damage,
 save and reach are on the Conjure Animals ability in the same file (its `uses` is how many packs he may have), and the earth spirit's
 are on the Conjure Elemental ability. A spell that leaves something on the board which acts for its caster is an `Fx` with `by` set:
 see `packBite`, `elementalSeize` and `elementalTurn` in `shared/engine.ts`.
 
 ## Dev
+- New to the code? Start with `AGENTS.md`: how the code fits together, the copies of the game and how to test without
+  touching a game somebody is playing, the working rules, and why things are the way they are.
 - `npm run build` (client), `npm run server`, `npm run check` (types), `npm run sim` (headless bot delves), `node scripts/nettest.mjs` (protocol test, server must be running).
 - `npx tsx scripts/maptest.ts` checks the hive map: 1,000 generated maps (every hex reachable, nothing leaked to players), each map rule, and whole expeditions played by bots.
 - `scripts/sliceart.ps1` cuts a sheet of several small pictures into separate files in `art/` (used for the hex and path icons).
@@ -750,7 +771,7 @@ see `packBite`, `elementalSeize` and `elementalTurn` in `shared/engine.ts`.
 - `npx tsx scripts/balancetest.ts` checks the balance rules one by one (attacks, heal window and revive, sneak attack, traps, budget, treasure, brood ceiling).
 - `npx tsx scripts/soundaudit.ts` lists what still has no recording in `sounds/`: abilities, monsters' deaths and roars, and every sound the code asks for by name.
 - `npx tsx scripts/borctest.ts` checks Borc rule by rule (trickles, the tree, Roots, Sunbeam, Recycle, once-a-delve) and has bots play delves with him.
-- `npx tsx scripts/suthatest.ts` checks Sutha rule by rule (the sword against thin armour, Rage, the leap, Hurl, Sentinel, Relentless) and has bots play delves with her.
+- `npx tsx scripts/suthatest.ts` checks Sutha rule by rule (the sword against thin armour, Rage, the leap, Hurl at enemies, floors, walls, pits and sand, Sentinel, Relentless, Heedless Attack, Whirling Teeth, Stuck In, Unstoppable, Blood in the Water, Absolutely Not, Get Out Here) and has bots play delves with her.
 - `npx tsx scripts/growthtest.ts` checks boons and relics: every boon and relic one by one in a bare room, the whole flow on a map, and that
   a map charted without them is unchanged. `maptest.ts` also plays its bot expeditions a second time with them switched on.
 - `npx tsx scripts/surfacetest.ts` checks fights on the surface: 300 generated decks, the open sand, each pirate, that the hive and the
@@ -778,11 +799,21 @@ see `packBite`, `elementalSeize` and `elementalTurn` in `shared/engine.ts`.
   holds back), coming over the rail, what players are told, and whole fights played by bots with three parties.
 - `npx tsx scripts/bosstest.ts` checks the lich and the Warden rule by rule and has bots fight each boss alone; with `COMPARE=1` it also
   prints how the four bosses compare in a full room.
+- `npx tsx scripts/dungeontest.ts` checks the three dungeons of the Dune Sea room by room (the Commodore's guns, the yearling, the efreet and
+  the magma, the relics); `npx tsx scripts/dragontest.ts` checks Entheranax (the bargain, calling him into a fight, his lair and hoard). Both end
+  with bot runs.
+- `npx tsx scripts/roomtest.ts` checks the hive's rooms: 150 of each layout are sound (a dry way to every tunnel mouth, room to fight in),
+  each is like its name, and players are never sent what lies in its pockets.
+- `npx tsx scripts/tablefixtest.ts` checks the fixes after the first night (2026-12-15): straight paths that go round acid, the start box,
+  gems that are a mystery until tasted, the dice behind each line of the chronicle. `npx tsx scripts/newrulestest.ts` checks the list of
+  2026-12-22: overwatch, fleeing, captains and gun crews, the Vir Auditor, the hive's own boons.
+- `npx tsx scripts/zaxontest.ts` checks Zaxon's Translocate; `npx tsx scripts/enginetest.ts` is a few early checks (an ambusher is seen once it acts).
 - The lich's rules are under "the lich and his phylactery" in `shared/engine.ts`; the Warden's under "the Clockwork Warden" there, with the
   shapes of its instructions in `shared/program.ts` (shared with the DM's screen, so the preview is what the server locks). A new boss
   goes in `BOSSES` in `shared/data.ts`; give it an `ai` branch in `shared/ai.ts` so the bots and Auto-act selected can play it.
 - Click-bots (`scripts/clickbot.js`, run from the DM tab at a fresh lobby): `runBosses`, `runDelve`, `runAbandon`, `runMap`, `runGrowth`, `runChart`, `runSurface`, `runHydra`, `runOutcrop`, `runStranded`, `runMerc`, `runBorc`, `run`. `runShop` stands apart: it needs a purse of 51,000 gold and 100 reagents, so seed the test server's `campaign.json` before starting it.
 - Rules engine is `shared/engine.ts`; abilities and enemies are data in `shared/data.ts`.
-- The project is a local git repository (2026-11-29, nothing is uploaded anywhere). `saves/`, `backups/`, `dist/` and `node_modules/` are
-  left out of it. `git log --oneline` lists the snapshots; most source files have LF line endings and a few (this file, `client/render.ts`,
-  `scripts/botlib.ts`) have CRLF, so an editing script should keep whatever a file has.
+- The project is a git repository, published at `https://github.com/tellesus/virband` (public). The saves folders
+  (`saves/`, `saves-test/`, `saves-playtest/`), `backups/`, `dist/`, `site/` and `node_modules/` are left out of it. `git log --oneline`
+  lists the snapshots. Line endings differ from file to file: most are CRLF, some are LF (`client/render.ts` among them) and two notes
+  are mixed. `git ls-files --eol <file>` says which, and an editing script should keep whatever a file has.

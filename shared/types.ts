@@ -152,6 +152,7 @@ export interface Unit {
   flee?: boolean;
   jumped?: boolean; // Knife Handle (or Sutha) has made their one leap this turn
   sentried?: boolean; // Sutha has made her one Sentinel cut this round (it comes back as her turn begins)
+  stuckIn?: boolean; // Sutha has had her one Stuck In this turn (a kill while she rages: movement back and one more attack)
   /** A hero carrying the Prism of Changing: the damage type their elemental damage is turned into (missing: unchanged). */
   element?: string;
   /** The Vir Auditor: the rays it has fired this turn (each lesser head once a turn). */

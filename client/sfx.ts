@@ -74,6 +74,7 @@ const LEVEL: Record<string, number> = {
   "spawn-auditor": 0.95, "death-auditor": 1, eyeray: 0.7, rotgaze: 0.8, firewave: 0.95, fiendhurl: 0.9, tailsweep: 0.85, wingbuffet: 0.85, // the Auditor, the bosses' throws (2026-12-25)
   jump: 0.5, prismtune: 0.5, relicfling: 0.75,
   sharktooth: 0.75, hurl: 0.85, rage: 0.85, // Sutha (2026-12-26)
+  heedless: 0.75, whirlingteeth: 0.8, haulout: 0.85, bloodinwater: 0.6, absolutelynot: 0.95, stuckin: 0.65, unstoppable: 0.7, longleap: 0.6, // her second set (2026-12-27)
 };
 /** Longest each recorded sound may play, in seconds; a longer clip fades out here. Anything not listed gets 2. */
 const MAXLEN: Record<string, number> = {
@@ -107,6 +108,7 @@ const MAXLEN: Record<string, number> = {
   "spawn-auditor": 3.2, "death-auditor": 4.5, eyeray: 1.2, rotgaze: 3.2, firewave: 2.8, fiendhurl: 1.2, tailsweep: 1.8, wingbuffet: 1.8,
   jump: 1.1, prismtune: 1.2, relicfling: 1.8, "map-bolt": 1.8, "map-loot": 1.8,
   sharktooth: 1.2, hurl: 1.6, rage: 2.2, // Sutha
+  heedless: 1.6, whirlingteeth: 1.6, haulout: 2.2, bloodinwater: 1.8, absolutelynot: 2, stuckin: 1.4, unstoppable: 1.3, longleap: 1.6,
 };
 /** A setting for a sound: its own entry, else its family's (the part before the hyphen), else the default. */
 function setting(table: Record<string, number>, name: string, dflt: number) {
