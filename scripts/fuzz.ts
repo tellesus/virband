@@ -5,7 +5,7 @@
 // Run:  npx tsx scripts/fuzz.ts [campaigns] [steps each] [first seed]
 import {
   applyAction, beginCombat, checkEnd, damage, dmAction, endDmPhase, endPlayersPhase, enemies, heroes, leaveDelve, liveHeroes, newGame, nextRoom,
-  retreatDelve, spawnUnit,
+  retreatDelve, spawnUnit, retireOldSpirits,
 } from "../shared/engine";
 import { ABILITIES, MAIN_HEROES, ROSTER, SPAWNABLE, kitOf, siteRoster } from "../shared/data";
 import {
@@ -142,6 +142,7 @@ function fromSave(seed: number) {
     if (g.phase === "lobby") throw new Error("lobby");
   } catch { g = newGame(JSON.parse(readFileSync(SAVE + "/campaign.json", "utf8").replace(/^﻿/, ""))); }
   g.rngState = (g.rngState ?? 1) + seed;
+  retireOldSpirits(g); // (as the table does when it loads a save: spirits from before 2026-12-29 were marks on the floor)
   const ch = g.campaign.chart, m = g.campaign.map;
   if (!ch || !m) { if (seed === FIRST) console.log("(this save has no chart: nothing to play from)"); return; }
   if (g.phase === "lobby") { g.phase = ch.inHive ? "map" : "chart"; }

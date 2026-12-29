@@ -62,14 +62,15 @@ Replacing one ability picture
   icon_surge.jpg        Action Surge (Knife Handle)      these three abilities were added after the sheets were made,
   icon_disarm.jpg       Deft Hands (Fahar)               so their own file is the only picture they have
   icon_revive.jpg       Last Page (Zidrani)
-  Borc's nine buttons: icon_silverbeam, icon_rejuvenation, icon_regrowth, icon_entanglingroots, icon_treeform, icon_tranquility,
-  icon_borcrevert, icon_sunbeam, icon_recycle (all painted 2026-11-27).
-  Muddle's ten buttons each have their own file too: icon_thornwhip, icon_conjurepack, icon_sendpack, icon_plantgrowth,
-  icon_remedy, icon_wildshape, icon_monkeylance, icon_callbill, icon_falcondive, icon_revert (Gnome Again).
-  pack.jpg is his spirit pack as it stands on the board (drawn faintly, over whatever is under it).
-  elemental.jpg is his earth spirit as it stands on the board (see-through, in a round window, so it is a close view of the
-  face and shoulders; without the file the game draws a figure of boulders), and icon_conjureelemental.jpg its button
-  (without it the button shows a mountain glyph). Both painted 2026-11-28.
+  Borc's buttons: icon_silverbeam, icon_regrowth, icon_entanglingroots, icon_treeform, icon_tranquility,
+  icon_borcrevert, icon_sunbeam, icon_recycle (all painted 2026-11-27), and icon_livingweapon and icon_lifebloom
+  (2026-12-29, see the end of this file). icon_rejuvenation is kept for a spell that is no longer on his bar.
+  Muddle's buttons each have their own file too: icon_thornwhip, icon_conjurepack, icon_sendpack (Guard), icon_plantgrowth,
+  icon_remedy, icon_monkeylance, icon_falcondive, and the bear's and the twelve changes of shape (2026-12-29, see the
+  end of this file). icon_wildshape, icon_callbill and icon_revert are kept for buttons that are no longer on his bars.
+  pack.jpg is the token of a spirit pack and elemental.jpg the token of his earth spirit. They are creatures on the
+  board since 2026-12-29 (before that they were marks on the floor, drawn faintly over whatever stood there).
+  icon_conjureelemental.jpg is the earth spirit's button (without it the button shows a mountain glyph). Painted 2026-11-28.
   The two bosses of 2026-11-22 (painted 2026-11-28; without a file the game draws each one itself):
   lich.jpg (a crowned skeleton in violet robes), phylactery.jpg (his soul in a jar of glass, bone and gold),
   warden.jpg (a one-eyed brass machine with a clamp and a cannon, the hive in its seams), drone.jpg (a brass spider-drone with
@@ -188,3 +189,16 @@ Sutha, the third mercenary (2026-12-26)
   icon_heedless  icon_whirlingTeeth  icon_haulOut     her second set (2026-12-27): fighting heedless, the whirl, hauling a burrower up,
   icon_bloodInWater  icon_absolutelyNot                the mark on a wounded enemy, and the bellow
   (while her picture is loading, or if it is missing, the game draws her itself, as it does the other heroes)
+
+Muddle's bear and the druids' new buttons (2026-12-29)
+  muddle_bear.png                                      Muddle as a bear, still in his hat (192 square). No standing figure yet, so
+                                                       on the board the bear shows this round token.
+  icon_bearclaw  icon_bearhug                          the bear's Claws and Bear Hug
+  icon_packbite  icon_stonefist                        a spirit pack's bite and the earth spirit's fist (shown when a spirit is selected)
+  icon_gnomebear  icon_gnomemonkey  icon_gnomebill     the twelve changes of shape, one button for each way
+  icon_beargnome  icon_bearmonkey  icon_bearbill       from one shape into another (each shows the shape he is going into)
+  icon_monkeygnome  icon_monkeybear  icon_monkeybill
+  icon_billgnome  icon_billbear  icon_billmonkey
+  icon_livingweapon  icon_lifebloom                    Borc's Living Weapon and Lifebloom
+  All of these are .png, 128 square, copied from the sister project (Virband3D, art-src/ui/out); see PROMPTS.md.
+  pack.jpg and elemental.jpg are now the tokens of the spirit pack and the earth spirit, which are creatures on the board.

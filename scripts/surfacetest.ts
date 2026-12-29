@@ -142,13 +142,14 @@ function put(g: Game, templ: string, pos: Pos, hp = 0) {
   const mud = hero(g, "muddle");
   put(g, "pirate", { x: 20, y: 2 }, 9000);
   beginCombat(g);
-  act(g, mud, "wildShape");
-  act(g, mud, "callBill");
+  act(g, mud, "gnomeBill");
   check("Muddle on Bill flies over the open sand", mud.mounted === true && stepCost(g, mud, 3, 3) === 1);
   mud.pos = { x: 3, y: 3 };
   mud.bonus = 1;
-  act(g, mud, "revert");
-  check("...and changing back out there sets him down on a deck, not in the sand", tile(g, mud.pos).t !== "dune", JSON.stringify(mud.pos));
+  check("...Bill will not set him down in the sand, or let him change where he is out there", !act(g, mud, "billGnome", { target: { x: 4, y: 3 } }).ok && !act(g, mud, "billBear", { target: { x: 3, y: 3 } }).ok && mud.mounted === true && mud.bonus === 1);
+  act(g, mud, "billGnome");
+  check("...and changing back out there with no tile named sets him down on a deck, not in the sand", !mud.mounted && !mud.form && tile(g, mud.pos).t !== "dune", JSON.stringify(mud.pos));
+  mud.actions = 1;
   const zid = hero(g, "zidrani");
   check("Plant Growth, an earth spirit and an echo all need something to stand on",
     !act(g, mud, "conjureElemental", { target: { x: 4, y: 3 } }).ok && !act(g, hero(g, "knife"), "echoPlace", { target: { x: 3, y: 4 } }).ok);

@@ -100,16 +100,21 @@ More exact sounds (all optional; each falls back to the general sound above, or 
 
   Muddle (recorded 2026-11-19; the first three also have a built-in version if you delete the files)
     growth          Plant Growth taking root
-    pack            the spirit pack answering Conjure Animals (its bites use "maul")
-    elemental       the earth spirit of Conjure Elemental rising, seizing and crushing (recorded 2026-11-28)
-    shape           Wild Shape, and changing back
-    mount           Bill the Bird answering the whistle
+    pack            a spirit pack answering Conjure Animals, and answering Guard (its bites use "maul")
+    elemental       the earth spirit of Conjure Elemental rising, and each blow of its fist (recorded 2026-11-28)
+    shape           a change of shape: to the gnome, the bear or the monkey
+    mount           Bill the Bird taking him up (any shape to Bill)
+    (2026-12-29: nothing new was recorded. A pack's bite plays "maul", the earth spirit's fist "elemental", the
+     bear's Claws "claw" and his Bear Hug "maul". The twelve changes of shape share "shape" and "mount".
+     packBite, stoneFist, bearClaw or bearHug dropped in here by name would be used instead.)
     thornWhip  monkeyLance  falconDive  remedy  plantGrowth  conjurePack  sendPack    his abilities, by name, like any other
 
   Borc (recorded 2026-11-28; "sunbeam" also has a built-in version if you delete the files):
     sunbeam         the three-lane beam of sunlight
     silverbeam      Silver Beam coming down                 (without a file: "cast")
-    rejuvenation, regrowth, tranquility   his three heals    (without a file: "heal")
+    regrowth, tranquility   his two heals                    (without a file: "heal")
+    rejuvenation    a Lifebloom bursting into healing (2026-12-29). It was recorded for Rejuvenation, the spell
+                    Lifebloom took the place of. Casting Lifebloom or Living Weapon plays "heal".
     entanglingroots Entangling Roots seizing a Vir          (without a file: "cast")
     treeform        becoming a Tree of Life                 (without a file: "shape"; Walk Again always uses "shape")
     recycle         Recycle                                 (without a file: "tonic")

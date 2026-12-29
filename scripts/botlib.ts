@@ -1,5 +1,5 @@
 // Slightly smarter hero bot used by the balance simulations (real pathfinding, uses kit abilities).
-import { applyAction, canEndAt, dist, enemies, heroes, los, packOf, pathFromMap, reachable, stepCost } from "../shared/engine";
+import { applyAction, canEndAt, dist, enemies, heroes, los, packsOf, pathFromMap, reachable, stepCost } from "../shared/engine";
 import { ABILITIES, kitOf } from "../shared/data";
 import type { Game, Unit } from "../shared/types";
 
@@ -72,31 +72,40 @@ export function heroTurn(g: Game, h: Unit) {
     const foes = enemies(g).filter((e) => !e.burrowed && !e.hidden);
     if (!foes.length) return;
     if (h.templ === "muddle") {
-      // Muddle: patch up whoever is worst off, call his spirit pack onto the Vir and keep it on them, and once the
-      // fight has closed in, turn monkey, whistle for Bill and go in with the lance.
+      // Muddle: patch up whoever is worst off, call his packs and the earth spirit (they hunt by themselves), set a pack
+      // to guard whoever is hurt worst, and once the fight has closed in change shape: a bear when the Vir are on him
+      // (hug the biggest), and the monkey on Bill to dive on something far off.
       const near = (p: { x: number; y: number }, r: number, list: Unit[]) => list.filter((o) => (o.pos.x - p.x) ** 2 + (o.pos.y - p.y) ** 2 <= (r + 0.5) ** 2);
       const hurt = heroes(g).filter((x) => (x.hp / x.maxHp < 0.5 || x.down) && dist(h.pos, x.pos) <= 8).sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
       if (hurt && h.bonus > 0 && (h.uses.remedy ?? 0) > 0 && use("remedy", { targetUnit: hurt.id })) continue;
-      // the spirit pack: call it onto the thickest knot of Vir, then keep sending it wherever it can bite the most
-      const pk = packOf(g, h);
-      const fresh = (p: { x: number; y: number }) => foes.filter((f) => !f.isObject && dist(f.pos, p) <= 1 && !(pk?.bit ?? []).includes(f.id)).length;
-      const seen = foes.filter((f) => dist(h.pos, f.pos) <= 10 && los(g, h.pos, f.pos)).sort((x, y) => fresh(y.pos) - fresh(x.pos))[0];
-      const shifting = !h.form && (h.uses.wildShape ?? 0) > 0 && g.round >= 2 && g.round % 2 === 0; // some turns the bonus action goes on Wild Shape
-      if (pk && seen && h.bonus > 0 && !shifting && fresh(seen.pos) > 0 && use("sendPack", { target: seen.pos })) continue;
-      if (!h.form) {
+      const shape = h.mounted ? "bill" : h.form || "gnome";
+      const packs = packsOf(g, h);
+      // a pack guards whoever is hurt worst (it costs nothing), unless one is on them already
+      const weak = heroes(g).filter((x) => !x.down && x.hp / x.maxHp < 0.5).sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
+      if (weak && packs.length && !packs.some((p) => p.ward === weak.id) && use("sendPack", { targetUnit: weak.id })) continue;
+      const beside = foes.filter((f) => !f.isObject && !f.ambush && dist(f.pos, h.pos) <= 1);
+      if (shape === "gnome") {
+        if (h.bonus > 0 && h.actions > 0 && g.round >= 2 && beside.length && use("gnomeBear")) continue;
         if (h.actions > 0) {
-          if (!pk && (h.uses.conjurePack ?? 0) > 0 && seen && use("conjurePack", { target: seen.pos })) continue;
-          // the earth spirit goes onto the biggest Vir in sight (it holds one at a time, so make it count)
-          const big = (h.uses.conjureElemental ?? 0) > 0 ? foes.filter((f) => !f.isObject && dist(h.pos, f.pos) <= 8 && los(g, h.pos, f.pos) && g.room!.tiles[f.pos.y * g.room!.w + f.pos.x].t !== "pit").sort((x, y) => y.hp - x.hp)[0] : undefined;
+          const seen = foes.filter((f) => !f.isObject && dist(h.pos, f.pos) <= 10 && los(g, h.pos, f.pos)).sort((x, y) => near(y.pos, 1, foes).length - near(x.pos, 1, foes).length)[0];
+          if ((h.uses.conjurePack ?? 0) > 0 && seen && use("conjurePack", { target: seen.pos })) continue;
+          // the earth spirit comes up beside the biggest Vir in sight
+          const big = (h.uses.conjureElemental ?? 0) > 0 ? foes.filter((f) => !f.isObject && dist(h.pos, f.pos) <= 8 && los(g, h.pos, f.pos)).sort((x, y) => y.hp - x.hp)[0] : undefined;
           if (big && use("conjureElemental", { target: big.pos })) continue;
           const spot = (h.uses.plantGrowth ?? 0) > 0 ? foes.filter((f) => dist(h.pos, f.pos) <= 10 && los(g, h.pos, f.pos)).sort((x, y) => near(y.pos, 3, foes).length - near(x.pos, 3, foes).length)[0] : undefined;
           if (spot && near(spot.pos, 3, foes).length >= 2 && use("plantGrowth", { target: spot.pos })) continue;
         }
-        if (h.bonus > 0 && h.actions > 0 && (h.uses.wildShape ?? 0) > 0 && g.round >= 2 && foes.some((f) => dist(f.pos, h.pos) <= 6) && use("wildShape")) continue;
+        // the castings are spent: up on Bill with the lance
+        if (h.bonus > 0 && h.actions > 0 && g.round >= 2 && (h.uses.conjurePack ?? 0) === 0 && foes.some((f) => dist(f.pos, h.pos) <= 8) && use("gnomeBill")) continue;
+      } else if (shape === "bear") {
+        const held = foes.find((f) => f.grabBy === h.id);
+        const big = beside.filter((f) => !f.status.grabbed).sort((a, b) => b.hp - a.hp)[0];
+        if (h.actions > 0 && !held && big && big.hp >= 50 && use("bearHug", { targetUnit: big.id })) continue;
+        if (h.bonus > 0 && !beside.length && !held && foes.some((f) => dist(f.pos, h.pos) <= 8) && use("bearBill")) continue;
       } else {
-        if (!h.mounted && h.free > 0 && use("callBill")) continue;
         const prey = foes.filter((f) => dist(f.pos, h.pos) > 2 && dist(f.pos, h.pos) <= 8 && los(g, h.pos, f.pos)).sort((a, b) => a.hp - b.hp)[0];
-        if (h.mounted && h.actions > 0 && (h.uses.falconDive ?? 0) > 0 && prey && use("falconDive", { targetUnit: prey.id })) continue;
+        if (shape === "bill" && h.actions > 0 && (h.uses.falconDive ?? 0) > 0 && prey && use("falconDive", { targetUnit: prey.id })) continue;
+        if (shape === "monkey" && h.bonus > 0 && use("monkeyBill", { target: h.pos })) continue;
       }
     }
     if (h.templ === "borc") {
@@ -110,8 +119,11 @@ export function heroTurn(g: Game, h: Unit) {
       if (h.bonus > 0 && h.form && hurtN === 0 && !worst && use("borcRevert")) continue;
       if (h.actions > 0 && h.form && (h.uses.tranquility ?? 0) > 0 && heroes(g).filter((x) => dist(x.pos, h.pos) <= 4 && (x.down || x.hp / x.maxHp < 0.7)).length >= 2 && use("tranquility")) continue;
       if (h.actions > 0 && worst && (h.uses.regrowth ?? 0) > 0 && use("regrowth", { targetUnit: worst.id })) continue;
-      const mend = party.filter((x) => !x.down && x.hp / x.maxHp < 0.8 && !(x.hots ?? []).some((o) => o.id === "rejuvenation")).sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
-      if (h.bonus > 0 && mend && (h.uses.rejuvenation ?? 0) > 0 && use("rejuvenation", { targetUnit: mend.id })) continue;
+      // a flower on whoever is hurt and has none, and a living weapon on whoever swings most often
+      const mend = party.filter((x) => !x.down && x.hp / x.maxHp < 0.8 && !x.status.lifebloom).sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
+      if (h.bonus > 0 && mend && (h.uses.lifebloom ?? 0) > 0 && use("lifebloom", { targetUnit: mend.id })) continue;
+      const arm = party.filter((x) => !x.down && x !== h && !x.status.livingWeapon && foes.some((f) => dist(f.pos, x.pos) <= 6)).sort((a, b) => kitOf(b).actions - kitOf(a).actions)[0];
+      if (h.bonus > 0 && arm && (h.uses.livingWeapon ?? 0) > 0 && use("livingWeapon", { targetUnit: arm.id })) continue;
       if (h.actions > 0 && !h.form && (h.uses.sunbeam ?? 0) > 0) {
         // the direction with the most Vir in its three lanes
         let best: { x: number; y: number } | null = null, bn = 2;

@@ -4,8 +4,9 @@
 // gets a boon and when, who carries what.  4. A map charted without them plays exactly as before.
 import {
   applyAction, auraProtected, beginCombat, checkEnd, damage, enemies, heroes, leaveDelve, newGame, nextRoom, spawnUnit, startDelve,
-  endPlayersPhase, endDmPhase, concedeRoom,
+  endPlayersPhase, endDmPhase, concedeRoom, packsOf,
 } from "../shared/engine";
+import { d20, rollDice } from "../shared/rng";
 import { ABILITIES, MAIN_HEROES, ROSTER, TEMPLATES, kitOf } from "../shared/data";
 import {
   encounterFor, generateMap, growthBudget, mapBegin, mapBoon, mapCamp, mapEnter, mapHp, mapMove, mapRelic, mapSetGrowth, mapSetKind, mapSwap,
@@ -172,42 +173,40 @@ const MAIN = [...MAIN_HEROES];
 // ---- Muddle
 {
   const PARTY = ["knife", "fahar", "zidrani", "muddle"];
-  const bites = (give: (m: Overworld) => void) => {
+  // The dice are seeded, so the bite can be told exactly: the soldier's save is rolled, then the pack's dice.
+  const bites = (give: (m: Overworld) => void, dice: string) => {
     const { g } = hall(PARTY, give);
     const mud = hero(g, "muddle");
     const foe = spawn(g, "soldier", { x: 10, y: 6 }, 1e9);
-    foe.save = -99; // never saves, so every bite is the full roll
+    foe.save = -99; // never saves, so the bite is the full roll
     mud.pos = { x: 5, y: 6 };
     beginCombat(g);
+    const seed = g.rngState, hpWas = foe.hp;
     act(g, mud, "conjurePack", { target: { x: 9, y: 6 } });
-    let hi = 0, lo = 999, hpWas = foe.hp;
-    for (let i = 0; i < 400; i++) {
-      for (const f of g.room!.fx) f.bit = [];
-      mud.bonus = 1;
-      act(g, mud, "sendPack", { target: i % 2 ? { x: 9, y: 6 } : { x: 9, y: 7 } });
-      const d = hpWas - foe.hp; hpWas = foe.hp;
-      if (d > 0) { hi = Math.max(hi, d); lo = Math.min(lo, d); }
-    }
-    return { hi, lo, mud, g };
+    const bit = hpWas - foe.hp, pack = packsOf(g, mud)[0];
+    g.rngState = seed; d20(g);
+    return { bit, want: rollDice(g, dice), pack, mud, g };
   };
-  const big = bites((m) => boon(m, "muddle", "m_pack", "m_elemental", "m_dive")), plain = bites(() => {});
-  check("Bigger Pack: the pack bites for 5d10", big.hi > 40 && big.hi <= 50 && big.lo >= 5, `${big.lo}-${big.hi}`);
-  check("...and for 4d10 without the boon", plain.hi <= 40 && plain.lo >= 4, `${plain.lo}-${plain.hi}`);
+  const big = bites((m) => boon(m, "muddle", "m_pack", "m_elemental", "m_dive"), "5d10"), plain = bites(() => {}, "4d10");
+  check("Bigger Pack: the pack bites for 5d10", big.bit === big.want && big.bit >= 5, `${big.bit} against ${big.want}`);
+  check("...and has 60 health", big.pack.maxHp === 60 && big.pack.hp === 60, big.pack.maxHp);
+  check("...4d10 and 45 health without the boon", plain.bit === plain.want && plain.pack.maxHp === 45, `${plain.bit} against ${plain.want}, ${plain.pack.maxHp}`);
   check("Bill's Stoop: 3 Falcon Dives", big.mud.uses.falconDive === 3 && plain.mud.uses.falconDive === 2);
   // two earth spirits
-  const els = (g: Game) => g.room!.fx.filter((f) => f.kind === "elemental");
+  const els = (g: Game) => g.units.filter((u) => u.templ === "earthspirit");
   for (const [who, want] of [[big, 2], [plain, 1]] as const) {
     const { g, mud } = who;
     mud.actions = 1;
     const a = act(g, mud, "conjureElemental", { target: { x: 7, y: 4 } });
     mud.actions = 1;
     const b = act(g, mud, "conjureElemental", { target: { x: 7, y: 8 } });
-    if (want === 2) check("Second Spirit: Conjure Elemental twice a room, and both spirits stand", a.ok && b.ok && els(g).length === 2 && mud.uses.conjureElemental === 0, b.error);
+    if (want === 2) check("Second Spirit: Conjure Elemental twice a room, and both spirits walk", a.ok && b.ok && els(g).length === 2 && mud.uses.conjureElemental === 0, b.error);
     else check("...without the boon it is once a room and one spirit", a.ok && !b.ok && els(g).length === 1);
   }
+  const oldest = els(big.g)[0];
   big.mud.uses.conjureElemental = 1; big.mud.actions = 1;
   act(big.g, big.mud, "conjureElemental", { target: { x: 6, y: 6 } });
-  check("...a third calling sends the oldest spirit back", els(big.g).length === 2 && !els(big.g).some((f) => f.pos.x === 7 && f.pos.y === 4));
+  check("...a third calling sends the oldest spirit back", els(big.g).length === 2 && !els(big.g).includes(oldest));
 }
 // ---- Borc
 {
@@ -216,10 +215,15 @@ const MAIN = [...MAIN_HEROES];
   const borc = hero(g, "borc"), knife = hero(g, "knife");
   spawn(g, "soldier", { x: 22, y: 6 }, 9000);
   beginCombat(g);
+  act(g, borc, "lifebloom", { targetUnit: knife.id });
+  check("Long Bloom: Lifebloom waits 6 rounds", knife.status.lifebloom === 6, knife.status.lifebloom);
+  knife.hp = 20;
+  const seed = g.rngState, more = rollDice(g, "4d8+10");
+  g.rngState = seed;
+  damage(g, null, knife, 1, "force");
+  check("...and heals 1d8 more when it bursts: 4d8+10", knife.hp === 19 + more && !knife.status.lifebloom, `${knife.hp - 19} against ${more}`);
   knife.hp = 50;
-  act(g, borc, "rejuvenation", { targetUnit: knife.id });
   act(g, borc, "regrowth", { targetUnit: knife.id });
-  check("Long Bloom: Rejuvenation mends for 4 rounds", knife.hots?.find((h) => h.id === "rejuvenation")?.turns === 4);
   check("...and Regrowth's trickle is as it was", knife.hots?.find((h) => h.id === "regrowth")?.turns === ABILITIES.regrowth.param.hot.turns);
   check("Second Sunrise: two Sunbeams", borc.uses.sunbeam === 2);
   borc.bonus = 1;
@@ -245,11 +249,11 @@ const MAIN = [...MAIN_HEROES];
   const mud = hero(g, "muddle"), borc = hero(g, "borc");
   spawn(g, "soldier", { x: 22, y: 6 }, 9000);
   beginCombat(g);
-  act(g, mud, "wildShape");
+  act(g, mud, "gnomeMonkey");
   const monkey = TEMPLATES.muddle.forms!.monkey;
   check("a shape keeps what was gained: the monkey is +1 defense and +1 speed too", mud.form === "monkey" && mud.def === monkey.def! + 1 && mud.speed === monkey.speed! + 1, `${mud.def}/${mud.speed}`);
   mud.bonus = 1;
-  act(g, mud, "revert");
+  act(g, mud, "monkeyGnome");
   check("...and so is the gnome when he changes back", !mud.form && mud.def === TEMPLATES.muddle.def + 1 && mud.speed === TEMPLATES.muddle.speed + 1);
   act(g, borc, "treeForm");
   check("...and the tree", borc.def === TEMPLATES.borc.forms!.tree.def! + 1 && borc.speed === TEMPLATES.borc.forms!.tree.speed! + 1);
@@ -279,7 +283,7 @@ const MAIN = [...MAIN_HEROES];
   check("...and nothing else", hp - zid.hp === 80);
   check("Rung-Hook Boots make a climber", borc.tags.includes("climber") && mud.tags.includes("climber"));
   act(g, borc, "treeForm");
-  act(g, mud, "wildShape"); mud.bonus = 1; act(g, mud, "revert");
+  act(g, mud, "gnomeMonkey"); mud.bonus = 1; act(g, mud, "monkeyGnome");
   check("...in every shape, and after changing back", borc.form === "tree" && borc.tags.includes("climber") && !mud.form && mud.tags.includes("climber"));
   check("what a relic adds is on the bar in every shape", kitOf(borc).abilities.includes("relicHide") && kitOf(borc).abilities.includes("relicStride") && kitOf(borc).abilities.includes("tranquility"));
   check("...and on nobody else's", !kitOf(knife).abilities.includes("relicHide"));
@@ -291,7 +295,7 @@ const MAIN = [...MAIN_HEROES];
   check("Warden's Mainspring: a free move up to your speed, once a room", s1.ok && borc.moveLeft === mv + borc.speed && borc.uses.relicStride === 0 && !act(g, borc, "relicStride").ok, s1.error);
   // a cloak is not Fahar's craft: doing anything but moving gives the wearer away
   borc.hidden = true; borc.bonus = 1; knife.hp = 50;
-  act(g, borc, "rejuvenation", { targetUnit: knife.id });
+  act(g, borc, "lifebloom", { targetUnit: knife.id });
   check("a cloaked healer is seen again the moment they cast", !hero(g, "borc").hidden);
   borc.hidden = true; borc.actions = 1;
   applyAction(g, "borc", { type: "ability", unit: "borc", ability: "dashAll" } as any);

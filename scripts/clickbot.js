@@ -637,8 +637,9 @@ export async function runMap() {
 }
 
 // runMerc(): the mercenary. Picks Muddle in place of Zaxon through the lobby cards, checks the party is capped at four,
-// then uses every one of his buttons in a fight: the spirit pack, Plant Growth, Thorn Whip, the heal, Wild Shape, Bill, the dive,
-// the lance, and back to a gnome. Run in the DM tab at a lobby; it ends in the lobby with every seat empty:
+// then uses every one of his buttons in a fight: the spirit packs, Guard, the earth spirit, Thorn Whip, Plant Growth, the heal,
+// the bear and his hug, the monkey, Bill, the dive, the lance, and back to a gnome (rewritten 2026-12-29 for his new kit).
+// Run in the DM tab at a lobby; it ends in the lobby with every seat empty:
 //   await (await import('/clickbot.js')).runMerc()
 export async function runMerc() {
   const V = window.__virband;
@@ -716,21 +717,31 @@ export async function runMerc() {
   byText("Begin combat").click(); await w(700);
   rec("the fight begins", view().phase === "players" && !!brute());
 
-  // ---- the gnome: plants, whip, heal
-  rec("selecting Muddle shows his bar", (await select()) && /Thorn Whip, Conjure Animals, Send the Pack, Conjure Elemental, Plant Growth, Forest Remedy, Wild Shape, Dash/.test(bar()), bar());
+  // ---- the gnome: his bar, a spirit pack, Guard
+  rec("selecting Muddle shows his bar", (await select()) && /Thorn Whip, Conjure Animals, Guard, Conjure Elemental, Plant Growth, Forest Remedy, Bear, Monkey, Call Bill, Dash/.test(bar()), bar());
   await bruteAt(5);
   await select();
   const fx = (k) => view().room.fx.filter((f) => f.kind === k).length;
-  const pack = () => view().room.fx.find((f) => f.kind === "pack");
-  rec("Send the Pack is greyed out until the pack is called", btn("Send the Pack")?.disabled === true && /Conjure the pack first/.test(btn("Send the Pack").textContent));
+  const packs = () => view().units.filter((u) => u.templ === "spiritpack");
+  const partyCard = (id) => document.querySelector(`.card.hero[data-id="${id}"]`)?.textContent || "";
+  const me = () => unit("muddle");
+  /** A free tile beside the brute that Muddle can see, within `reach` of him. */
+  const beside = (reach) => ring(brute().pos, 1).find((p) => d(p, me().pos) <= reach && sees(me().pos, p));
+  rec("Guard is greyed out until a pack is called", btn("Guard")?.disabled === true && /Call a pack first/.test(btn("Guard").textContent));
   const hp0 = brute().hp;
   rec("Conjure Animals arms and waits for a tile", (await press("Conjure Animals")) && V.armed === "conjurePack");
-  V.clickTile(brute().pos.x, brute().pos.y); await w(450);
-  rec("Conjure Animals: the pack stands on the brute and bites it", !!pack() && pack().pos.x === brute().pos.x && pack().pos.y === brute().pos.y && brute().hp < hp0 && unit("muddle").uses.conjurePack === 1, `brute ${hp0} -> ${brute().hp}; ` + (V.toast() || ""));
-  await newRound(); await bruteAt(4); await select();
-  const hp1 = brute().hp, was = JSON.stringify(pack().pos);
-  await press("Send the Pack"); V.clickTile(brute().pos.x, brute().pos.y); await w(450);
-  rec("Send the Pack: it moves to the brute for a bonus action and bites again", JSON.stringify(pack().pos) !== was && pack().pos.x === brute().pos.x && brute().hp < hp1 && unit("muddle").bonus === 0 && unit("muddle").actions === 1, `brute ${hp1} -> ${brute().hp}; ` + (V.toast() || ""));
+  const at1 = beside(10);
+  V.clickTile(at1.x, at1.y); await w(500);
+  rec("Conjure Animals: a pack stands beside the brute, a creature with its own health", packs().length === 1 && d(packs()[0].pos, brute().pos) <= 1 && packs()[0].hp === 45 && me().uses.conjurePack === 1, `${packs().length} packs; ` + (V.toast() || ""));
+  rec("...and it bit at once, by itself", brute().hp < hp0 && packs()[0].done === true, `brute ${hp0} -> ${brute().hp}`);
+  rec("the pack has a card of its own in the party list", /spirit pack/i.test(partyCard(packs()[0].id)) && /has struck this round/.test(partyCard(packs()[0].id)), partyCard(packs()[0].id).trim().slice(0, 90));
+  V.clickTile(packs()[0].pos.x, packs()[0].pos.y); await w(160);
+  rec("nobody can take the pack's turn: no button of its is live", [...document.querySelectorAll("#bottom .abtn[data-i]")].every((b) => b.disabled), bar());
+  await select();
+  const kn = unit("knife");
+  rec("Guard arms and waits for a hero", (await press("Guard")) && V.armed === "sendPack", String(V.armed));
+  V.clickTile(kn.pos.x, kn.pos.y); await w(450);
+  rec("Guard: it is told to keep by Knife Handle, and it cost Muddle nothing", packs()[0].ward === "knife" && me().bonus === 1 && /guards Knife/.test(partyCard(packs()[0].id)), V.toast() || partyCard(packs()[0].id).trim().slice(0, 90));
   // ---- hover cards: the game's own, on live and greyed-out buttons alike, and they outlast a redraw of the bar
   const tipEl = document.getElementById("uitip");
   const hover = async (el) => { const r = el.getBoundingClientRect(); document.dispatchEvent(new MouseEvent("mousemove", { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true })); await w(60); };
@@ -741,61 +752,83 @@ export async function runMerc() {
   const oldBtn = btn("Conjure Animals");
   window.__virband.sel = "muddle"; await w(80); // (the bar is drawn again, as it is whenever anyone at the table acts)
   rec("the card is still there after the bar is redrawn", btn("Conjure Animals") !== oldBtn && tipEl.style.display === "block" && /Conjure Animals/.test(tipEl.textContent));
-  await hover(btn("Send the Pack")); // (his bonus action went on sending the pack, so this one is greyed out)
-  rec("a greyed-out button shows its card too, with the reason", btn("Send the Pack").disabled === true && tipEl.style.display === "block" && /Send the Pack/.test(tipEl.textContent) && /Not now: No bonus action left/.test(tipEl.textContent), tipEl.textContent.slice(-60));
+  await hover(btn("Thorn Whip")); // (his action went on calling the pack, so this one is greyed out)
+  rec("a greyed-out button shows its card too, with the reason", btn("Thorn Whip").disabled === true && tipEl.style.display === "block" && /Thorn Whip/.test(tipEl.textContent) && /Not now: No action left/.test(tipEl.textContent), tipEl.textContent.slice(-60));
   document.dispatchEvent(new MouseEvent("mousemove", { clientX: 5, clientY: 5, bubbles: true })); await w(60);
   rec("the card goes when the mouse leaves", tipEl.style.display === "none");
   // ---- the guidance strip sits above the board, not on it
   const hintR = document.getElementById("hint").getBoundingClientRect(), cvR = document.getElementById("cv").getBoundingClientRect();
   rec("the guidance strip does not overlap the board", hintR.height > 0 && cvR.top >= hintR.bottom - 1, `strip ends ${Math.round(hintR.bottom)}, board starts ${Math.round(cvR.top)}`);
-  // ---- the second pack, and the earth spirit
-  await newRound(); await dm({ type: "healAll" }); await bruteAt(4); await select();
-  const b4 = brute().pos, second = ring(b4, 1).find((p) => !(p.x === pack().pos.x && p.y === pack().pos.y) && d(p, unit("muddle").pos) <= 10);
-  await press("Conjure Animals"); V.clickTile(second.x, second.y); await w(450);
-  rec("a second casting is a second pack", fx("pack") === 2 && unit("muddle").uses.conjurePack === 0, fx("pack") + " packs; " + (V.toast() || ""));
-  await newRound(); await bruteAt(4); await select();
-  const hpE = brute().hp, spot = ring(brute().pos, 1).find((p) => d(p, unit("muddle").pos) <= 8) || brute().pos;
+  // ---- a second pack; the guarding one goes to its hero; the earth spirit
+  // (the first pack bit in the round it was told to guard, so it has no turn left in that round: it goes in the next)
+  await newRound();
+  await dm({ type: "healAll" }); await bruteAt(4); await select();
+  const at2 = beside(10);
+  await press("Conjure Animals"); V.clickTile(at2.x, at2.y); await w(500);
+  rec("a second casting is a second pack", packs().length === 2 && me().uses.conjurePack === 0, packs().length + " packs; " + (V.toast() || ""));
+  await newRound();
+  const guard = packs().find((p) => p.ward === "knife");
+  rec("when the party's next turn ends the guarding pack is by its hero, or at an enemy near them", !!guard && (d(guard.pos, unit("knife").pos) <= 3 || view().units.some((e) => e.side === "enemy" && d(e.pos, guard.pos) <= 1 && d(e.pos, unit("knife").pos) <= 3)), guard ? `${JSON.stringify(guard.pos)} and ${JSON.stringify(unit("knife").pos)}` : "no pack guards");
+  await bruteAt(4); await select();
+  const spot = beside(8) || brute().pos;
   rec("Conjure Elemental arms and waits for a tile", (await press("Conjure Elemental")) && V.armed === "conjureElemental");
-  V.clickTile(spot.x, spot.y); await w(500);
-  const spirit = () => view().room.fx.find((f) => f.kind === "elemental");
-  // (a wounded brute spills tunnelers, so the spirit's nearest Vir is not always the brute itself)
-  rec("Conjure Elemental: an earth spirit rises beside the brute and goes for a Vir", !!spirit() && unit("muddle").uses.conjureElemental === 0 && /earth spirit/i.test(view().log.slice(-8).join(" ")) && (brute().hp < hpE || !!spirit().held), `brute ${hpE} -> ${brute().hp}, held ${spirit()?.held}; ` + (V.toast() || ""));
-  const caught = spirit()?.held ? unit(spirit().held) : null;
-  rec("...what it holds is restrained", caught ? !!caught.status.restrained : true, caught ? JSON.stringify(caught.status) : "it slipped free");
+  V.clickTile(spot.x, spot.y); await w(550);
+  const spirit = () => view().units.find((u) => u.templ === "earthspirit");
+  rec("Conjure Elemental: an earth spirit rises by the brute and strikes at once", !!spirit() && spirit().hp === 90 && spirit().done === true && me().uses.conjureElemental === 0 && /earth spirit/i.test(view().log.slice(-8).join(" ")), view().log.slice(-3).join(" / ") + (V.toast() || ""));
+  rec("...its card counts the rounds it has left", !!spirit() && /3 rounds left/.test(partyCard(spirit().id)), spirit() ? partyCard(spirit().id).trim().slice(0, 90) : "");
   await newRound(); await bruteAt(5); await select();
   const b0 = brute(), hpB = b0.hp, posB = JSON.stringify(b0.pos);
-  await press("Thorn Whip"); V.clickTile(b0.pos.x, b0.pos.y); await w(500);
-  rec("Thorn Whip is used on the brute", unit("muddle").actions === 0 && /Thorn Whip|hits Infested Brute|misses Infested Brute/.test(view().log.slice(-6).join(" ")), V.toast() || "");
-  rec("...a hit drags it a tile closer (brutes come 1)", brute().hp === hpB ? true : JSON.stringify(brute().pos) !== posB || d(brute().pos, unit("muddle").pos) <= 1, `hp ${hpB} -> ${brute().hp}, ${posB} -> ${JSON.stringify(brute().pos)}`);
+  await press("Thorn Whip"); V.clickTile(b0.pos.x, b0.pos.y); await w(600);
+  const whipped = /Muddle hits Infested Brute/.test(view().log.slice(-12).join(" "));
+  rec("Thorn Whip is used on the brute", me().actions === 0 && /Thorn Whip|hits Infested Brute|misses Infested Brute/.test(view().log.slice(-12).join(" ")), V.toast() || "");
+  rec("...a hit drags it a tile closer (brutes come 1)", !whipped || JSON.stringify(brute().pos) !== posB || d(brute().pos, me().pos) <= 1, `hp ${hpB} -> ${brute().hp}, ${posB} -> ${JSON.stringify(brute().pos)}`);
+  rec("...and sets every pack on it, the guarding one too", !whipped || packs().every((p) => p.prey === brute().id && !p.ward), packs().map((p) => `${p.prey ?? "-"}/${p.ward ?? "-"}`).join(", "));
   await newRound(); await bruteAt(5); await select();
   await press("Plant Growth"); V.clickTile(brute().pos.x, brute().pos.y); await w(450);
-  rec("Plant Growth: undergrowth round the brute", fx("growth") >= 15 && unit("muddle").uses.plantGrowth === 0, fx("growth") + " tiles; " + (V.toast() || ""));
+  rec("Plant Growth: undergrowth round the brute", fx("growth") >= 15 && me().uses.plantGrowth === 0, fx("growth") + " tiles; " + (V.toast() || ""));
   await dm({ type: "setHp", id: "muddle", hp: 40 });
   await select();
-  await press("Forest Remedy"); V.clickTile(unit("muddle").pos.x, unit("muddle").pos.y); await w(450);
-  rec("Forest Remedy heals him", unit("muddle").hp > 40 && unit("muddle").uses.remedy === 2, unit("muddle").hp);
+  await press("Forest Remedy"); V.clickTile(me().pos.x, me().pos.y); await w(450);
+  rec("Forest Remedy heals him", me().hp > 40 && me().uses.remedy === 2, me().hp);
 
-  // ---- the monkey: shape, Bill, dive, lance
-  await newRound(); await dm({ type: "healAll" }); await bruteAt(5); await select();
-  await press("Wild Shape"); await w(300);
-  const mk = unit("muddle");
-  rec("Wild Shape: a spider monkey with two attacks", mk.form === "monkey" && mk.actions === 2 && mk.tags.includes("climber"), `${mk.form}, ${mk.actions} attacks`);
-  rec("...and the bar is the monkey's", /Monkey Lance, Falcon Dive, Call Bill, Send the Pack, Forest Remedy, Gnome Again, Dash/.test(bar()), bar());
-  rec("Falcon Dive is greyed out until Bill comes", btn("Falcon Dive")?.disabled === true && /Call Bill first/.test(btn("Falcon Dive").textContent));
-  rec("the party card shows the shape", /Spider monkey/.test(document.querySelector('.card.hero[data-id="muddle"]')?.textContent || ""));
-  await press("Call Bill"); await w(300);
-  rec("Call Bill: mounted and flying", unit("muddle").mounted === true && unit("muddle").tags.includes("flying") && /riding Bill/.test(document.querySelector('.card.hero[data-id="muddle"]')?.textContent || ""));
-  const before = JSON.stringify(unit("muddle").pos), hpD = brute().hp, log0 = view().log.length;
+  // ---- the bear: Claws, the hug, and what leaving the bear does
+  await newRound(); await dm({ type: "healAll" }); await bruteAt(1); await select();
+  await press("Bear"); await w(350);
+  rec("Bear: at once, for his bonus action: heavy, two attacks, the bear's bar", me().form === "bear" && me().actions === 2 && me().bonus === 0 && me().tags.includes("heavy") && /Claws, Bear Hug, Guard, Forest Remedy, Monkey, Call Bill, Gnome Again, Dash/.test(bar()), bar());
+  rec("the party card shows the shape, and his token is the bear's", /Bear/.test(partyCard("muddle")) && document.querySelector('.card.hero[data-id="muddle"] canvas')?.dataset.look === "muddle_bear", document.querySelector('.card.hero[data-id="muddle"] canvas')?.dataset.look);
+  const hpH = brute().hp;
+  await press("Bear Hug"); V.clickTile(brute().pos.x, brute().pos.y); await w(500);
+  rec("Bear Hug: one attack, no roll, and it always hurts", me().actions === 1 && brute().hp < hpH, `brute ${hpH} -> ${brute().hp}; ` + (V.toast() || ""));
+  rec("...the brute is held, or it saved and is slowed", !!brute().status.grabbed || !!brute().status.slowed, JSON.stringify(brute().status));
+  await newRound(); await bruteAt(1); await select();
+  await press("Monkey"); await w(450);
+  const mk = me();
+  rec("bear to monkey: a spider monkey with two attacks, a climber", mk.form === "monkey" && mk.actions === 2 && mk.tags.includes("climber") && !mk.tags.includes("heavy"), `${mk.form}, ${mk.actions} attacks`);
+  rec("...leaving the bear threw the brute back, and let go of it", /bursts out of the bear's shape and throws back/.test(view().log.slice(-8).join(" ")) && !brute().status.grabbed, view().log.slice(-4).join(" / "));
+  rec("...and the bar is the monkey's: no dive without Bill", /Monkey Lance, Guard, Forest Remedy, Bear, Call Bill, Gnome Again, Dash/.test(bar()) && !btn("Falcon Dive"), bar());
+  rec("the party card shows the shape", /Spider monkey/.test(partyCard("muddle")));
+
+  // ---- the monkey's leap onto Bill, the dive, the lance, and Bill setting him down
+  await newRound(); await bruteAt(5); await select();
+  rec("Call Bill from the monkey arms and waits for a tile: the monkey's leap", (await press("Call Bill")) && V.armed === "monkeyBill", String(V.armed));
+  const m1 = me().pos, landing = [3, 2, 4, 1].flatMap((n) => ring(m1, n)).find((p) => sees(m1, p));
+  V.clickTile(landing.x, landing.y); await w(500);
+  rec("...he leaps there and lands riding Bill, flying", me().mounted === true && me().tags.includes("flying") && me().pos.x === landing.x && me().pos.y === landing.y && /On Bill/.test(partyCard("muddle")), V.toast() || `${JSON.stringify(m1)} -> ${JSON.stringify(me().pos)}`);
+  rec("...and the bar is Bill's, with the dive", /Monkey Lance, Falcon Dive, Guard, Forest Remedy, Bear, Monkey, Gnome Again, Dash/.test(bar()), bar());
+  await bruteAt(5); await select();
+  const before = JSON.stringify(me().pos);
   await press("Falcon Dive"); V.clickTile(brute().pos.x, brute().pos.y); await w(600);
-  rec("Falcon Dive lands him beside the brute", JSON.stringify(unit("muddle").pos) !== before && d(unit("muddle").pos, brute().pos) === 1 && unit("muddle").uses.falconDive === 1, V.toast() || `${before} -> ${JSON.stringify(unit("muddle").pos)}`);
+  rec("Falcon Dive lands him beside the brute", JSON.stringify(me().pos) !== before && d(me().pos, brute().pos) === 1 && me().uses.falconDive === 1, V.toast() || `${before} -> ${JSON.stringify(me().pos)}`);
   await select();
-  const hpL = brute().hp, logL = view().log.join("|");
+  const logL = view().log.join("|");
   V.clickTile(brute().pos.x, brute().pos.y); await w(500); // a plain click on an enemy: the lance
-  rec("clicking the brute strikes with the Monkey Lance", unit("muddle").actions === 0 && view().log.join("|") !== logL && /Monkey Lance|hits Infested Brute/.test(view().log.slice(-4).join(" ")), V.toast() || view().log.slice(-2).join(" / "));
+  rec("clicking the brute strikes with the Monkey Lance", me().actions === 0 && view().log.join("|") !== logL && /Monkey Lance|hits Infested Brute/.test(view().log.slice(-4).join(" ")), V.toast() || view().log.slice(-2).join(" / "));
   await newRound(); await select();
-  await press("Gnome Again"); await w(300);
-  const gn = unit("muddle");
-  rec("Gnome Again: his own shape and bar, Bill gone", !gn.form && !gn.mounted && !gn.tags.includes("flying") && /Thorn Whip, Conjure Animals/.test(bar()), bar());
+  rec("Gnome Again from Bill arms and waits for a tile: where Bill sets him down", (await press("Gnome Again")) && V.armed === "billGnome", String(V.armed));
+  V.clickTile(me().pos.x, me().pos.y); await w(400); // (his own tile: he stays where he is)
+  const gn = me();
+  rec("...his own tile: his own shape and bar, Bill gone", !gn.form && !gn.mounted && !gn.tags.includes("flying") && /Thorn Whip, Conjure Animals/.test(bar()), bar());
+  rec("the spirits are still with him through every change", packs().length === 2, packs().length + " packs");
 
   // ---- the DM lets go of a hero: Esc, or a second click on it
   await select();
@@ -1052,7 +1085,7 @@ export async function runBorc() {
 
   // ---- his bar
   rec("clicking his token selects him", await select());
-  rec("his bar: beam, two heals, roots, tree, Sunbeam, Recycle, Dash", barIds() === V.TEMPLATES.borc.abilities.join(), barIds());
+  rec("his bar: beam, Living Weapon, Lifebloom, Regrowth, roots, tree, Sunbeam, Recycle, Dash", barIds() === V.TEMPLATES.borc.abilities.join(), barIds());
   rec("every button has its hover card", [...document.querySelectorAll("#bottom .abtn[data-abil]")].every((b) => (b.dataset.tip ?? "").includes(V.ABILITIES[b.dataset.abil].name)));
   rec("the once-a-delve spells say so on their cards", /left this delve/.test(btn("sunbeam")?.dataset.tip ?? "") && /left this delve/.test(btn("recycle")?.dataset.tip ?? "") && /left this room/.test(btn("regrowth")?.dataset.tip ?? ""));
   const reag0 = view().inventory.reagents;
@@ -1067,20 +1100,28 @@ export async function runBorc() {
   rec("clicking the Vir fires it, for his action", unit("borc").actions === 0 && logHas(/misses Infested Brute with Silver Beam|Borc hits Infested Brute/, 3), V.toast() || view().log.slice(-2).join(" / "));
   await newRound();
 
-  // ---- Rejuvenation and Regrowth
-  await dm({ type: "setHp", id: "knife", hp: 60 });
+  // ---- Lifebloom, Regrowth and Living Weapon
+  const cardOf = (id) => document.querySelector(`.card.hero[data-id="${id}"]`)?.textContent ?? "";
+  await dm({ type: "setHp", id: "knife", hp: unit("knife").maxHp });
   await select();
-  await press("rejuvenation");
+  await press("lifebloom");
+  rec("Lifebloom arms and waits for a friend", V.armed === "lifebloom", String(V.armed));
   V.clickTile(unit("knife").pos.x, unit("knife").pos.y); await w(400);
-  rec("Rejuvenation: nothing at once, a trickle on the ally, for his bonus action", unit("knife").hp === 60 && unit("knife").hots?.some((h) => h.id === "rejuvenation" && h.amt === 12 && h.turns === 3) && unit("borc").bonus === 0 && unit("borc").actions === 1, V.toast() || JSON.stringify(unit("knife").hots));
-  rec("the hero's card shows it", /Rejuvenation: \+12 a round/.test(document.querySelector('.card.hero[data-id="knife"]')?.textContent ?? ""));
+  rec("Lifebloom: nothing at once, a flower waiting on the ally, for his bonus action", unit("knife").hp === unit("knife").maxHp && unit("knife").status.lifebloom === 4 && unit("borc").bonus === 0 && unit("borc").actions === 1, V.toast() || JSON.stringify(unit("knife").status));
+  rec("the hero's card shows it", /lifebloom/i.test(cardOf("knife")), cardOf("knife").trim().slice(0, 120));
+  await dm({ type: "setHp", id: "knife", hp: 60 });
   await select();
   await press("regrowth");
   V.clickTile(unit("knife").pos.x, unit("knife").pos.y); await w(450);
   const after = unit("knife").hp;
-  rec("Regrowth: a heal now and a second, smaller trickle", after >= 76 && after <= 104 && unit("knife").hots?.length === 2 && unit("borc").actions === 0, V.toast() || after);
+  rec("Regrowth: a heal now and a trickle after", after >= 76 && after <= 104 && unit("knife").hots?.length === 1 && unit("borc").actions === 0, V.toast() || after);
+  rec("...and the hero's card shows the trickle", /Regrowth: \+6 a round/.test(cardOf("knife")));
   await newRound();
-  rec("when the round ends both trickles mend: +18", unit("knife").hp === after + 18, `${after} -> ${unit("knife").hp}`);
+  rec("when the round ends the trickle mends: +6", unit("knife").hp === after + 6, `${after} -> ${unit("knife").hp}`);
+  await select();
+  await press("livingWeapon");
+  V.clickTile(unit("fahar").pos.x, unit("fahar").pos.y); await w(400);
+  rec("Living Weapon: on a friend for his bonus action, this round and the next", unit("fahar").status.livingWeapon === 2 && unit("borc").bonus === 0 && /living weapon/i.test(cardOf("fahar")), V.toast() || JSON.stringify(unit("fahar").status));
 
   // ---- Entangling Roots
   await bruteTo(4);
@@ -1137,7 +1178,7 @@ export async function runBorc() {
   // ---- once a delve: still spent in the next room
   for (let guard = 0; guard < 8 && view().units.some((u) => u.side === "enemy") && (view().phase === "players" || view().phase === "dm"); guard++)
     for (const e of view().units.filter((u) => u.side === "enemy")) await dm({ type: "setHp", id: e.id, hp: 0 });
-  await w(500);
+  for (let i = 0; i < 15 && !document.getElementById("next"); i++) await w(300); // (the cleared panel comes up once the deaths have played)
   document.getElementById("next")?.click(); await w(1000);
   rec("next room", view().phase === "setup" && view().delve.index === 1, view().phase);
   rec("Sunbeam and Recycle are still spent there; the room spells are back", unit("borc").uses.sunbeam === 0 && unit("borc").uses.recycle === 0 && unit("borc").uses.regrowth === 3 && unit("borc").uses.tranquility === 1, JSON.stringify(unit("borc").uses));

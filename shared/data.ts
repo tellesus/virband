@@ -28,6 +28,40 @@ export const DAMAGE_COLORS: Record<string, string> = {
 };
 
 // ---------------------------------------------------------------- abilities
+/**
+ * Muddle's four shapes and the twelve ways between them (the DM's ask of 2026-12-29, as Virband3D has it). Each change
+ * is a bonus action with no limit a room, and leaving a shape does something: the bear throws back what is beside
+ * him, the monkey leaps, Bill sets him down. On Bill he is `form: "monkey"` with `mounted` set, as he always was.
+ */
+const MUDDLE_SHAPE: Record<string, { name: string; icon: string; form: string; mounted?: boolean; into: string; leap?: number; leaving: string }> = {
+  gnome: {
+    name: "Gnome Again", icon: "🧙", form: "", into: "Back to your own shape, with your plant spells.", leaving: "",
+  },
+  bear: {
+    name: "Bear", icon: "🐻", form: "bear",
+    into: "Become a very large bear, still wearing the hat: defense 16, speed 6, heavy, and two attacks a turn (Claws, or a Bear Hug). Blades, points and blows do a third less to you, and the hive goes for you before the others. No spells but Forest Remedy and Guard.",
+    leaving: "Leaving the bear throws every enemy beside you back 2 tiles (heavy ones and bosses 1), whatever you were hugging first, and it hurts if they hit something.",
+  },
+  monkey: {
+    name: "Monkey", icon: "🐒", form: "monkey", leap: 4,
+    into: "Become a spider monkey with a lance: speed 7, defense 17, two attacks a turn, and a climber: tall walls and quicksand are no trouble, and on a tall wall you have the high ground (+2 to hit, +2 defense).",
+    leaving: "Leaving the monkey is a free leap over anything: click a free tile you can see within 4 to land there, or your own tile to stay where you are.",
+  },
+  bill: {
+    name: "Call Bill", icon: "🦅", form: "monkey", mounted: true, leap: 5,
+    into: "Whistle up Bill the Bird and ride him as a spider monkey: you fly (over pits, rubble, quicksand, acid and traps) at speed 10, defense 17, with two lance attacks a turn, and Falcon Dive opens up.",
+    leaving: "Bill sets you down as you change: click a free tile you can see within 5, or your own tile to stay where you are.",
+  },
+};
+export const shapeKey = (u: { form?: string; mounted?: boolean }) => (u.mounted ? "bill" : u.form || "gnome");
+/** Leaving the bear's shape throws every enemy beside him back this far; the heavy ones (brutes, bosses) less. */
+export const BEAR_THROW = { tiles: 2, heavy: 1 };
+const MUDDLE_SHAPES: AbilityDef[] = Object.entries(MUDDLE_SHAPE).flatMap(([from, was]) => Object.entries(MUDDLE_SHAPE).filter(([to]) => to !== from).map(([to, s]): AbilityDef => ({
+  id: from + to[0].toUpperCase() + to.slice(1), name: s.name, icon: s.icon, cost: "bonus", target: was.leap ? "tile" : "none", range: was.leap ?? 0, needsLos: !!was.leap, kind: "shape",
+  desc: `Bonus action, as often as you like. ${s.into}${was.leaving ? " " + was.leaving : ""} Your health, statuses and uses stay as they are. While restrained you can change shape, but only where you stand.`,
+  param: { form: s.form, mounted: !!s.mounted, from },
+})));
+
 const A: AbilityDef[] = [
   // ---- Knife Handle
   {
@@ -189,29 +223,41 @@ const A: AbilityDef[] = [
     param: { books: 6 },
   },
 
-  // ---- Muddle (mercenary): gnome druid. He has no sheet behind him yet, so every number here is a first pass.
+  // ---- Muddle (mercenary): gnome druid. He has no sheet behind him, so every number here is a first pass. Reworked
+  // on 2026-12-29 to match Virband3D (the DM's ask): his spirits are creatures that walk and can be killed (the
+  // templates "spiritpack" and "earthspirit"), there is a bear, and every shape goes into every other (MUDDLE_SHAPES).
   {
     id: "thornWhip", name: "Thorn Whip", icon: "🌿", cost: "action", target: "enemy", range: 6, kind: "attack", needsLos: true,
-    desc: "A vine of thorns lashes out from the staff: 3d6+6 piercing, and on a hit the target is dragged 2 tiles toward you, through whatever lies in between. Drag a foe to within reach of your spirit pack and it is bitten on the spot. Brutes come 1 tile; bosses do not budge.",
-    param: { hits: 1, dmg: "3d6+6", type: "piercing", atk: 1, ranged: true, pull: 2 },
+    desc: "A vine of thorns lashes out from the staff: 3d6+6 piercing, and on a hit the target is dragged 2 tiles toward you, through whatever lies in between. On a hit every spirit pack of yours also drops what it is doing, guarding included, and goes for that target until it is dead: a pack that has not bitten this round goes at once. Brutes come 1 tile; bosses do not budge.",
+    param: { hits: 1, dmg: "3d6+6", type: "piercing", atk: 1, ranged: true, pull: 2, sic: true },
   },
   {
-    // Conjure Animals as the 2024 rules have it: not separate beasts but one pack of spirits that savages whatever
-    // comes near. The damage is a die above the book's 3d10 on purpose. All the pack's numbers are in this entry.
-    id: "conjurePack", name: "Conjure Animals", icon: "🐺", cost: "action", target: "tile", range: 10, radius: 1, uses: 2, kind: "pack", needsLos: true,
-    desc: "Twice a room: call a pack of spirit animals, your friends from the woods, to a tile within 10. It stays for the whole room, and a second casting is a second pack. Any Vir within 1 tile of a pack when it arrives, that comes within 1 tile of it, or that ends the hive's turn there takes 4d10 slashing (DC 16 for half), once a round from each pack. A pack never bites the party, and it ignores egg sacs and machines. The packs fade if you go down.",
-    param: { dmg: "4d10", type: "slashing", dc: 16, reach: 1 },
+    // The pack is one creature with one pool of health (TEMPLATES.spiritpack); its bite is the ability "packBite".
+    id: "conjurePack", name: "Conjure Animals", icon: "🐺", cost: "action", target: "tile", range: 10, uses: 2, kind: "callSpirit", needsLos: true,
+    desc: "Twice a room: call a pack of spirit animals, your friends from the woods, to a tile within 10 (the nearest free tile, if that one is taken). The pack is a creature: 45 health, defense 14, speed 8, and the hive can kill it. Nobody steers it. Once a round it runs at the nearest enemy the party can see and bites it and up to 2 more enemies beside the pack: 4d10 slashing each (DC 18: half, and slowed for a turn). It goes at once when it is called, and after that when the party's turn ends. Two packs at most. A heal aimed at it works. The packs go if you go down.",
+    param: { spirit: "spiritpack", most: 2, boonHp: 15 },
   },
   {
-    id: "sendPack", name: "Send the Pack", icon: "🐾", cost: "bonus", target: "tile", range: 10, radius: 1, kind: "packMove", needsLos: true,
-    desc: "Bonus action, in either shape: send a spirit pack to any tile within 10 that you can see. With two packs out, the one nearer that tile goes. It bites every Vir within 1 tile of where it lands that it has not already bitten this round.",
+    // (the id is from when this sent a pack to a tile: ids are what a save holds, so it keeps it)
+    id: "sendPack", name: "Guard", icon: "🛡", cost: "none", target: "allyOrSelf", range: 99, kind: "guard",
+    desc: "Free, as often as you like, in every shape: tell a pack to guard a hero anywhere in the room, yourself too. With two packs the nearer one goes. It runs to them and stays by them, and goes only for enemies within 3 tiles of them. Once a round, when an enemy beside the pack strikes the hero it guards, hit or miss, the pack bites that enemy. Thorn Whip calls it off guard.",
+    param: { near: 3 },
   },
   {
-    // Conjure Elemental as the 2024 rules have it: a spirit that stays where it is called and holds one creature fast.
-    // The dice are the book's (8d8, then 4d8 a turn); a save for half on the first grab is ours. All its numbers are here.
-    id: "conjureElemental", name: "Conjure Elemental", icon: "⛰", cost: "action", target: "tile", range: 8, radius: 1, uses: 1, kind: "elemental", needsLos: true,
-    desc: "Once a room: an earth spirit heaves up out of the floor on a tile within 8 and stays there for the whole room. It seizes one Vir within 1 tile, the nearest: 8d8 bludgeoning and restrained in its grip (DC 16: half damage, and it slips away). Each time the hive's turn begins, the Vir it holds strains to break out (DC 16): if it fails it is crushed for 4d8 and stays held. With its hands empty the spirit goes for the next Vir that comes within 1 tile, or one beside it when the hive's turn begins. One Vir at a time, and one try at each Vir a round. It never touches the party, ignores egg sacs and machines, and crumbles if you go down.",
-    param: { dmg: "8d8", hold: "4d8", type: "bludgeoning", dc: 16, reach: 1 },
+    // It walks now (TEMPLATES.earthspirit); its blow is the ability "stoneFist".
+    id: "conjureElemental", name: "Conjure Elemental", icon: "⛰", cost: "action", target: "tile", range: 8, uses: 1, kind: "callSpirit", needsLos: true,
+    desc: "Once a room: an earth spirit heaves up out of the floor on a tile within 8 (the nearest free tile, if that one is taken) and walks for 3 rounds, this one included. It is a creature: 90 health, defense 15, speed 4, heavy. Nobody steers it. Once a round it goes for the nearest enemy the party can see and strikes it: 5d8 bludgeoning (DC 18: half, and slowed for a turn), and on a failed save the enemy is restrained until the round ends. It goes at once when it is called, and after that when the party's turn ends. It crumbles if you go down.",
+    param: { spirit: "earthspirit", most: 1, rounds: 3 },
+  },
+  {
+    id: "packBite", name: "Bite", icon: "🐺", cost: "action", target: "enemy", range: 1, kind: "spiritBite",
+    desc: "The pack's own, once a round and by itself: its target and up to 2 more enemies beside it take 4d10 slashing each (DC 18: half, and slowed for a turn).",
+    param: { dmg: "4d10", type: "slashing", dc: 18, more: 2, sfx: "maul" },
+  },
+  {
+    id: "stoneFist", name: "Stone Fist", icon: "⛰", cost: "action", target: "enemy", range: 1, kind: "spiritBite",
+    desc: "The earth spirit's own, once a round and by itself: one enemy beside it takes 5d8 bludgeoning (DC 18: half, and slowed for a turn). On a failed save it is also restrained until the round ends.",
+    param: { dmg: "5d8", type: "bludgeoning", dc: 18, hold: 1, sfx: "elemental" },
   },
   {
     id: "plantGrowth", name: "Plant Growth", icon: "☘", cost: "action", target: "tile", range: 10, radius: 3, uses: 1, kind: "zone", needsLos: true,
@@ -220,12 +266,26 @@ const A: AbilityDef[] = [
   },
   {
     id: "remedy", name: "Forest Remedy", icon: "🍃", cost: "bonus", target: "allyOrSelf", range: 8, uses: 3, kind: "heal", needsLos: true,
-    desc: "Moss, berries and a kind word: heal an ally 2d8+8. Gets a downed ally back on their feet if they fell this round or last round. Works in either shape.",
+    desc: "Moss, berries and a kind word: heal an ally 2d8+8. Gets a downed ally back on their feet if they fell this round or last round. Works in every shape, the bear included, and on a spirit pack or the earth spirit.",
     param: { dice: "2d8+8", books: 0 },
   },
+  // The twelve changes of shape (gnomeBear, bearMonkey, monkeyBill, billGnome and so on) are built by MUDDLE_SHAPES above.
+  ...MUDDLE_SHAPES,
   {
-    id: "wildShape", name: "Wild Shape", icon: "🐒", cost: "bonus", target: "none", range: 0, uses: 2, kind: "shape",
-    desc: "Twice a room: become a spider monkey. Faster (speed 7), harder to hit (DEF 17), two lance attacks a turn, and a climber: tall walls and quicksand are no trouble, and on a tall wall you have the high ground (+2 to hit, +2 defense), on Bill's back too. The staff becomes a monkey-sized lance. No new spells while you are a monkey (you can still send a pack you have already called, and the earth spirit stays), but you can call Bill the Bird to ride.",
+    id: "bearClaw", name: "Claws", icon: "🐾", cost: "action", target: "enemy", range: 1, kind: "attack",
+    desc: "A swipe of the bear's paw: 2d8+8 slashing. Two attacks a turn.",
+    param: { hits: 1, dmg: "2d8+8", type: "slashing", atk: 1, melee: true },
+  },
+  {
+    id: "bearHug", name: "Bear Hug", icon: "🫂", cost: "action", target: "enemy", range: 1, kind: "hug",
+    desc: "For one of your attacks, with no roll to hit: 3d8 bludgeoning to an enemy beside you (DC 18: half, and slowed for a turn). If it fails the save you have hold of it: restrained for as long as you are up, a bear, and beside it. Each time the hive's turn begins it strains to get out (DC 18): free, with its whole turn, or crushed for 2d8 more. One at a time: hugging another lets go of the first. Bosses can be hugged; egg sacs and machines cannot.",
+    param: { dmg: "3d8", type: "bludgeoning", dc: 18, hold: "2d8" },
+  },
+  // Wild Shape, Call Bill and Gnome Again as they were before 2026-12-29: on no bar now, kept so that an old save still
+  // finds them (see wildShape here, and callBill and revert below).
+  {
+    id: "wildShape", name: "Wild Shape", icon: "🐒", cost: "bonus", target: "none", range: 0, kind: "shape",
+    desc: "Become a spider monkey. (Replaced on 2026-12-29 by the buttons that go from each shape to each other one.)",
     param: { form: "monkey" },
   },
   {
@@ -298,9 +358,20 @@ const A: AbilityDef[] = [
   // every number is a first pass. His heals over time are the `hot` blocks; the tree's bonus is `healMult` on his form.
   {
     id: "silverBeam", name: "Silver Beam", icon: "☾", cost: "action", target: "enemy", range: 12, kind: "attack", needsLos: true,
-    desc: "A silvery beam of arcane light comes down on one foe within 12: 2d8 force and 2d8 radiant. No limit. Not while you are a tree.",
-    param: { hits: 1, dmg: "2d8", type: "force", atk: 1, ranged: true, bonusDmg: "2d8", bonusType: "radiant" },
+    desc: "A silvery beam of arcane light comes down on one foe within 12: 2d8 force and 2d8 radiant. On a hit the foe is also moonlit (3 worse on its saves until the round ends, so cast this before Roots, a Bear Hug or a Fireball) and marked: the next friend to hit it does 2d8 more, which spends the mark. The mark waits until the end of next round. No limit. Not on egg sacs or machines, and not while you are a tree.",
+    param: { hits: 1, dmg: "2d8", type: "force", atk: 1, ranged: true, bonusDmg: "2d8", bonusType: "radiant", moon: { save: 3, turns: 1, mark: "2d8", wait: 2 } },
   },
+  {
+    id: "livingWeapon", name: "Living Weapon", icon: "🌱", cost: "bonus", target: "allyOrSelf", range: 10, uses: 4, kind: "enliven", needsLos: true,
+    desc: "Four times a room, a bonus action: what a friend within 10 (or you) fights with puts out leaves and thorns. For 2 rounds, this one and the next, every attack of theirs that hits does 1d8 more. Casting it again starts the 2 rounds afresh.",
+    param: { turns: 2, dmg: "1d8" },
+  },
+  {
+    id: "lifebloom", name: "Lifebloom", icon: "🌸", cost: "bonus", target: "allyOrSelf", range: 10, uses: 3, kind: "bloom", needsLos: true,
+    desc: "Three times a room, a bonus action: a flower settles on a friend within 10 (or you) and waits 4 rounds. While it waits they have +2 defense. When damage leaves them standing below 40% of their health it bursts at once and heals 3d8+10 (half as much again if you are a tree at that moment), and the defense goes with it. On somebody already that badly hurt it bursts straight away. It does not stop the blow that drops them, and it cannot be put on somebody who is down. One flower to a hero: casting it again starts the wait afresh. If the wait runs out, nothing happens.",
+    param: { turns: 4, def: 2, under: 40, dice: "3d8+10" },
+  },
+  // Rejuvenation: replaced by Lifebloom on 2026-12-29 and on no bar now. Kept so that one still running in an old save runs out.
   {
     id: "rejuvenation", name: "Rejuvenation", icon: "❀", cost: "bonus", target: "allyOrSelf", range: 10, uses: 4, kind: "hot", needsLos: true,
     desc: "Bonus action: an ally within 10 (or you) heals 12 at the end of each round, for 3 rounds. It stacks with Regrowth's trickle; casting it again on the same ally starts its 3 rounds afresh. It cannot get a downed ally up, and it ends if they go down. As a tree: 18 a round.",
@@ -313,12 +384,12 @@ const A: AbilityDef[] = [
   },
   {
     id: "entanglingRoots", name: "Entangling Roots", icon: "❧", cost: "action", target: "enemy", range: 10, uses: 3, kind: "roots", needsLos: true,
-    desc: "Roots burst up under one Vir within 10. It saves against DC 17 or takes 3d8 piercing and is restrained for 2 rounds (cannot move, 2 easier to hit, Fahar gets his sneak attack), and the roots crush it for 3d8 more each time the hive's turn begins while they hold. On a save: half damage and no hold. Works as a tree. Not on egg sacs or machines.",
-    param: { dmg: "3d8", type: "piercing", dc: 17, rounds: 2 },
+    desc: "Roots burst up under one Vir within 10. It saves against DC 19 or takes 3d8 piercing and is restrained for 2 rounds (cannot move, 2 easier to hit, Fahar gets his sneak attack), and the roots crush it for 3d8 more each time the hive's turn begins while they hold. While they hold it, every hit a friend lands on it does 1d6 more (not yours). On a save: half damage, no hold, and slowed for a turn. Works as a tree. Not on egg sacs or machines.",
+    param: { dmg: "3d8", type: "piercing", dc: 19, rounds: 2, ally: "1d6" },
   },
   {
     id: "treeForm", name: "Tree of Life", icon: "🌳", cost: "bonus", target: "none", range: 0, uses: 2, kind: "shape",
-    desc: "Twice a room: take root as a tree. Every heal you cast is half as much again (and a trickle keeps that bonus after you change back), you are harder to hurt (DEF 17), and Tranquility opens up. But you are slow (speed 3) and cannot cast Silver Beam or Sunbeam. Roots, Rejuvenation, Regrowth and Recycle still work.",
+    desc: "Twice a room: take root as a tree. Every heal you cast is half as much again (and a trickle keeps that bonus after you change back), you are harder to hurt (DEF 17), and Tranquility opens up. Friends within 2 tiles of you do 1d6 more with every hit, and heal 5 at the end of each round if they are up and hurt. But you are slow (speed 3) and cannot cast Silver Beam or Sunbeam. Roots, Living Weapon, Lifebloom, Regrowth and Recycle still work.",
     param: { form: "tree" },
   },
   {
@@ -334,8 +405,8 @@ const A: AbilityDef[] = [
   {
     // Three lanes wide, to the far wall. It burns only the hive: the party stands in it unharmed. The shape is laneTiles in program.ts.
     id: "sunbeam", name: "Sunbeam", icon: "☀", cost: "action", target: "tile", range: 40, uses: 1, perDelve: true, kind: "sunbeam",
-    desc: "Once a delve: a beam of burning sunlight three tiles wide, from you to the far wall, in one of four directions (click a tile that way). The outline shows what it covers as far as the party has explored; the beam itself carries on through the dark to the wall. Every Vir in it takes 5d8 radiant and 5d8 fire (DC 18 for half). It passes over the party without harm, and it burns egg sacs to ash: nothing hatches. Not while you are a tree.",
-    param: { dmg: "5d8", type: "radiant", dmg2: "5d8", type2: "fire", dc: 18, half: 1 },
+    desc: "Once a delve: a beam of burning sunlight three tiles wide, from you to the far wall, in one of four directions (click a tile that way). The outline shows what it covers as far as the party has explored; the beam itself carries on through the dark to the wall. Every Vir in it takes 5d8 radiant and 5d8 fire (DC 20: half, and slowed for a turn). It passes over the party without harm, and it burns egg sacs to ash: nothing hatches. Not while you are a tree.",
+    param: { dmg: "5d8", type: "radiant", dmg2: "5d8", type2: "fire", dc: 20, half: 1 },
   },
   {
     id: "recycle", name: "Recycle", icon: "♻", cost: "bonus", target: "none", range: 0, uses: 1, perDelve: true, kind: "recycle",
@@ -828,31 +899,42 @@ const T: UnitTemplate[] = [
   // Mercenaries
   {
     templ: "muddle", name: "Muddle", side: "hero", hp: 120, def: 16, speed: 5, save: 11, atk: 12, cost: 0,
-    abilities: ["thornWhip", "conjurePack", "sendPack", "conjureElemental", "plantGrowth", "remedy", "wildShape", "dashAll"], tags: ["hero", "gnome"], ai: "hero",
+    abilities: ["thornWhip", "conjurePack", "sendPack", "conjureElemental", "plantGrowth", "remedy", "gnomeBear", "gnomeMonkey", "gnomeBill", "dashAll"], tags: ["hero", "gnome"], ai: "hero",
     color: "#5b9cff", threat: -1,
     talents: { climb: "Muddle shrinks into a spider monkey, skitters down the resin with a rope in his tail, and ties it off at the bottom." },
     forms: {
+      bear: {
+        name: "Bear", abilities: ["bearClaw", "bearHug", "sendPack", "remedy", "bearMonkey", "bearBill", "bearGnome", "dashAll"],
+        actions: 2, speed: 6, def: 16, tags: ["heavy"], threat: -3, resist: { slashing: 0.67, piercing: 0.67, bludgeoning: 0.67 },
+        desc: "Muddle as a very large bear, still wearing the hat. Two attacks a turn: Claws, or a Bear Hug that holds an enemy fast. Heavy, and blades, points and blows do a third less to him. The hive goes for him before the others. When he leaves the shape, everything beside him is thrown back.",
+      },
       monkey: {
-        name: "Spider monkey", abilities: ["monkeyLance", "falconDive", "callBill", "sendPack", "remedy", "revert", "dashAll"],
-        actions: 2, speed: 7, def: 17, tags: ["climber"],
-        desc: "Muddle in his favourite shape: a spider monkey with a lance, still wearing the hat. Two attacks a turn, climbs tall walls, and can ride Bill the Bird into the air.",
+        name: "Spider monkey", abilities: ["monkeyLance", "sendPack", "remedy", "monkeyBear", "monkeyBill", "monkeyGnome", "dashAll"],
+        actions: 2, speed: 7, def: 17, tags: ["climber"], ridden: "bill",
+        desc: "Muddle as a spider monkey with a lance, still wearing the hat. Two attacks a turn, and he climbs tall walls. When he leaves the shape he leaps up to 4 tiles for free.",
+      },
+      // (riding Bill he is the monkey still, `form: "monkey"` with `mounted` set: this is the kit he has up there)
+      bill: {
+        name: "On Bill", abilities: ["monkeyLance", "falconDive", "sendPack", "remedy", "billBear", "billMonkey", "billGnome", "dashAll"],
+        actions: 2, speed: 10, def: 17, tags: ["climber", "flying"],
+        desc: "Muddle as a spider monkey on Bill the Bird, a falcon big enough to carry one. He flies: over pits, rubble, quicksand, acid and traps. Two lance attacks a turn, and Falcon Dive. When he leaves the shape Bill sets him down within 5 tiles.",
       },
     },
-    desc: "Gnome druid, a mercenary: he lives in the woods with his friends and came for his share of the gold. He calls packs of spirit animals to savage the Vir and steers them round the fight, raises an earth spirit that holds one Vir fast, chokes the floor with Plant Growth, drags foes about with Thorn Whip, and patches up friends the way he does animals. His real trick is Wild Shape: a spider monkey with a lance, riding Bill the Bird.",
+    desc: "Gnome druid, a mercenary: he lives in the woods with his friends and came for his share of the gold. He calls packs of spirit animals that run down the Vir by themselves and can be told to guard a friend, raises an earth spirit that walks the room for three rounds, chokes the floor with Plant Growth, drags foes about with Thorn Whip (and sets the packs on whatever it hits), and patches up friends the way he does animals. And he changes shape as often as he likes: a very large bear that hugs and throws, a spider monkey with a lance, or the monkey on Bill the Bird.",
   },
   {
     templ: "borc", name: "Borc", side: "hero", hp: 130, def: 15, speed: 6, save: 12, atk: 12, cost: 0,
-    abilities: ["silverBeam", "rejuvenation", "regrowth", "entanglingRoots", "treeForm", "sunbeam", "recycle", "dashAll"], tags: ["hero", "firbolg"], ai: "hero",
+    abilities: ["silverBeam", "livingWeapon", "lifebloom", "regrowth", "entanglingRoots", "treeForm", "sunbeam", "recycle", "dashAll"], tags: ["hero", "firbolg"], ai: "hero",
     color: "#f08a3c", threat: -2,
     talents: { dark: "Borc lifts one big hand. A column of silver light comes down at the far end of the tunnel and stays there, like a moon somebody hung up. The way is lit, and he has seen what waits at the far end." },
     forms: {
       tree: {
-        name: "Tree of Life", abilities: ["rejuvenation", "regrowth", "tranquility", "entanglingRoots", "recycle", "borcRevert", "dashAll"],
-        speed: 3, def: 17, healMult: 1.5,
-        desc: "Borc as a tree, still with the hair. Every heal he casts is half as much again and Tranquility opens up, but he is slow and cannot cast Silver Beam or Sunbeam.",
+        name: "Tree of Life", abilities: ["livingWeapon", "lifebloom", "regrowth", "tranquility", "entanglingRoots", "recycle", "borcRevert", "dashAll"],
+        speed: 3, def: 17, healMult: 1.5, shelter: { reach: 2, dmg: "1d6", mend: 5 },
+        desc: "Borc as a tree, still with the hair. Every heal he casts is half as much again and Tranquility opens up. Friends within 2 tiles of him do 1d6 more with every hit and heal 5 as each round ends. But he is slow and cannot cast Silver Beam or Sunbeam.",
       },
     },
-    desc: "Firbolg druid, a mercenary: a gentle giant in robes with a great cloud of green hair, here for his share and to tidy up. He heals better than anyone: Rejuvenation and Regrowth keep mending for rounds after they are cast. He calls a silver beam down on the Vir, roots one fast, and once a delve burns a whole lane clear with Sunbeam. As a Tree of Life he heals harder still and gives up his attacks. And he recycles: once a delve he stretches the party's reagents into more tonics.",
+    desc: "Firbolg druid, a mercenary: a gentle giant in robes with a great cloud of green hair, here for his share and to tidy up. He makes his friends hit harder: Living Weapon on what they fight with, a silver beam that spoils a Vir's saves and marks it for the next blow, roots that hold one fast for the others. Lifebloom waits on a friend and bursts into healing when they are badly hurt; Regrowth mends now and for rounds after. Once a delve he burns a whole lane clear with Sunbeam. As a Tree of Life he heals harder still and shelters whoever stands near him, and gives up his attacks. And he recycles: once a delve he stretches the party's reagents into more tonics.",
   },
   {
     templ: "sutha", name: "Sutha", side: "hero", hp: 170, def: 16, speed: 8, save: 10, atk: 13, cost: 0, actions: 2,
@@ -865,6 +947,18 @@ const T: UnitTemplate[] = [
   {
     templ: "echo", name: "Echo", side: "hero", hp: 5, def: 16, speed: 0, save: 5, atk: 0, cost: 0,
     abilities: [], tags: ["echo"], ai: "none", desc: "A phantom copy of Knife Handle. It has 5 health, and nothing heals it or gives any back: when it shatters he conjures another.", isObject: true,
+  },
+  // What Muddle calls (2026-12-29). They fight on the party's side, act by themselves (spiritAct in engine.ts), and
+  // nobody plays them: the "spirit" tag keeps them out of everything that asks for a hero. `owner` is who called them.
+  {
+    templ: "spiritpack", name: "Spirit Pack", side: "hero", hp: 45, def: 14, speed: 8, save: 6, atk: 0, cost: 0,
+    abilities: ["packBite"], tags: ["spirit"], ai: "spirit", color: "#7fe8d0", threat: 2,
+    desc: "A pack of spirit animals, Muddle's friends from the woods: one creature with one pool of health. It runs and bites by itself, once a round: its target and up to 2 more enemies beside it, 4d10 slashing each (DC 18: half, and slowed). It can be told to guard a hero, and Thorn Whip sets it on a target. The hive can kill it; a heal aimed at it works.",
+  },
+  {
+    templ: "earthspirit", name: "Earth Spirit", side: "hero", hp: 90, def: 15, speed: 4, save: 8, atk: 0, cost: 0,
+    abilities: ["stoneFist"], tags: ["spirit", "heavy"], ai: "spirit", color: "#e0b070", threat: 0,
+    desc: "A spirit of the rock that Muddle called up. It walks for 3 rounds and strikes by itself, once a round, at the nearest enemy: 5d8 bludgeoning (DC 18: half, and slowed), and restrained until the round ends on a failed save. Heavy. The hive can kill it.",
   },
   // Vir roster
   {
@@ -1122,6 +1216,27 @@ export const MERCENARIES: string[] = ["muddle", "borc", "sutha"];
 
 /** Too heavy to be shoved or thrown far: 2 tiles at most (Knife Handle's Titan Shove, Sutha's Hurl). */
 export const isHeavy = (tags: string[]) => tags.includes("brute") || tags.includes("boss") || tags.includes("heavy");
+/**
+ * May something with these tags stand on this kind of tile? Never on rock; on a tall wall only a climber; over a pit
+ * only what flies; on open sand only what flies or swims in it. (The rules and the page's previews both ask.)
+ */
+export function canStandOn(tags: string[], terrain: string | undefined): boolean {
+  if (!terrain || terrain === "wall") return false;
+  if (terrain === "climb") return tags.includes("climber");
+  if (terrain === "pit") return tags.includes("flying");
+  if (terrain === "dune") return tags.includes("flying") || tags.includes("sandswim");
+  return true;
+}
+/** Muddle's spirits: on the party's side, but nobody's to play. They go by themselves. */
+export const isSpiritTempl = (templ: string) => !!TEMPLATES[templ]?.tags.includes("spirit");
+/**
+ * The tags a unit would carry in another of its shapes: that shape's own, and whatever it has now that is not its
+ * present shape's (what a relic lends, which stays through every change). The rules and the page's aiming both ask.
+ */
+export function tagsInShape(u: { templ: string; form?: string; mounted?: boolean; tags: string[] }, form: string | undefined, mounted: boolean): string[] {
+  const now = kitOf(u).tags;
+  return [...kitOf({ templ: u.templ, form, mounted }).tags, ...u.tags.filter((t) => !now.includes(t))];
+}
 /** Everyone who can be played. A party is at most PARTY_MAX of these. */
 export const ROSTER = [...MAIN_HEROES, ...MERCENARIES];
 /** Rooms are balanced for four. Fewer is allowed (and harder); more is not. */
@@ -1129,9 +1244,11 @@ export const PARTY_MAX = 4;
 export const heroColor = (id: string) => TEMPLATES[id]?.color ?? "#e8dcc0";
 
 /** What a unit can do in the shape it is in right now: its ability bar, attacks a turn, speed and defense. */
-export function kitOf(u: { templ: string; form?: string; granted?: string[] }) {
+export function kitOf(u: { templ: string; form?: string; mounted?: boolean; granted?: string[] }) {
   const t = TEMPLATES[u.templ];
-  const f = u.form ? t?.forms?.[u.form] : undefined;
+  const own = u.form ? t?.forms?.[u.form] : undefined;
+  // (carried by a mount, a shape may have another kit: Muddle the monkey on Bill)
+  const f = (u.mounted && own?.ridden ? t?.forms?.[own.ridden] : undefined) ?? own;
   return {
     abilities: [...(f?.abilities ?? t?.abilities ?? []), ...(u.granted ?? [])], // (granted: what a relic adds, in every shape)
     actions: f?.actions ?? t?.actions ?? 1,

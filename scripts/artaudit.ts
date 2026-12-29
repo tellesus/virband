@@ -22,7 +22,9 @@ for (const [id, t] of Object.entries(TEMPLATES) as [string, any][]) {
   for (const f of Object.values(t.forms ?? {}) as any[]) for (const a of f.abilities ?? []) all.add(a);
   for (const a of all) (owners[a] ??= []).push(id);
 }
-const artKey = (t: string) => (t === "echo" ? "knife" : /^conduit/.test(t) ? "conduit" : t.toLowerCase());
+// (as in client/render.ts: Muddle's spirits use the pictures they had as marks on the floor)
+const SPIRIT_ART: Record<string, string> = { spiritpack: "pack", earthspirit: "elemental" };
+const artKey = (t: string) => (t === "echo" ? "knife" : /^conduit/.test(t) ? "conduit" : SPIRIT_ART[t] ?? t.toLowerCase());
 let gaps = 0;
 const gap = (s: string) => { gaps++; console.log("  " + s); };
 
@@ -33,7 +35,9 @@ console.log("\n== units with no standing figure (they show their round token; th
 for (const [id, t] of Object.entries(TEMPLATES) as [string, any][]) {
   if (/^conduit/.test(id)) continue;
   if (!has("fig_" + artKey(id))) gap(`fig_${artKey(id)}`);
-  for (const f of Object.keys(t.forms ?? {})) if (!has(`fig_${id}_${f}`.toLowerCase())) gap(`fig_${id}_${f}`.toLowerCase());
+  // (a form that is only the kit for a mount, Muddle's "bill", has no look of its own: riding is fig_<hero>_mounted)
+  const kitsOnly = Object.values(t.forms ?? {}).map((f: any) => f.ridden).filter(Boolean);
+  for (const f of Object.keys(t.forms ?? {})) if (!kitsOnly.includes(f) && !has(`fig_${id}_${f}`.toLowerCase())) gap(`fig_${id}_${f}`.toLowerCase());
 }
 if (!has("fig_muddle_mounted")) gap("fig_muddle_mounted");
 

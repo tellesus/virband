@@ -44,7 +44,9 @@ export interface Trap {
 
 export interface Fx {
   id: string;
-  kind: "vapor" | "acidpool" | "sporecloud" | "growth" | "pack" | "elemental"; // the last three are a hero's spells (Muddle)
+  // "growth" is a hero's spell (Muddle). "pack" and "elemental" were his spirits before 2026-12-29, when they became
+  // units: only a save from before then holds one, and it is taken off the board when it loads (retireOldSpirits).
+  kind: "vapor" | "acidpool" | "sporecloud" | "growth" | "pack" | "elemental";
   pos: Pos;
   turns: number;
   by?: string; // the unit that made it, so what it does is counted as theirs
@@ -120,7 +122,7 @@ export interface Unit {
   imbue?: GemType;
   smite?: boolean;
   sneaked?: boolean; // sneak attack used this turn
-  owner?: string; // echo owner id
+  owner?: string; // echo owner id; for a spirit (the "spirit" tag: Muddle's pack and earth spirit), the hero who called it
   taunt?: string; // unit id this enemy must target
   tauntAttackPenalty?: boolean;
   spawned?: number; // number of tunnelers spawned (brute cap)
@@ -131,6 +133,13 @@ export interface Unit {
   purse?: boolean; // carries coin: placed by the DM, or a boss. What the hive hatches or summons mid-fight carries nothing.
   hots?: Hot[]; // healing still to come, a little each round (Borc's Rejuvenation and Regrowth)
   rootBy?: string; // the hero whose Entangling Roots hold this unit (while its "rooted" status lasts)
+  // ---- the druids as reworked on 2026-12-29
+  ward?: string; // a spirit pack: the hero it guards
+  prey?: string; // a spirit pack: the enemy Thorn Whip set it on, until that one is dead or gone
+  until?: number; // an earth spirit: the round in which it is gone, as the players' turn begins
+  grabBy?: string; // the bear that has hold of this unit (while its "grabbed" status lasts)
+  markBy?: string; // who marked this unit with Silver Beam (while its "marked" status lasts): their own hits do not spend it
+  bloomBy?: string; // who put the Lifebloom on this hero (while their "lifebloom" status lasts)
   // ---- what a hero has gained on a map with boons and relics (see growth.ts): set when the unit is made
   mods?: Record<string, number>; // numbers the rules add in: def, speed, and the named switches in MOD_NOTES
   gearTags?: string[]; // tags a relic lends, kept through every change of shape
@@ -472,6 +481,14 @@ export interface UnitForm {
   def?: number;
   tags?: string[]; // added to the unit's own while in this form
   healMult?: number; // healing this unit casts while in this form is multiplied by this (Borc as a tree)
+  /** Damage of these types is multiplied by this while in this form (Muddle the bear). */
+  resist?: Record<string, number>;
+  /** How much the hive wants this shape dead, in place of the template's `threat`. */
+  threat?: number;
+  /** The form whose kit this one has while a mount carries it (Muddle the monkey on Bill). */
+  ridden?: string;
+  /** Friends within `reach` tiles (not the unit itself) do `dmg` more with every hit, and heal `mend` as each round ends (Borc as a tree). */
+  shelter?: { reach: number; dmg: string; mend: number };
   desc: string;
 }
 

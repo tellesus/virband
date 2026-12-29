@@ -79,7 +79,8 @@ const shared = (g: Game) => {
   const r = applyAction(g, kn.id, { type: "move", unit: kn.id, to: { x: 3, y: 3 } });
   check("...and is played as before", r.ok && kn.pos.x === 3 && kn.pos.y === 3, (r as any).error ?? "");
   const extra = applyAction(g, md.id, { type: "ability", unit: md.id, ability: "conjurePack", target: { x: 6, y: 7, z: "boo", toString: 1 } } as any);
-  check("only the two numbers of a tile are taken from what a browser sends", extra.ok && JSON.stringify(g.room!.fx.find((f) => f.kind === "pack")?.pos) === '{"x":6,"y":7}', (extra as any).error ?? "");
+  const spirit = g.units.find((u) => u.templ === "spiritpack");
+  check("only the two numbers of a tile are taken from what a browser sends", extra.ok && !!spirit && Object.keys(spirit.pos).sort().join() === "x,y" && JSON.stringify((extra.events.find((e) => e.t === "cast") as any)?.to) === '{"x":6,"y":7}', (extra as any).error ?? "");
 }
 
 // ================================================================ 2. getting up from under somebody

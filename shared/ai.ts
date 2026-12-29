@@ -1,5 +1,5 @@
 import type { Game, GameEvent, Pos, Unit } from "./types";
-import { ABILITIES, TEMPLATES } from "./data";
+import { ABILITIES, TEMPLATES, kitOf } from "./data";
 import {
   adaptationBonus, alive, applyAction, autoProgram, bestGunLine, breathTiles, canEndAt, dist, enemies, gridOf, hasTag, los, partyUnits, phylacteryOf, reachable, stepCost, tileAt,
 } from "./engine";
@@ -52,7 +52,7 @@ function chooseTarget(g: Game, u: Unit, pool: Unit[]): Unit | null {
   let bs = Infinity;
   for (const h of pool) {
     const d = dist(u.pos, h.pos);
-    const s = d + (h.hp / h.maxHp) * 5 + (TEMPLATES[h.templ]?.threat ?? 0); // the hive goes for healers and gunmen first
+    const s = d + (h.hp / h.maxHp) * 5 + (kitOf(h).form?.threat ?? TEMPLATES[h.templ]?.threat ?? 0); // the hive goes for healers and gunmen first
     if (s < bs) { bs = s; best = h; }
   }
   return best;

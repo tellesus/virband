@@ -484,151 +484,9 @@ function nextRound(g: Game) { endPlayersPhase(g); endDmPhase(g); }
   startDelve(five, 4, ["muddle", "knife", "fahar", "zaxon", "zidrani"], 11);
   check("a party is four at most, main characters first", heroes(five).length === 4 && !heroes(five).some((h) => h.templ === "muddle"), heroes(five).map((h) => h.templ).join());
 
-  // ---- Conjure Animals (the spirit pack) and Thorn Whip
+  // (Muddle's spirits, Guard, the bear and his changes of shape have a script of their own since 2026-12-29: muddletest.ts)
   let g = hall();
-  let mud = hero(g, "muddle"), fahar = hero(g, "fahar"), knife = hero(g, "knife");
-  mud.pos = { x: 6, y: 6 };
-  check("Muddle takes the field as a gnome", !mud.form && mud.speed === 5 && mud.def === 16 && mud.hp === 120, `${mud.speed}/${mud.def}/${mud.hp}`);
-  const sol = spawn(g, "soldier", { x: 12, y: 6 });
-  const near = spawn(g, "soldier", { x: 13, y: 7 });
-  const far = spawn(g, "soldier", { x: 16, y: 6 });
-  const sac = spawn(g, "eggsac", { x: 12, y: 5 });
-  for (const e of [sol, near, far]) { e.hp = e.maxHp = 400; e.save = -99; } // every bite lands in full, and nobody dies of it
-  beginCombat(g);
-  const pack = () => g.room!.fx.find((f) => f.kind === "pack");
-  const hurt = (e: Unit) => e.maxHp - e.hp;
-  const noSend = act(g, mud, "sendPack", { target: { x: 12, y: 6 } });
-  check("the pack cannot be sent before it is called", !noSend.ok && mud.bonus === 1, noSend.error);
-  const cj = act(g, mud, "conjurePack", { target: { x: 12, y: 6 } });
-  check("Conjure Animals puts the pack where he points, for his action", cj.ok && !!pack() && pack()!.pos.x === 12 && pack()!.by === "muddle" && mud.actions === 0 && mud.uses.conjurePack === 1, cj.error);
-  check("it bites every Vir within 1 tile as it arrives: 4d10", [sol, near].every((e) => hurt(e) >= 4 && hurt(e) <= 40) && hurt(far) === 0, `${hurt(sol)}, ${hurt(near)}, ${hurt(far)}`);
-  check("...but leaves an egg sac alone, and the party", g.units.includes(sac) && sac.hp === sac.maxHp && heroes(g).every((h) => h.hp === h.maxHp));
-  check("...and the damage is counted as Muddle's", g.ledger.heroStats.muddle.damage === hurt(sol) + hurt(near), g.ledger.heroStats.muddle.damage);
-  check("a spirit pack blocks nobody and slows nobody", stepCost(g, sol, 12, 6) === 1 && stepCost(g, knife, 12, 6) === 1);
-  fahar.pos = { x: 10, y: 5 };
-  const dh = act(g, fahar, "disarm", { target: { x: 12, y: 6 } });
-  check("Deft Hands does not clear a friend's spirits", !dh.ok && !!pack(), dh.error);
-  check("the party is always shown its own pack", makeView(g, "player", "knife").room!.fx.some((f) => f.kind === "pack"));
-  const a1 = hurt(sol), n1 = hurt(near);
-  const s1 = act(g, mud, "sendPack", { target: { x: 16, y: 6 } });
-  check("Send the Pack moves it for a bonus action and bites where it lands", s1.ok && pack()!.pos.x === 16 && mud.bonus === 0 && hurt(far) >= 4 && hurt(sol) === a1, s1.error ?? hurt(far));
-  // once a round each
-  mud.bonus = 1;
-  const again = act(g, mud, "sendPack", { target: { x: 12, y: 6 } });
-  check("nobody is bitten twice in one round", again.ok && hurt(sol) === a1 && hurt(near) === n1, `${hurt(sol)} vs ${a1}`);
-  endPlayersPhase(g);
-  const walker = spawn(g, "maggotling", { x: 12, y: 9 });
-  walker.hp = walker.maxHp = 400; walker.save = -99; walker.moveLeft = 6; // (it arrived after the hive's turn was dealt out)
-  const mvIn = applyAction(g, "dm", { type: "move", unit: walker.id, to: { x: 12, y: 7 } } as any);
-  check("a Vir that walks to within 1 tile of the pack is bitten on the way in", mvIn.ok && hurt(walker) >= 4 && hurt(walker) <= 40, mvIn.error ?? hurt(walker));
-  const w1 = hurt(walker), f1 = hurt(far);
-  endDmPhase(g);
-  check("at the end of the hive's turn it bites only those it has not bitten this round", hurt(sol) === a1 && hurt(walker) === w1 && hurt(far) === f1);
-  check("...and next round everyone in reach is fair game again", (mud.bonus = 1) && act(g, mud, "sendPack", { target: { x: 13, y: 6 } }).ok && hurt(sol) > a1 && hurt(near) > n1 && hurt(walker) > w1);
-  nextRound(g); // (bitten already this round, by the send)
-  const a2 = hurt(sol);
-  nextRound(g); // a round in which Muddle does nothing
-  check("a Vir that stays beside the pack is bitten again when the hive's turn ends", hurt(sol) > a2, `${hurt(sol)} vs ${a2}`);
-  // Thorn Whip drags a foe into the pack's reach
-  sol.pos = { x: 9, y: 6 }; sol.def = -99;
-  act(g, mud, "sendPack", { target: { x: 7, y: 5 } }); // nobody within reach of it there yet, and the bite list is fresh this round
-  const a3 = hurt(sol);
-  let whip = { ok: false } as ReturnType<typeof act>, log0 = g.log.length;
-  for (let i = 0; i < 4 && sol.pos.x === 9; i++) { mud.actions = 1; log0 = g.log.length; whip = act(g, mud, "thornWhip", { targetUnit: sol.id }); }
-  check("Thorn Whip drags its target 2 tiles toward Muddle", whip.ok && sol.pos.x === 7 && sol.pos.y === 6, whip.error ?? `${sol.pos.x},${sol.pos.y}`);
-  check("...and into the pack's reach means bitten on the spot", g.log.slice(log0).some((l) => /^The spirit pack hits Unfurled Soldier/.test(l)) && hurt(sol) - a3 >= 9 + 4, hurt(sol) - a3);
-  const boss = spawn(g, "matriarch", { x: 12, y: 3 });
-  boss.def = -99;
-  for (let i = 0; i < 4; i++) { mud.actions = 1; act(g, mud, "thornWhip", { targetUnit: boss.id }); }
-  check("a boss does not budge", boss.pos.x === 12 && boss.pos.y === 3 && boss.hp < boss.maxHp);
-  // the pack is his: it goes when he goes down, and it survives a change of shape
-  nextRound(g);
-  act(g, mud, "wildShape");
-  check("the pack stays when he turns monkey, and a monkey can still send it", !!pack() && act(g, mud, "callBill").ok && (mud.bonus = 1) && act(g, mud, "sendPack", { target: { x: 16, y: 6 } }).ok && pack()!.pos.x === 16);
-  check("...but cannot call a new one", !act(g, mud, "conjurePack", { target: { x: 12, y: 6 } }).ok);
-  damage(g, null, mud, 999, "piercing");
-  check("the pack fades when Muddle goes down", mud.down === true && !pack() && g.log.some((l) => /spirits fade/.test(l)));
-
-  // ---- a second pack (he asked for another use of the summon on 2026-11-22): two castings are two packs
-  g = hall(); mud = hero(g, "muddle");
-  mud.pos = { x: 6, y: 6 };
-  {
-    const mid = spawn(g, "soldier", { x: 12, y: 6 }), east = spawn(g, "soldier", { x: 17, y: 6 });
-    for (const e of [mid, east]) { e.hp = e.maxHp = 900; e.save = -99; }
-    beginCombat(g);
-    const packs = () => g.room!.fx.filter((f) => f.kind === "pack");
-    const lost = (e: Unit) => e.maxHp - e.hp;
-    act(g, mud, "conjurePack", { target: { x: 11, y: 6 } });
-    const one = lost(mid);
-    mud.actions = 1;
-    const same = act(g, mud, "conjurePack", { target: { x: 11, y: 6 } });
-    check("a second pack cannot be called onto the first", !same.ok && mud.uses.conjurePack === 1, same.error);
-    const c2 = act(g, mud, "conjurePack", { target: { x: 13, y: 6 } });
-    check("a second casting is a second pack, and the first stays", c2.ok && packs().length === 2 && mud.uses.conjurePack === 0, c2.error ?? packs().length);
-    check("a Vir within reach of both is bitten by each", lost(mid) - one >= 4 && lost(mid) - one <= 40, `${one} then ${lost(mid) - one}`);
-    mud.actions = 1;
-    check("a third casting in one room is refused", !act(g, mud, "conjurePack", { target: { x: 15, y: 6 } }).ok && packs().length === 2);
-    const sent = act(g, mud, "sendPack", { target: { x: 15, y: 6 } });
-    check("Send the Pack moves the pack nearer the tile, and the other stays", sent.ok && packs().some((f) => f.pos.x === 15) && packs().some((f) => f.pos.x === 11) && lost(east) === 0, sent.error ?? packs().map((f) => f.pos.x).join());
-    mud.bonus = 1;
-    check("...so the far pack can be walked on to its prey", act(g, mud, "sendPack", { target: { x: 16, y: 6 } }).ok && packs().some((f) => f.pos.x === 16) && lost(east) >= 4);
-    nextRound(g); // (both were bitten already this round)
-    const m1 = lost(mid), e1 = lost(east);
-    nextRound(g);
-    check("both packs bite again when the hive's turn ends", lost(mid) > m1 && lost(east) > e1);
-    damage(g, null, mud, 999, "piercing");
-    check("both fade when he goes down", packs().length === 0);
-  }
-
-  // ---- Conjure Elemental (added the same day): an earth spirit that holds one Vir fast
-  g = hall(); mud = hero(g, "muddle"); knife = hero(g, "knife");
-  mud.pos = { x: 6, y: 6 };
-  {
-    const grabbed = spawn(g, "soldier", { x: 12, y: 6 }), beside = spawn(g, "soldier", { x: 12, y: 7 }), sac2 = spawn(g, "eggsac", { x: 10, y: 6 });
-    for (const e of [grabbed, beside]) { e.hp = e.maxHp = 900; e.save = -99; }
-    knife.pos = { x: 10, y: 5 };
-    beginCombat(g);
-    const el = () => g.room!.fx.find((f) => f.kind === "elemental");
-    const lost = (e: Unit) => e.maxHp - e.hp;
-    tile(g, { x: 9, y: 9 }).t = "pit";
-    check("the earth spirit cannot rise in a pit or in rock", !act(g, mud, "conjureElemental", { target: { x: 9, y: 9 } }).ok && !act(g, mud, "conjureElemental", { target: { x: 9, y: 2 } }).ok && mud.actions === 1);
-    const ce = act(g, mud, "conjureElemental", { target: { x: 11, y: 6 } });
-    check("Conjure Elemental: an earth spirit where he points, for his action, once a room", ce.ok && !!el() && el()!.pos.x === 11 && el()!.by === "muddle" && mud.actions === 0 && mud.uses.conjureElemental === 0, ce.error);
-    check("it seizes the nearest Vir: 8d8, held and restrained", el()!.held === grabbed.id && lost(grabbed) >= 8 && lost(grabbed) <= 64 && !!grabbed.status.restrained && grabbed.moveLeft === 0, `${lost(grabbed)}, held ${el()!.held}`);
-    check("...one at a time: the Vir beside it is left alone, and so are the party and an egg sac", lost(beside) === 0 && !beside.status.restrained && heroes(g).every((h) => h.hp === h.maxHp) && sac2.hp === sac2.maxHp);
-    check("...and the damage is counted as Muddle's", g.ledger.heroStats.muddle.damage === lost(grabbed), g.ledger.heroStats.muddle.damage);
-    check("the party is always shown its own spirit, and who it holds", makeView(g, "player", "knife").room!.fx.some((f) => f.kind === "elemental" && f.held === grabbed.id));
-    const g1 = lost(grabbed);
-    endPlayersPhase(g);
-    check("when the hive's turn begins a Vir that cannot break out is crushed for 4d8 and stays held", lost(grabbed) - g1 >= 4 && lost(grabbed) - g1 <= 32 && el()!.held === grabbed.id && grabbed.moveLeft === 0 && !!grabbed.status.restrained, lost(grabbed) - g1);
-    check("...it can still strike what is beside it", grabbed.actions >= 1);
-    const mvHeld = applyAction(g, "dm", { type: "move", unit: grabbed.id, to: { x: 13, y: 5 } } as any);
-    check("...but it cannot walk away", !mvHeld.ok && grabbed.pos.x === 12);
-    endDmPhase(g);
-    check("the grip does not run out with the rounds", !!grabbed.status.restrained && el()!.held === grabbed.id);
-    grabbed.save = 99;
-    const g2 = lost(grabbed);
-    endPlayersPhase(g);
-    check("a Vir that makes its save tears loose, unhurt and free to move", el()!.held !== grabbed.id && !grabbed.status.restrained && grabbed.moveLeft > 0 && lost(grabbed) === g2, `held ${el()!.held}, move ${grabbed.moveLeft}`);
-    check("...and the spirit, hands empty, seizes the other Vir beside it", el()!.held === beside.id && lost(beside) >= 8 && !!beside.status.restrained, `held ${el()!.held}`);
-    endDmPhase(g);
-    // dragged out of its reach, the catch is free
-    beside.pos = { x: 16, y: 8 };
-    grabbed.pos = { x: 20, y: 9 };
-    endPlayersPhase(g);
-    check("a Vir dragged out of its reach is let go", !beside.status.restrained && el()!.held !== beside.id, `held ${el()!.held}`);
-    // walking into the reach of a spirit with empty hands
-    endDmPhase(g); endPlayersPhase(g);
-    const walker2 = spawn(g, "maggotling", { x: 11, y: 9 });
-    walker2.hp = walker2.maxHp = 900; walker2.save = -99; walker2.moveLeft = 6;
-    const wIn = applyAction(g, "dm", { type: "move", unit: walker2.id, to: { x: 11, y: 4 } } as any);
-    check("a Vir that walks within reach of an empty-handed spirit is seized and stops there", wIn.ok && el()!.held === walker2.id && walker2.pos.y === 7 && lost(walker2) >= 8, `${walker2.pos.x},${walker2.pos.y} held ${el()!.held}`);
-    endDmPhase(g);
-    act(g, mud, "wildShape");
-    check("the spirit stays when he turns monkey, but a monkey cannot call one", !!el() && !act(g, mud, "conjureElemental", { target: { x: 8, y: 6 } }).ok);
-    damage(g, null, mud, 999, "piercing");
-    check("it crumbles when Muddle goes down, and what it held is free", !el() && !walker2.status.restrained);
-  }
+  let mud = hero(g, "muddle"), knife = hero(g, "knife");
 
   // ---- Binding Pages: said plainly, and it holds for two of the hive's turns
   {
@@ -673,17 +531,7 @@ function nextRound(g: Game) { endPlayersPhase(g); endDmPhase(g); }
     const late = applyAction(g2, "knife", { type: "useReagent", unit: "knife", target: "fahar" } as any);
     check("...but not one who has been down too long: that takes a revive", !late.ok && fa.down === true && g2.campaign.inventory.reagents === 2, late.error);
   }
-  // the hive's autopilot does not shy from the pack: it comes straight through
-  g = hall(); mud = hero(g, "muddle");
-  for (const y of [3, 4, 8, 9]) for (let x = 2; x <= 24; x++) tile(g, { x, y }).t = "wall"; // a passage three tiles high: no way past out of reach
-  heroes(g).forEach((h, i) => (h.pos = { x: 2 + (i >> 1), y: 5 + (i & 1) * 2 }));
-  mud.pos = { x: 4, y: 6 };
-  const runner = spawn(g, "soldier", { x: 16, y: 6 });
-  beginCombat(g);
-  act(g, mud, "conjurePack", { target: { x: 10, y: 6 } });
-  let rounds = 0;
-  while (!heroes(g).some((h) => dist(h.pos, runner.pos) <= 1) && g.units.includes(runner) && rounds++ < 8) { if (g.phase === "players") endPlayersPhase(g); autoActUnit(g, runner); endDmPhase(g); }
-  check("a minion runs past the pack to reach the party, and is bitten for it", (!g.units.includes(runner) || heroes(g).some((h) => dist(h.pos, runner.pos) <= 1)) && runner.hp < runner.maxHp, `rounds ${rounds}, hp ${runner.hp}/${runner.maxHp}`);
+
 
   // ---- Plant Growth, and zones running out
   g = hall(); mud = hero(g, "muddle"); knife = hero(g, "knife");
@@ -702,7 +550,7 @@ function nextRound(g: Game) { endPlayersPhase(g); endDmPhase(g); }
   nextRound(g);
   check("...and gone after it", growth().length === 0);
 
-  // ---- Wild Shape, Bill the Bird, Falcon Dive
+  // ---- Bill the Bird, Falcon Dive, Monkey Lance (how he gets from shape to shape is in muddletest.ts)
   g = hall(); mud = hero(g, "muddle");
   mud.pos = { x: 6, y: 6 };
   tile(g, { x: 7, y: 6 }).t = "pit"; tile(g, { x: 8, y: 6 }).t = "pit";
@@ -712,26 +560,21 @@ function nextRound(g: Game) { endPlayersPhase(g); endDmPhase(g); }
   prey.def = -99;
   beginCombat(g);
   const m0 = mud.moveLeft;
-  const ws = act(g, mud, "wildShape");
-  check("Wild Shape: a spider monkey, quicker, harder to hit, two attacks", ws.ok && mud.form === "monkey" && mud.speed === 7 && mud.def === 17 && mud.actions === 2 && mud.moveLeft === m0 + 2 && mud.bonus === 0 && mud.uses.wildShape === 1, ws.error ?? `${mud.form} spd ${mud.speed} def ${mud.def} atk ${mud.actions} move ${mud.moveLeft}`);
+  const ws = act(g, mud, "gnomeMonkey");
+  check("a spider monkey: quicker, harder to hit, two attacks", ws.ok && mud.form === "monkey" && mud.speed === 7 && mud.def === 17 && mud.actions === 2 && mud.moveLeft === m0 + 2 && mud.bonus === 0, ws.error ?? `${mud.form} spd ${mud.speed} def ${mud.def} atk ${mud.actions} move ${mud.moveLeft}`);
   check("he is still Muddle: same id, same wounds", mud.id === "muddle" && mud.templ === "muddle" && mud.hp === 120);
   const noSpell = act(g, mud, "plantGrowth", { target: { x: 13, y: 6 } });
   check("no plant spells as a monkey", !noSpell.ok && /shape/.test(noSpell.error ?? ""), noSpell.error);
   check("the player's view carries the shape", makeView(g, "player", "muddle").units.find((u) => u.id === "muddle")!.form === "monkey");
   const up = applyAction(g, mud.id, { type: "move", unit: mud.id, to: { x: 6, y: 5 } } as any);
   check("a monkey climbs a tall wall and has the high ground", up.ok && onHighGround(g, mud), up.error);
-  {
-    // (asked on 2026-11-22: does he keep it riding Bill? Yes: under Bill he is still a monkey, and it is the wall that counts)
-    const d0 = effDef(g, mud), tags0 = mud.tags.slice(), m0 = mud.mounted;
-    mud.mounted = true; mud.tags = [...mud.tags, "flying"];
-    check("...and keeps it riding Bill: the same +2 defense up there, and +2 to hit", onHighGround(g, mud) && effDef(g, mud) === d0 && d0 >= mud.def + HIGH_GROUND.def, `def ${effDef(g, mud)} of ${mud.def}`);
-    mud.mounted = m0; mud.tags = tags0;
-  }
   const noDive = act(g, mud, "falconDive", { targetUnit: prey.id });
   check("no Falcon Dive without Bill", !noDive.ok, noDive.error);
-  const cb = act(g, mud, "callBill");
-  check("Call Bill is free: he flies, 3 tiles faster", cb.ok && mud.mounted === true && mud.tags.includes("flying") && mud.speed === 10 && mud.free === 0 && mud.actions === 2, cb.error ?? `spd ${mud.speed}`);
-  check("...and Bill cannot be called twice", !act(g, mud, "callBill").ok);
+  nextRound(g);
+  const cb = act(g, mud, "monkeyBill", { target: { x: 6, y: 5 } });
+  check("onto Bill where he stands, for a bonus action: he flies, 3 tiles faster", cb.ok && mud.mounted === true && mud.tags.includes("flying") && mud.speed === 10 && mud.bonus === 0 && mud.actions === 2 && mud.moveLeft === 10, cb.error ?? `spd ${mud.speed} move ${mud.moveLeft}`);
+  // (asked on 2026-11-22: does he keep the high ground riding Bill? Yes: under Bill he is still a monkey, and it is the wall that counts)
+  check("...and keeps the high ground riding Bill: +2 defense up there", onHighGround(g, mud) && effDef(g, mud) === mud.def + HIGH_GROUND.def, `def ${effDef(g, mud)} of ${mud.def}`);
   const trapWalk = applyAction(g, mud.id, { type: "move", unit: mud.id, to: { x: 6, y: 7 } } as any);
   check("carried over a trap he does not spring it", trapWalk.ok && g.room!.traps.length === 1 && mud.hp === 120 && !mud.status.restrained, trapWalk.error);
   mud.moveLeft = 6;
@@ -747,33 +590,14 @@ function nextRound(g: Game) { endPlayersPhase(g); endDmPhase(g); }
   const lance = act(g, mud, "monkeyLance", { targetUnit: prey.id });
   const lost = hpL - prey.hp;
   check("Monkey Lance: 1d10+6 and 1d8 more piercing", lance.ok && (lost === 0 || (lost >= 8 && lost <= 24)), lance.error ?? lost);
-  // back to a gnome, over a pit
+  // back to a gnome, over a pit, with no tile named (as a bot or an old page asks it)
   nextRound(g);
   mud.pos = { x: 7, y: 6 };
-  const rv = act(g, mud, "revert");
-  check("changing back over a pit sets him down beside it, on foot, with his spells", rv.ok && !mud.form && !mud.mounted && !mud.tags.includes("flying") && !mud.tags.includes("climber") && mud.speed === 5 && mud.def === 16 && tile(g, mud.pos).t === "sand" && mud.actions === 1, rv.error ?? `${tile(g, mud.pos).t} spd ${mud.speed}`);
+  const rv = act(g, mud, "billGnome");
+  check("changing back over a pit with no tile named sets him down beside it, on foot, with his spells", rv.ok && !mud.form && !mud.mounted && !mud.tags.includes("flying") && !mud.tags.includes("climber") && mud.speed === 5 && mud.def === 16 && tile(g, mud.pos).t === "sand" && mud.actions === 1, rv.error ?? `${tile(g, mud.pos).t} spd ${mud.speed}`);
   check("...and Plant Growth works again", act(g, mud, "plantGrowth", { target: { x: 13, y: 6 } }).ok);
-  // a turn already spent stays spent across a change of shape
-  nextRound(g);
-  mud.pos = { x: 4, y: 4 }; prey.pos = { x: 8, y: 4 };
-  const spent = act(g, mud, "thornWhip", { targetUnit: prey.id });
-  const ws2 = act(g, mud, "wildShape");
-  check("a turn spent on a spell stays spent when he changes shape", spent.ok && ws2.ok && mud.actions === 0 && mud.uses.wildShape === 0, spent.error ?? `${mud.actions}`);
-  check("a third Wild Shape in one room is refused", (nextRound(g), act(g, mud, "revert").ok) && (nextRound(g), !act(g, mud, "wildShape").ok));
-  // going down as a mounted monkey over a pit
-  g = hall(); mud = hero(g, "muddle");
-  mud.pos = { x: 6, y: 6 };
-  tile(g, { x: 7, y: 6 }).t = "pit";
-  spawn(g, "soldier", { x: 20, y: 6 });
-  beginCombat(g);
-  act(g, mud, "wildShape"); act(g, mud, "callBill");
-  mud.pos = { x: 7, y: 6 };
-  damage(g, null, mud, 999, "piercing");
-  check("a mounted monkey who goes down is a gnome on the ground again", mud.down === true && !mud.form && !mud.mounted && !mud.tags.includes("flying") && tile(g, mud.pos).t === "sand" && mud.speed === 5, `${tile(g, mud.pos).t}`);
-  const zid = hero(g, "zidrani");
-  zid.pos = { x: mud.pos.x, y: mud.pos.y + 1 };
-  check("...and can be healed back up like anyone", act(g, zid, "healWord", { targetUnit: mud.id }).ok && !mud.down && mud.actions === 1);
   // the heal
+  nextRound(g);
   knife = hero(g, "knife");
   knife.hp = 50; knife.pos = { x: 5, y: 6 };
   const hl = act(g, mud, "remedy", { targetUnit: knife.id });

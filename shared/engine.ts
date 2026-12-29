@@ -5,7 +5,7 @@ import type {
 import { GEM_TYPES } from "./types";
 import {
   ABILITIES, ADAPTATIONS, BOSSES, OUTCROP_BOSSES, SUMMONED, CHARGE, ENTHERANAX, GEM_INFO, HYDRA, headCount, headsOf, regrowOf, MAIN_HEROES, PARTY_MAX, ROSTER, SITES, siteRoster, SPAWNABLE, SURFACE_UNITS, TEMPLATES, TERRAIN_COSTS, TRAP_COSTS,
-  TREASURE, TREASURE_COSTS, ZONES, allAbilities, isHeavy, kitOf, treasureGold,
+  TREASURE, TREASURE_COSTS, ZONES, allAbilities, isHeavy, kitOf, treasureGold, BEAR_THROW, canStandOn, shapeKey, isSpiritTempl, tagsInShape,
 } from "./data";
 import { clearTape, d20, pick, rand, randInt, rollDice, takeTape, tapeNote } from "./rng";
 import { generateRoom, generateSite } from "./mapgen";
@@ -91,8 +91,10 @@ export function bodyAt(g: Game, p: Pos): Unit | undefined {
   return g.units.find((u) => samePos(u.pos, p) && u.down);
 }
 
-export const isHero = (u: Unit) => u.side === "hero" && u.templ !== "echo" && u.hired === undefined;
-/** Everyone standing on the party's side who can be fought: the heroes, and Entheranax while the party has him. */
+/** A creature a hero called up that acts by itself and that nobody plays (the "spirit" tag: Muddle's pack and earth spirit). */
+export const isSpirit = (u: Unit) => isSpiritTempl(u.templ);
+export const isHero = (u: Unit) => u.side === "hero" && u.templ !== "echo" && u.hired === undefined && !isSpirit(u);
+/** Everyone standing on the party's side who can be fought: the heroes, Entheranax while the party has him, and Muddle's spirits. */
 export const partyUnits = (g: Game) => g.units.filter((u) => u.side === "hero" && u.templ !== "echo" && alive(u));
 export const alive = (u: Unit) => !u.down && u.hp > 0;
 export const heroes = (g: Game) => g.units.filter((u) => isHero(u));
@@ -127,7 +129,8 @@ export function visibleSet(g: Game): Set<number> {
     for (let i = 0; i < r.w * r.h; i++) out.add(i);
     return out;
   }
-  const viewers = g.units.filter((u) => u.side === "hero" && alive(u) && u.templ !== "echo");
+  // (a spirit shows the party nothing: it goes only for what a hero can see)
+  const viewers = g.units.filter((u) => u.side === "hero" && alive(u) && u.templ !== "echo" && !isSpirit(u));
   const echo = g.units.filter((u) => u.templ === "echo");
   const sources: [Pos, number][] = [...viewers.map((v) => [v.pos, VISION] as [Pos, number]), ...echo.map((v) => [v.pos, 6] as [Pos, number])];
   for (const [p, rad] of sources) {
@@ -188,7 +191,8 @@ export function createUnit(g: Game, templ: string, pos: Pos, opts: { fresh?: boo
     status: {}, uses, resist, tags: [...t.tags],
     manual: t.manual, isObject: t.isObject,
   };
-  if (t.side === "hero") u.id = templ === "echo" ? newId(g, "echo") : templ;
+  // a hero's id is their template's (one of each). An echo and a spirit keep a counted one: there can be two packs.
+  if (t.side === "hero" && !t.tags.includes("spirit")) u.id = templ === "echo" ? newId(g, "echo") : templ;
   return u;
 }
 
@@ -246,6 +250,7 @@ export function effDef(g: Game, u: Unit): number {
   if (u.status.haste) d += 2;
   if (u.status.restrained) d -= 2;
   if (u.status.corroded) d -= 2;
+  if (u.status.lifebloom) d += ABILITIES.lifebloom.param.def; // (Borc's flower, while it waits)
   if (auraProtected(g, u)) d += 2;
   return d;
 }
@@ -258,11 +263,10 @@ export function auraProtected(g: Game, u: Unit) {
 // ================================================================ shapes and mounts
 /** Bring a unit's tags, speed and defense in line with the shape it is in and whether something carries it. */
 function applyKit(u: Unit) {
-  const k = kitOf(u);
-  const mount = u.mounted ? allAbilities(u.templ).map((id) => ABILITIES[id]).find((a) => a?.kind === "mount") : undefined;
-  u.tags = [...k.tags, ...(mount ? ["flying"] : [])];
+  const k = kitOf(u); // (riding counts: Muddle on Bill has the kit of the form his monkey names as `ridden`)
+  u.tags = [...k.tags];
   for (const t of u.gearTags ?? []) if (!u.tags.includes(t)) u.tags.push(t); // what a relic lends stays through every shape
-  u.speed = k.speed + (mount?.param?.speed ?? 0) + (u.mods?.speed ?? 0) + (u.form === "tree" ? u.mods?.treeSpeed ?? 0 : 0);
+  u.speed = k.speed + (u.mods?.speed ?? 0) + (u.form === "tree" ? u.mods?.treeSpeed ?? 0 : 0);
   u.def = k.def + (u.mods?.def ?? 0);
 }
 
@@ -567,10 +571,6 @@ function enterTile(g: Game, u: Unit): boolean {
       stop = true;
     }
   }
-  // A spirit pack savages any Vir that comes within its reach (once a round each).
-  if (u.side === "enemy" && alive(u)) for (const pk of r.fx.filter((f) => f.kind === "pack")) packBite(g, pk, [u]);
-  // An earth spirit with empty hands seizes a Vir that comes within its reach, and that is where the Vir stops.
-  if (u.side === "enemy" && alive(u)) for (const el of r.fx.filter((f) => f.kind === "elemental")) if (elementalSeize(g, el, [u])) stop = true;
   return stop;
 }
 
@@ -884,6 +884,7 @@ export function damage(
   let mult = tgt.resist[type] ?? 1;
   if (tgt.status.raging && type !== "psychic") mult *= RAGE.resist; // (Sutha in her rage: half of everything but what is done to her mind)
   if (hasTag(tgt, "phylactery") && lichOf(g, tgt)) mult *= LICH.ward; // while he stands, his phylactery shrugs off half
+  mult *= kitOf(tgt).form?.resist?.[type] ?? 1; // (a shape's own hide: Muddle the bear)
   let dealt = Math.max(0, Math.floor(amount * mult));
   if (amount > 0 && mult > 0 && dealt === 0) dealt = 1;
   const headsWere = headsOf(tgt);
@@ -943,6 +944,7 @@ export function damage(
   }
   // Egg sac burst on death handled in death.
   if (tgt.hp <= 0) kill(g, src, tgt);
+  if (dealt > 0 && tgt.status.lifebloom) bloom(g, tgt); // (Borc's flower: it bursts if this left them standing, badly hurt)
   return dealt;
 }
 
@@ -954,6 +956,7 @@ function kill(g: Game, src: Unit | null, u: Unit) {
     return;
   }
   if (u.hired !== undefined) { dismissDragon(g, u, "hurt"); return; }
+  if (isSpirit(u)) { dismissSpirit(g, u, sunk ? "quiet" : "killed"); return; } // gone: it is never down, and nothing revives it
   if (isHero(u)) {
     // Demigod resurrection.
     if (hasTag(u, "godgift") && g.delve && !g.delve.resurrectUsed) {
@@ -992,15 +995,12 @@ function kill(g: Game, src: Unit | null, u: Unit) {
     u.down = true;
     u.downAt = g.round;
     if (u.form || u.mounted) dropForm(g, u); // a fallen shapeshifter is themselves again, and on the ground
-    if (g.room && g.room.fx.some((f) => isSpirit(f) && f.by === u.id)) { // the spirits answer to him alone
-      for (const f of g.room.fx) if (f.kind === "elemental" && f.by === u.id) letGo(g, f);
-      g.room.fx = g.room.fx.filter((f) => !(isSpirit(f) && f.by === u.id));
-      log(g, `${u.name}'s spirits fade.`);
-    }
+    dismissSpirits(g, u); // the spirits answer to him alone
     u.hidden = false;
     const craving = u.status.withdrawal; // (falling down does not cure it)
     const thief = u.status.thief; // (nor does it make the dragon forget whose hand was in his gold)
     u.status = {};
+    delete u.bloomBy;
     if (craving) u.status.withdrawal = craving;
     if (thief) u.status.thief = thief;
     u.hots = undefined; // a heal over time ends when its hero drops: it cannot stand anyone back up
@@ -1010,6 +1010,7 @@ function kill(g: Game, src: Unit | null, u: Unit) {
     log(g, `${u.name} falls!`);
     emit({ t: "down", id: u.id, pos: u.pos });
     for (const e of g.units.filter((x) => x.templ === "echo" && x.owner === u.id)) g.units = g.units.filter((x) => x !== e);
+    loosen(g); // (a bear that has fallen holds nothing)
     return;
   }
   // A lich whose phylactery still stands does not die: he collapses, and reforms beside it later.
@@ -1363,7 +1364,8 @@ export function hitBonus(g: Game, u: Unit, target: Unit): number {
 }
 
 export function saveRoll(g: Game, t: Unit, dc: number): boolean {
-  const bonus = t.save + (t.status.blessed ? 3 : 0);
+  // (moonlit: Borc's Silver Beam has it, and its saves are worse until the round ends)
+  const bonus = t.save + (t.status.blessed ? 3 : 0) - (t.status.moonlit ? ABILITIES.silverBeam.param.moon.save : 0);
   return d20(g) + bonus >= dc;
 }
 
@@ -1380,7 +1382,7 @@ function pitFall(g: Game, src: Unit | null, tgt: Unit) {
 }
 
 /** `dir`: thrown this way (a wave rolling across the room) instead of straight away from whoever did it. */
-function shoveAway(g: Game, from: Unit, tgt: Unit, tiles: number, hurt = true, dir?: Pos) {
+function shoveAway(g: Game, from: Unit, tgt: Unit, tiles: number, hurt = true, dir?: Pos, heavyMax = 2) {
   const sx = dir ? dir.x : Math.sign(tgt.pos.x - from.pos.x);
   const sy = dir ? dir.y : Math.sign(tgt.pos.y - from.pos.y);
   if (!sx && !sy) return;
@@ -1389,7 +1391,7 @@ function shoveAway(g: Game, from: Unit, tgt: Unit, tiles: number, hurt = true, d
   let blockedBy: "wall" | "unit" | "pit" | "sand" | null = null;
   let hitUnit: Unit | undefined;
   let solidAt = { ...tgt.pos }; // the last tile it stood on before any open sand
-  const maxTiles = hasTag(tgt, "brute") || hasTag(tgt, "boss") || hasTag(tgt, "heavy") ? Math.min(2, tiles) : tiles;
+  const maxTiles = hasTag(tgt, "brute") || hasTag(tgt, "boss") || hasTag(tgt, "heavy") ? Math.min(heavyMax, tiles) : tiles; // (a bear throws the heavy 1 tile)
   for (let i = 0; i < maxTiles; i++) {
     const nx = { x: cur.x + sx, y: cur.y + sy };
     const t = tileAt(g, nx);
@@ -1420,98 +1422,310 @@ function shoveAway(g: Game, from: Unit, tgt: Unit, tiles: number, hurt = true, d
   }
 }
 
-// ---- conjured spirits (Muddle's Conjure Animals and Conjure Elemental): effects on the board that answer to a hero
-const isSpirit = (f: Fx) => f.kind === "pack" || f.kind === "elemental";
-/** Whom a spirit can go for: a living Vir that has shown itself, is above ground, and is not an egg sac or a machine. */
-const spiritPrey = (e: Unit) => e.side === "enemy" && alive(e) && !e.isObject && !e.burrowed && !e.ambush;
-export const packsOf = (g: Game, u: Unit) => (g.room?.fx ?? []).filter((f) => f.kind === "pack" && f.by === u.id);
-export const packOf = (g: Game, u: Unit) => packsOf(g, u)[0];
-export const elementalOf = (g: Game, u: Unit) => g.room?.fx.find((f) => f.kind === "elemental" && f.by === u.id);
+// ---- conjured spirits (Muddle's Conjure Animals and Conjure Elemental). Since 2026-12-29 they are creatures: units on
+// the party's side that nobody plays. They walk and strike by themselves (spiritAct), the hive can attack and kill
+// them, and `owner` says whose they are. They are never heroes (isSpirit), so a fallen party is not kept in the fight
+// by one, and they give the party no sight of the room.
+export const spiritsOf = (g: Game, u: Unit) => g.units.filter((s) => isSpirit(s) && s.owner === u.id && alive(s));
+export const packsOf = (g: Game, u: Unit) => spiritsOf(g, u).filter((s) => s.templ === "spiritpack");
+export const packOf = (g: Game, u: Unit): Unit | undefined => packsOf(g, u)[0];
+export const elementalOf = (g: Game, u: Unit) => spiritsOf(g, u).find((s) => s.templ === "earthspirit");
+/** The one thing a spirit does: its bite, or its fist. */
+const strikeOf = (s: Unit) => ABILITIES[kitOf(s).abilities[0]];
+/**
+ * What a spirit may go for: a living enemy the party can see, above ground, that has shown itself, and not an egg sac
+ * or a machine (popping a sac lets two maggotlings out). It is the test a player's page uses to show an enemy at all
+ * (makeView), so a spirit never walks toward something the party does not know is there.
+ */
+function spiritPrey(g: Game, e: Unit, seen: Set<number>): boolean {
+  return e.side === "enemy" && alive(e) && !e.isObject && !e.burrowed && !e.ambush && !e.hidden && seen.has(e.pos.y * g.room!.w + e.pos.x);
+}
 
-/** An elemental lets go of whatever it holds. */
-function letGo(g: Game, el: Fx) {
-  const v = el.held ? unitById(g, el.held) : undefined;
-  el.held = undefined;
-  if (v) { if (v.status.rooted) v.status.restrained = v.status.rooted; else delete v.status.restrained; } // (roots may still have it)
+/** A spirit leaves the board. It is never "down", and nothing brings it back. */
+function dismissSpirit(g: Game, s: Unit, why: "killed" | "time" | "replaced" | "quiet") {
+  if (!g.units.includes(s)) return;
+  g.units = g.units.filter((x) => x !== s);
+  s.hp = 0;
+  emit({ t: "death", id: s.id, pos: s.pos, templ: s.templ, silent: why !== "killed" });
+  if (why === "quiet") return;
+  const whose = (s.owner ? unitById(g, s.owner)?.name : undefined) ?? "";
+  const its = `${whose ? whose + "'s" : "The"} ${s.name.toLowerCase()}`;
+  emit({ t: "text", pos: s.pos, msg: why === "killed" ? "Fades" : why === "time" ? "Sinks back" : "Slips away", color: "#9ff0dc" });
+  log(g, why === "killed" ? `${its} is torn apart and fades.` : why === "time" ? `${its} has had its time and sinks back into the floor.` : `${its} that has been out longest slips away to make room.`);
 }
+/** A hero has gone down, or the room is over: the spirits that answer to them (or all of them) go. */
+function dismissSpirits(g: Game, owner?: Unit) {
+  const mine = g.units.filter((s) => isSpirit(s) && (!owner || s.owner === owner.id));
+  for (const s of mine) dismissSpirit(g, s, "quiet");
+  if (owner && mine.length) log(g, `${owner.name}'s spirits fade.`);
+}
+
 /**
- * An earth spirit with empty hands goes for the nearest of `among` within its reach that it has not tried this round:
- * the damage on the Conjure Elemental ability, and held fast (restrained) unless it saves, in which case half and free.
- * Returns the unit it now holds, if any.
+ * Slowed by a druid's spell it saved against: 2 tiles less on its next turn. `mid`: the hive is in the middle of its
+ * turn (a guarding pack answering a blow), so the 2 tiles come off the rest of this one. Nothing on top of a slow it
+ * already has, and the count runs out as the round ends, so the 2 tiles come off once and not twice.
  */
-function elementalSeize(g: Game, el: Fx, among: Unit[]): Unit | undefined {
-  const p = ABILITIES.conjureElemental.param;
-  const held = el.held ? unitById(g, el.held) : undefined;
-  if (held && alive(held) && dist(held.pos, el.pos) <= p.reach) return undefined; // its hands are full
-  if (el.held) letGo(g, el); // what it held is dead, or was dragged out of its reach
-  const tried = el.bit ?? (el.bit = []);
-  const e = among.filter((x) => spiritPrey(x) && !tried.includes(x.id) && dist(x.pos, el.pos) <= p.reach)
-    .sort((a, b) => Math.hypot(a.pos.x - el.pos.x, a.pos.y - el.pos.y) - Math.hypot(b.pos.x - el.pos.x, b.pos.y - el.pos.y))[0];
-  if (!e) return undefined;
-  tried.push(e.id);
-  const owner = el.by ? unitById(g, el.by) ?? null : null;
-  const saved = saveRoll(g, e, p.dc);
-  const roll = rollDice(g, p.dmg);
-  emit({ t: "sfx", name: "elemental", pos: el.pos });
-  emit({ t: "arc", from: { ...el.pos }, to: { ...e.pos } });
-  damage(g, owner, e, saved ? Math.floor(roll / 2) : roll, p.type, { via: "The earth spirit" });
-  if (!alive(e) || !g.units.includes(e)) return undefined;
-  if (saved) {
-    emit({ t: "text", pos: e.pos, msg: "Slips free", color: "#ccc" });
-    log(g, `${e.name} twists out of the earth spirit's hands.`);
-    return undefined;
-  }
-  el.held = e.id;
-  e.status.restrained = HELD;
-  e.moveLeft = 0;
-  emit({ t: "text", pos: e.pos, msg: "Seized!", color: "#e0b070" });
-  log(g, `The earth spirit seizes ${e.name} and holds it fast.`);
-  return e;
+function hobble(g: Game, e: Unit, mid = false) {
+  if (!alive(e) || !g.units.includes(e) || e.isObject || e.status.slowed) return;
+  e.status.slowed = 1;
+  if (mid) e.moveLeft = Math.max(0, e.moveLeft - 2);
+  emit({ t: "text", pos: e.pos, msg: "Slowed", color: "#7fd0ff" });
 }
-/** While an elemental holds a unit its "restrained" does not run down; this is the count that says so. */
+
+/** The nearest tile to `p` (itself first) that a thing with these tags can stand on, with nobody on it. No dice, so a refused call changes nothing. */
+function nearestFree(g: Game, p: Pos, tags: string[], radius = 3): Pos | undefined {
+  let best: Pos | undefined, bd = Infinity;
+  for (let y = p.y - radius; y <= p.y + radius; y++)
+    for (let x = p.x - radius; x <= p.x + radius; x++) {
+      const q = { x, y };
+      if (!canStandOn(tags, tileAt(g, q)?.t) || unitAt(g, q, true) || bodyAt(g, q) || echoAt(g, q)) continue;
+      if (!samePos(p, q) && !los(g, p, q)) continue; // (not round a corner from where it was called)
+      const d = dist(p, q) * 100 + Math.hypot(x - p.x, y - p.y);
+      if (d < bd) { bd = d; best = q; }
+    }
+  return best;
+}
+
+/**
+ * What a spirit goes for now. A pack that Thorn Whip set on something goes for that while it lives and can be got at.
+ * A guarding pack goes only for enemies within a few tiles of the hero it guards (param.near on Guard). Otherwise the
+ * nearest enemy by the way it would walk; one that is asleep counts 2 tiles farther. `far` is everywhere it can walk.
+ */
+function spiritTarget(g: Game, s: Unit, far: Map<number, PathNode>): Unit | undefined {
+  const r = g.room!, seen = visibleSet(g), reach = strikeOf(s).range;
+  const prey = s.prey ? unitById(g, s.prey) : undefined;
+  if (s.prey && !(prey && alive(prey))) delete s.prey; // dead or gone: back to its own business
+  else if (prey && spiritPrey(g, prey, seen)) return prey;
+  const ward = s.ward ? unitById(g, s.ward) : undefined;
+  const near: number = ABILITIES.sendPack.param.near;
+  const walk = (e: Unit) => {
+    let best = dist(s.pos, e.pos) <= reach ? 0 : Infinity;
+    for (const [i, n] of far) {
+      if (n.cost >= best) continue;
+      const q = { x: i % r.w, y: Math.floor(i / r.w) };
+      if (dist(q, e.pos) <= reach && (samePos(q, s.pos) || canEndAt(g, s, q))) best = n.cost;
+    }
+    return (best === Infinity ? 500 + dist(e.pos, s.pos) : best) + (e.status.asleep ? 2 : 0);
+  };
+  return enemies(g).filter((e) => spiritPrey(g, e, seen) && (!(ward && alive(ward)) || dist(e.pos, ward.pos) <= near))
+    .map((e) => ({ e, d: walk(e) })).sort((x, y) => x.d - y.d)[0]?.e; // (ties: the order they stand in the room's list)
+}
+
+/** As far as its movement goes toward a tile within `reach` of `to`, by the way a hero would walk there. */
+function spiritWalk(g: Game, s: Unit, to: Pos, reach: number, far: Map<number, PathNode>) {
+  if (s.moveLeft <= 0 || s.status.restrained || s.status.rooted) return;
+  const r = g.room!;
+  const at = (i: number) => ({ x: i % r.w, y: Math.floor(i / r.w) });
+  let goal = -1, best = Infinity;
+  for (const [i, n] of far) {
+    if (n.cost >= best) continue;
+    const q = at(i);
+    if (dist(q, to) <= reach && (samePos(q, s.pos) || canEndAt(g, s, q))) { goal = i; best = n.cost; }
+  }
+  let stop: Pos | undefined;
+  if (goal >= 0) {
+    // as far along that way as this turn's movement reaches, to a tile it can stop on
+    for (const st of pathSteps(far, goal, r.w)) {
+      if (st.cost > s.moveLeft) break;
+      const q = { x: st.x, y: st.y };
+      if (!samePos(q, s.pos) && canEndAt(g, s, q)) stop = q;
+    }
+  } else {
+    // no whole way there (quicksand ends a walk, something fills a doorway): as near as this turn's movement gets it
+    const here = (q: Pos) => dist(q, to) * 100 + Math.hypot(q.x - to.x, q.y - to.y);
+    let bd = here(s.pos);
+    for (const [i] of reachable(g, s)) {
+      const q = at(i);
+      if (samePos(q, s.pos) || !canEndAt(g, s, q) || here(q) >= bd) continue;
+      bd = here(q); stop = q;
+    }
+  }
+  if (stop) doMove(g, s, stop);
+}
+
+/**
+ * A spirit strikes: `first`, and for a pack up to `more` other enemies beside it, the nearest first. No roll to hit. A
+ * save halves it and slows; the earth spirit's fist also holds whoever fails until the round ends. `alone`: only the
+ * one, in the middle of the hive's turn (a guarding pack answering a blow). The damage is counted as its owner's.
+ */
+function spiritStrike(g: Game, s: Unit, first: Unit, alone = false) {
+  const def = strikeOf(s), p = def.param;
+  const owner = s.owner ? unitById(g, s.owner) ?? null : null;
+  const seen = visibleSet(g);
+  const gap = (e: Unit) => Math.hypot(e.pos.x - s.pos.x, e.pos.y - s.pos.y);
+  const rest = alone || !p.more ? [] : enemies(g).filter((e) => e !== first && spiritPrey(g, e, seen) && dist(e.pos, s.pos) <= def.range)
+    .sort((x, y) => gap(x) - gap(y)).slice(0, p.more);
+  const dice = moreDice(p.dmg, s.templ === "spiritpack" ? owner?.mods?.packDice : 0);
+  const via = `${owner ? owner.name + "'s" : "The"} ${s.name.toLowerCase()}`;
+  emit({ t: "cast", id: s.id, ability: def.id, from: { ...s.pos }, to: { ...first.pos }, books: 0, melee: true, type: p.type });
+
+  for (const e of [first, ...rest]) {
+    if (!alive(e) || !g.units.includes(e)) continue;
+    const saved = saveRoll(g, e, p.dc);
+    const roll = rollDice(g, dice);
+    damage(g, owner, e, saved ? Math.floor(roll / 2) : roll, p.type, { via });
+    if (!alive(e) || !g.units.includes(e)) continue;
+    if (saved) hobble(g, e, alone);
+    else if (p.hold) {
+      e.status.restrained = Math.max(e.status.restrained ?? 0, p.hold);
+      e.moveLeft = 0;
+      emit({ t: "text", pos: e.pos, msg: "Pinned", color: "#e0b070" });
+    }
+  }
+}
+
+/**
+ * A spirit takes its turn, or as much of it as it can: it walks toward what it is after and strikes if it gets there.
+ * Once it has struck it is done for the round. Called at once when it is called up, whipped on or told to guard, and
+ * for every spirit when the party's turn ends (`last`: whatever it could not do by then is lost). So a pack called
+ * with nothing in reach keeps what movement it has left, and its bite, for when the party's turn ends.
+ */
+function spiritAct(g: Game, s: Unit, last = false) {
+  if (!g.room || !g.units.includes(s) || !alive(s) || s.done) return;
+  const def = strikeOf(s);
+  const far = reachable(g, s, 99);
+  const tgt = spiritTarget(g, s, far);
+  if (tgt) {
+    if (dist(s.pos, tgt.pos) > def.range) spiritWalk(g, s, tgt.pos, def.range, far);
+    if (alive(s) && g.units.includes(s) && alive(tgt) && g.units.includes(tgt) && dist(s.pos, tgt.pos) <= def.range && s.actions > 0) {
+      s.actions--;
+      spiritStrike(g, s, tgt);
+      s.done = true;
+    }
+  } else {
+    // nobody to fight: a guarding pack walks back to its hero
+    const ward = s.ward ? unitById(g, s.ward) : undefined;
+    if (ward && alive(ward) && dist(s.pos, ward.pos) > 1) spiritWalk(g, s, ward.pos, 1, far);
+  }
+  if (last && g.units.includes(s)) s.done = true;
+}
+/** The party's turn is over: every spirit that has not struck this round takes its turn, before the first monster moves. */
+function spiritsTurn(g: Game) {
+  for (const s of g.units.filter((x) => isSpirit(x))) spiritAct(g, s, true);
+}
+
+/** Thorn Whip has hit: every pack of his drops what it was doing, guarding included, and goes for that target. */
+function sic(g: Game, u: Unit, target: Unit) {
+  const packs = packsOf(g, u);
+  if (!packs.length || target.isObject || !alive(target) || !g.units.includes(target)) return;
+  for (const s of packs) { s.prey = target.id; delete s.ward; }
+  emit({ t: "text", pos: target.pos, msg: "The pack turns on it", color: "#7fe8d0" });
+  log(g, packs.length > 1 ? `${u.name}'s spirit packs drop everything and go for ${target.name}.` : `${u.name}'s spirit pack drops everything and goes for ${target.name}.`);
+  for (const s of packs) spiritAct(g, s);
+}
+
+/**
+ * An enemy has struck at a hero, hit or miss. A pack that guards that hero and stands beside the enemy bites it, that
+ * one enemy alone: once a round, and apart from the pack's own turn. Returns whether a pack answered (then Sutha's
+ * Sentinel does not answer the same blow).
+ */
+function guardBite(g: Game, e: Unit, victim: Unit): boolean {
+  if (!g.room || e.side !== "enemy" || !g.units.includes(e) || !alive(e) || e.burrowed || e.isObject) return false;
+  const s = g.units.find((x) => isSpirit(x) && alive(x) && x.ward === victim.id && !x.sentried && !x.status.asleep && dist(x.pos, e.pos) <= strikeOf(x).range);
+  if (!s) return false;
+  s.sentried = true;
+  emit({ t: "text", pos: s.pos, msg: "Guard!", color: "#7fe8d0" });
+  // (an ambusher is still "something" while its own blow is being told: acting is what shows it)
+  log(g, `The ${s.name.toLowerCase()} guarding ${victim.name} goes for ${e.ambush || e.hidden ? "whatever struck" : `the ${e.name}`}.`);
+  spiritStrike(g, s, e, true);
+  return true;
+}
+
+// ---- the bear's hug (Muddle). What he holds is "grabbed", and restrained for as long as that lasts.
+/** While the bear holds a unit its "grabbed" and "restrained" do not run down; this is the count that says so. */
 const HELD = 99;
-/**
- * The hive's turn begins: whatever an earth spirit holds strains to break out. Fail, and it is crushed and stays held.
- * A spirit with empty hands then goes for a Vir beside it (not the one that has just torn loose).
- */
-function elementalTurn(g: Game) {
-  const p = ABILITIES.conjureElemental.param;
-  for (const el of (g.room?.fx ?? []).filter((f) => f.kind === "elemental")) {
-    const v = el.held ? unitById(g, el.held) : undefined;
-    if (v && alive(v) && dist(v.pos, el.pos) <= p.reach) {
-      if (saveRoll(g, v, p.dc)) {
-        letGo(g, el);
-        (el.bit ?? (el.bit = [])).push(v.id);
-        emit({ t: "text", pos: v.pos, msg: "Breaks free", color: "#ccc" });
-        log(g, `${v.name} tears loose from the earth spirit.`);
-      } else {
-        const owner = el.by ? unitById(g, el.by) ?? null : null;
-        emit({ t: "sfx", name: "elemental", pos: el.pos });
-        emit({ t: "text", pos: v.pos, msg: "Crushed", color: "#e0b070" });
-        damage(g, owner, v, rollDice(g, p.hold), p.type, { via: "The earth spirit" });
-        if (alive(v) && g.units.includes(v)) v.status.restrained = HELD; else el.held = undefined;
-      }
-    } else if (el.held) letGo(g, el); // dragged or thrown out of its reach, or dead
-    if (!el.held) elementalSeize(g, el, enemies(g));
+/** Out of the bear's arms. (Roots may still have it.) */
+function release(g: Game, e: Unit) {
+  delete e.status.grabbed;
+  delete e.grabBy;
+  if (e.status.rooted) e.status.restrained = e.status.rooted; else delete e.status.restrained;
+}
+/** A hug lasts while he is up, a bear, and beside what he holds. Whatever ends any of those frees it at once. */
+function loosen(g: Game) {
+  for (const e of g.units) {
+    if (!e.status.grabbed) continue;
+    const by = e.grabBy ? unitById(g, e.grabBy) : undefined;
+    if (alive(e) && by && alive(by) && by.form === "bear" && dist(by.pos, e.pos) <= 1) continue;
+    release(g, e);
+    if (alive(e)) emit({ t: "text", pos: e.pos, msg: "Let go", color: "#ccc" });
   }
 }
-/**
- * The pack bites those of `among` within its reach that it has not bitten yet this round: 4d10, save for half (the
- * numbers are on the Conjure Animals ability). It leaves egg sacs and machines alone (popping a sac lets two
- * maggotlings out), and cannot reach what is underground or has not shown itself.
- */
-function packBite(g: Game, pk: Fx, among: Unit[]) {
-  const p = ABILITIES.conjurePack.param;
-  const owner = pk.by ? unitById(g, pk.by) ?? null : null;
-  const bit = pk.bit ?? (pk.bit = []);
-  let any = false;
-  for (const e of [...among]) {
-    if (e.side !== "enemy" || !alive(e) || e.isObject || e.burrowed || e.ambush || bit.includes(e.id) || dist(e.pos, pk.pos) > p.reach) continue;
-    bit.push(e.id);
-    if (!any) { emit({ t: "sfx", name: "maul", pos: pk.pos }); any = true; }
-    const roll = rollDice(g, moreDice(p.dmg, owner?.mods?.packDice));
-    damage(g, owner, e, saveRoll(g, e, p.dc) ? Math.floor(roll / 2) : roll, p.type, { via: "The spirit pack" });
+/** The hive's turn begins: what the bear holds strains to get out. Free, with its whole turn, or crushed and still held. */
+function hugTurn(g: Game) {
+  loosen(g);
+  const p = ABILITIES.bearHug.param;
+  for (const e of [...g.units]) {
+    if (!e.status.grabbed || !alive(e) || !g.units.includes(e)) continue;
+    const by = e.grabBy ? unitById(g, e.grabBy) ?? null : null;
+    if (saveRoll(g, e, p.dc)) {
+      release(g, e);
+      emit({ t: "text", pos: e.pos, msg: "Breaks free", color: "#ccc" });
+      log(g, `${e.name} tears out of ${by ? by.name + "'s" : "the"} hug (saved against DC ${p.dc}).`);
+    } else {
+      emit({ t: "text", pos: e.pos, msg: "Crushed", color: "#e0b070" });
+      damage(g, by, e, rollDice(g, p.hold), p.type, { via: by ? `${by.name}'s hug` : "The hug" });
+    }
   }
+}
+
+// ---- what the druids add to the party's blows, and Lifebloom (Borc, 2026-12-29)
+/**
+ * What is added to a hero's attack roll that hits, once for each hit: a Living Weapon in their hand, a Tree of Life
+ * near them, roots that hold the target, the Silver Beam's mark. They all add, and a critical hit doubles their dice
+ * (never triples). Heroes only (a blow from Knife Handle's echo is his). Roots and the mark are for the caster's
+ * friends, not the caster; the mark is spent by the first hit that takes it.
+ */
+function gifts(g: Game, u: Unit, target: Unit, crit: boolean): number {
+  if (!isHero(u)) return 0;
+  let sum = 0;
+  const add = (dice: string, why: string) => { const n = rollDice(g, dice, crit ? 2 : 1); sum += n; tapeNote(`${why}: + ${n}`); };
+  if (u.status.livingWeapon) add(ABILITIES.livingWeapon.param.dmg, "living weapon");
+  const tree = g.units.find((x) => x !== u && isHero(x) && alive(x) && !!kitOf(x).form?.shelter && dist(x.pos, u.pos) <= kitOf(x).form!.shelter!.reach);
+  if (tree) add(kitOf(tree).form!.shelter!.dmg, `near ${tree.name}, a tree`);
+  if (target.status.rooted && target.rootBy !== u.id) add(ABILITIES.entanglingRoots.param.ally, "held by roots");
+  if (target.status.marked && target.markBy !== u.id) {
+    add(ABILITIES.silverBeam.param.moon.mark, "the silver mark");
+    delete target.status.marked;
+    delete target.markBy;
+    emit({ t: "text", pos: target.pos, msg: "Mark spent", color: "#cfe0ff" });
+  }
+  return sum;
+}
+
+/** A Lifebloom bursts if its hero is standing below the share of their health it waits for (39% of it, not 40%). */
+function bloom(g: Game, h: Unit) {
+  const p = ABILITIES.lifebloom.param;
+  if (!alive(h) || !h.status.lifebloom || h.hp * 100 >= h.maxHp * p.under) return; // (whole numbers: no rounding at the edge)
+  const by = h.bloomBy ? unitById(g, h.bloomBy) : undefined;
+  delete h.status.lifebloom;
+  delete h.bloomBy;
+  // (Long Bloom, a boon: one more die. A caster who is a tree at this moment: half as much again.)
+  const amt = Math.round(rollDice(g, moreDice(p.dice, by?.mods?.rejuvTurns ? 1 : 0)) * (by && alive(by) ? healMult(by) : 1));
+  emit({ t: "text", pos: h.pos, msg: "Lifebloom bursts", color: "#ffb0d8" });
+  emit({ t: "sfx", name: "rejuvenation", pos: h.pos, id: h.id }); // (the recording made for Rejuvenation, which this took the place of)
+  const got = heal(g, by ?? null, h, amt);
+  log(g, `The Lifebloom on ${h.name} bursts: +${got}.`);
+}
+
+/**
+ * A save from before 2026-12-29 may hold Muddle's spirits as effects on the board (Fx "pack" and "elemental"), which
+ * is what they were then. They are taken off, what the old earth spirit held is let go, and he has the castings back.
+ * Returns whether it changed anything. Called when a saved fight is taken up again.
+ */
+export function retireOldSpirits(g: Game): boolean {
+  const r = g.room;
+  const old = (r?.fx ?? []).filter((f) => f.kind === "pack" || f.kind === "elemental");
+  if (!r || !old.length) return false;
+  for (const f of old) {
+    const v = f.held ? unitById(g, f.held) : undefined;
+    if (v) { if (v.status.rooted) v.status.restrained = v.status.rooted; else delete v.status.restrained; }
+    const by = f.by ? unitById(g, f.by) : undefined;
+    const id = f.kind === "pack" ? "conjurePack" : "conjureElemental";
+    if (by?.uses && by.uses[id] !== undefined) by.uses[id]++;
+  }
+  r.fx = r.fx.filter((f) => !old.includes(f));
+  g.log.push("Muddle's spirits are creatures now: they walk, and the hive can kill them (the rules changed on 2026-12-29). The ones that were out have gone, and he has those castings back.");
+  return true;
 }
 
 /** Drag a unit toward another, a tile at a time, through whatever lies on the way (Thorn Whip). Bosses do not budge. */
@@ -1544,6 +1758,9 @@ export interface AttackParam {
   smiteable?: boolean; books?: number; pool?: boolean; corrode?: boolean; eruptBonus?: boolean; group?: string;
   guide?: boolean;
   pull?: number; // on a hit, drag the target this many tiles toward the attacker
+  sic?: boolean; // on a hit, the attacker's spirit packs go for the target (Thorn Whip)
+  /** Silver Beam: on a hit the target is moonlit (`save` worse on its saves for `turns` rounds) and marked (the next friend's hit does `mark` more; the mark waits `wait` rounds). */
+  moon?: { save: number; turns: number; mark: string; wait: number };
   push?: number; // on a hit, throw the target this many tiles away (a boss's backhand)
   sweep?: boolean; // an Arcanomechanic Sentinel: the swing goes on through whoever stands beside the target
   allActions?: boolean; // costs every attack left this turn (Eldritch Blast), not one
@@ -1571,6 +1788,7 @@ function shrugOff(g: Game) {
 }
 /** An action has been carried out: what it leaves behind is settled, and its events go back. */
 function settled(g: Game): Result {
+  if (g.room) loosen(g); // (a hug ends the moment the bear is no longer up, a bear, and beside what he holds)
   shrugOff(g);
   fleeIfAllCall(g);
   return { ok: true, events: EV };
@@ -1689,6 +1907,7 @@ function attackAbility(g: Game, u: Unit, def: AbilityDef, target: Unit): string 
       if (blood) { const b = rollDice(g, blood.dmg, crit ? 2 : 1); dmg += b; tapeNote(`blood in the water: + ${b}`); }
     }
     if (u.status.raging && p.melee) { dmg += RAGE.dmg; tapeNote(`rage: + ${RAGE.dmg}`); }
+    dmg += gifts(g, u, target, crit); // what the druids add to a hero's hit
     damage(g, u, target, dmg, p.type, { crit });
     if (target.hp <= 0 || target.down) {
       // still apply riders? no
@@ -1697,7 +1916,7 @@ function attackAbility(g: Game, u: Unit, def: AbilityDef, target: Unit): string 
     // Sneak attack (Fahar): once a turn, when he strikes from hiding, when a friend is beside the target,
     // or when the target is off balance. This is what makes his single rifle shot hit so hard.
     if (hasTag(u, "sneak") && !u.sneaked && p.ranged && target.hp > 0) {
-      const friendBeside = g.units.some((o) => o !== u && o.side === u.side && !o.down && o.hp > 0 && dist(o.pos, target.pos) <= 1);
+      const friendBeside = g.units.some((o) => o !== u && o.side === u.side && !o.down && o.hp > 0 && !isSpirit(o) && dist(o.pos, target.pos) <= 1);
       const offBalance = guided || !!(target.status.prone || target.status.restrained || target.status.frightened);
       if (hiddenAtk || friendBeside || offBalance) {
         u.sneaked = true;
@@ -1735,7 +1954,16 @@ function attackAbility(g: Game, u: Unit, def: AbilityDef, target: Unit): string 
     if (p.pool) {
       g.room!.fx.push({ id: newId(g, "fx"), kind: "acidpool", pos: { ...target.pos }, turns: 2 });
     }
+    // Silver Beam (Borc): moonlit, so its saves are worse until the round ends, and marked for the next friend's blow.
+    if (p.moon && alive(target) && g.units.includes(target) && !target.isObject) {
+      target.status.moonlit = p.moon.turns;
+      target.status.marked = p.moon.wait;
+      target.markBy = u.id;
+      emit({ t: "text", pos: target.pos, msg: "Moonlit, marked", color: "#cfe0ff" });
+      log(g, `${def.name} leaves ${target.name} moonlit (${p.moon.save} worse on its saves until the round ends) and marked: the next friend to hit it does ${p.moon.mark} more.`);
+    }
     if (p.pull && alive(target)) pullToward(g, u, target, p.pull);
+    if (p.sic) sic(g, u, target); // (Thorn Whip: his packs go for what it hit)
     if (p.push && alive(target) && g.units.includes(target)) { // a boss's backhand: thrown clear, and whatever they hit hurts
       emit({ t: "shake", amount: 5 });
       shoveAway(g, u, target, p.push, true);
@@ -1824,6 +2052,12 @@ function hotsTick(g: Game) {
     }
     u.hots = u.hots.filter((h) => h.turns > 0);
     if (!u.hots.length) u.hots = undefined;
+  }
+  // a Tree of Life mends the friends who stand near it (the form's `shelter`: not the tree itself)
+  for (const t of g.units.filter((x) => isHero(x) && alive(x))) {
+    const sh = kitOf(t).form?.shelter;
+    if (!sh?.mend) continue;
+    for (const h of liveHeroes(g)) if (h !== t && h.hp < h.maxHp && dist(h.pos, t.pos) <= sh.reach) heal(g, t, h, sh.mend);
   }
 }
 
@@ -2079,7 +2313,7 @@ function dropPhylactery(g: Game, lich: Unit): Unit | null {
 
 function collapseLich(g: Game, lich: Unit, ph: Unit) {
   g.units = g.units.filter((x) => x !== lich);
-  for (const f of g.room?.fx ?? []) if (f.kind === "elemental" && f.held === lich.id) f.held = undefined;
+  delete lich.grabBy; // (nothing holds what is not there: his statuses go just below)
   lich.hp = 0;
   lich.status = {};
   lich.taunt = undefined;
@@ -2407,7 +2641,8 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
       if (!byDm && u.side === "hero" && tgtUnit.hidden) return "Can't target that.";
       if (u.status.charmed && hasTag(tgtUnit, "charmer")) return "The Whisper is in your head: you cannot bring yourself to strike it this turn.";
       err = attackAbility(g, u, def, tgtUnit);
-      if (!err && u.side === "enemy") sentinelStrike(g, u, tgtUnit); // (Sutha, if it stood beside her and went for somebody else)
+      // a pack that guards whoever it struck at answers first; if none does, Sutha may (if it stood beside her and went for somebody else)
+      if (!err && u.side === "enemy" && !guardBite(g, u, tgtUnit)) sentinelStrike(g, u, tgtUnit);
       break;
     }
     case "aoe":
@@ -2441,6 +2676,7 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
       for (const v of victims) {
         if (u.side === "enemy" && v.side === "enemy") continue;
         if (v.templ === "echo") continue;
+        if (u.side === "hero" && isSpirit(v)) continue; // the party's own spells pass through Muddle's spirits
         if (def.id === "fireball" && u.mods?.carefulFire && v.side === u.side) continue; // a boon: her fire knows her friends
         if (!g.units.includes(v) || !alive(v)) continue;
         const saved = saveRoll(g, v, p.dc);
@@ -2495,7 +2731,8 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
       if (saveRoll(g, tgtUnit, p.dc)) {
         damage(g, u, tgtUnit, Math.floor(roll / 2), p.type);
         emit({ t: "text", pos: tgtUnit.pos, msg: "Tears free", color: "#ccc" });
-        log(g, `${u.name}'s ${def.name}: ${tgtUnit.name} tears out of the roots (saved against DC ${p.dc}).`);
+        hobble(g, tgtUnit);
+        log(g, `${u.name}'s ${def.name}: ${tgtUnit.name} tears out of the roots (saved against DC ${p.dc}), slowed for a turn.`);
       } else {
         damage(g, u, tgtUnit, roll, p.type);
         if (alive(tgtUnit) && g.units.includes(tgtUnit)) {
@@ -2504,7 +2741,7 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
           tgtUnit.rootBy = u.id;
           tgtUnit.moveLeft = 0;
           emit({ t: "text", pos: tgtUnit.pos, msg: "Rooted!", color: "#8fe060" });
-          log(g, `${u.name}'s ${def.name} holds ${tgtUnit.name}: restrained for ${p.rounds} rounds, and crushed for ${p.dmg} each time the hive's turn begins.`);
+          log(g, `${u.name}'s ${def.name} holds ${tgtUnit.name}: restrained for ${p.rounds} rounds, crushed for ${p.dmg} each time the hive's turn begins, and every hit a friend lands on it does ${p.ally} more.`);
         }
       }
       break;
@@ -2533,6 +2770,7 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
         const saved = saveRoll(g, v, p.dc);
         damage(g, u, v, saved ? Math.floor(r1 / 2) : r1, p.type);
         if (v.hp > 0 && g.units.includes(v)) damage(g, u, v, saved ? Math.floor(r2 / 2) : r2, p.type2);
+        if (saved) hobble(g, v);
       }
       log(g, `${u.name}'s ${def.name} burns down the room: ${inIt.length - burned} Vir caught in it${burned ? `, and ${burned} egg sac${burned === 1 ? "" : "s"} burned to ash` : ""}.`);
       break;
@@ -2840,79 +3078,159 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
       emit({ t: "sfx", name: "growth", pos: a.target });
       break;
     }
-    case "pack":
-    case "packMove": {
-      // Conjure Animals, and sending the pack somewhere else. The pack is a spirit: it stands on any tile that is not
-      // solid rock, occupied or not, and blocks nobody.
+    case "callSpirit": {
+      // Conjure Animals and Conjure Elemental: a creature of his that walks and strikes by itself (spiritAct), and can be killed.
       if (!a.target) return "Pick a tile.";
       if (dist(u.pos, a.target) > def.range) return "Out of range.";
       if (def.needsLos && !los(g, u.pos, a.target)) return "No line of sight.";
-      const tl = tileAt(g, a.target);
-      if (!tl || tl.t === "wall" || tl.t === "climb") return "The pack can't go into solid rock.";
-      const r = g.room!;
-      const mine = packsOf(g, u), to = a.target;
-      let pk: Fx;
-      if (def.kind === "packMove") {
-        if (!mine.length) return "Call a pack first (Conjure Animals).";
-        if (mine.some((f) => samePos(f.pos, to))) return "A pack is already there.";
-        // with two packs out, the nearer one answers
-        pk = mine.slice().sort((p1, p2) => dist(p1.pos, to) - dist(p2.pos, to) || Math.hypot(p1.pos.x - to.x, p1.pos.y - to.y) - Math.hypot(p2.pos.x - to.x, p2.pos.y - to.y))[0];
-        emit({ t: "pack", from: { ...pk.pos }, to: { ...a.target } });
-        pk.pos = { ...a.target };
-      } else {
-        if (mine.some((f) => samePos(f.pos, to))) return "A pack is already there. Call the second one somewhere else.";
-        // each casting is a pack of its own (should there ever be more castings than packs allowed, the oldest goes)
-        const most = ABILITIES.conjurePack.uses ?? 1;
-        if (mine.length >= most) r.fx = r.fx.filter((f) => f !== mine[0]);
-        pk = { id: newId(g, "fx"), kind: "pack", pos: { ...a.target }, turns: 999, by: u.id, bit: [] };
-        r.fx.push(pk);
-        u.hidden = false;
-        emit({ t: "cast", id: u.id, ability: def.id, from: { ...u.pos }, to: { ...a.target }, books: 0, aoe: true, radius: 1, type: "plant" });
-        emit({ t: "pack", to: { ...a.target } });
-        emit({ t: "sfx", name: "pack", pos: a.target });
-      }
-      emit({ t: "burst", pos: a.target, color: "#7fe8d0", radius: 1 });
-      packBite(g, pk, enemies(g));
+      const p = def.param, templ: string = p.spirit;
+      const on = tileAt(g, a.target)?.t;
+      if (!on || on === "wall" || on === "climb") return "It cannot come up in solid rock.";
+      if (!canStandOn(TEMPLATES[templ].tags, on)) return "It needs floor to stand on.";
+      // (a tile somebody stands on: it comes up on the nearest free floor)
+      const at = nearestFree(g, a.target, TEMPLATES[templ].tags);
+      if (!at) return "There is no free floor there for it to stand on.";
+      // so many at once (a boon lets a second earth spirit walk): one more, and the one out longest leaves
+      const mine = spiritsOf(g, u).filter((s) => s.templ === templ);
+      if (mine.length >= p.most + (templ === "earthspirit" ? u.mods?.elementals ?? 0 : 0)) dismissSpirit(g, mine[0], "replaced");
+      const s = spawnUnit(g, templ, at);
+      if (!s) return "There is no free floor there for it to stand on.";
+      s.owner = u.id;
+      if (p.boonHp && u.mods?.packDice) { s.maxHp += p.boonHp * u.mods.packDice; s.hp = s.maxHp; } // (Bigger Pack, a boon)
+      if (p.rounds) s.until = g.round + p.rounds; // (gone as the players' turn begins in that round)
+      resetTurn(s);
+      u.hidden = false;
+      emit({ t: "cast", id: u.id, ability: def.id, from: { ...u.pos }, to: { ...at }, books: 0, aoe: true, radius: 1, type: "plant" });
+      emit({ t: "burst", pos: at, color: templ === "earthspirit" ? "#c9a060" : "#7fe8d0", radius: 1 });
+      if (templ === "earthspirit") emit({ t: "shake", amount: 5 }); else emit({ t: "sfx", name: "pack", pos: at });
+      log(g, templ === "earthspirit" ? `${u.name} calls an earth spirit up out of the floor. It walks for ${p.rounds} rounds.` : `${u.name} calls a pack of spirit animals.`);
+      spiritAct(g, s);
       break;
     }
-    case "elemental": {
-      // Conjure Elemental: an earth spirit that stays where it is called and holds one Vir at a time in its grip.
-      if (!a.target) return "Pick a tile.";
-      if (dist(u.pos, a.target) > def.range) return "Out of range.";
-      if (def.needsLos && !los(g, u.pos, a.target)) return "No line of sight.";
-      const tl = tileAt(g, a.target);
-      if (!tl || tl.t === "wall" || tl.t === "climb" || isGap(tl.t)) return "The earth spirit needs solid floor to rise from.";
-      const r = g.room!;
-      // one spirit at a time: a new one sends the old one back (a boon lets a second stand, and then the oldest goes)
-      const mine = r.fx.filter((f) => f.kind === "elemental" && f.by === u.id);
-      if (mine.length > (u.mods?.elementals ?? 0)) { letGo(g, mine[0]); r.fx = r.fx.filter((f) => f !== mine[0]); }
-      const el: Fx = { id: newId(g, "fx"), kind: "elemental", pos: { ...a.target }, turns: 999, by: u.id, bit: [] };
-      r.fx.push(el);
-      u.hidden = false;
-      emit({ t: "cast", id: u.id, ability: def.id, from: { ...u.pos }, to: { ...a.target }, books: 0, aoe: true, radius: 1, type: "plant" });
-      emit({ t: "burst", pos: a.target, color: "#c9a060", radius: 1 });
-      emit({ t: "shake", amount: 5 });
-      emit({ t: "text", pos: a.target, msg: "Earth spirit", color: "#e0b070" });
-      log(g, `${u.name} calls an earth spirit up out of the floor.`);
-      elementalSeize(g, el, enemies(g));
+    case "guard": {
+      // Guard: the nearer pack is told to keep by a hero. Free, and as often as he likes.
+      if (!tgtUnit || !isHero(tgtUnit) || !alive(tgtUnit)) return "Pick a hero for the pack to guard.";
+      const packs = packsOf(g, u), to = tgtUnit.pos;
+      if (!packs.length) return "Call a pack first (Conjure Animals).";
+      const s = packs.slice().sort((x, y) => dist(x.pos, to) - dist(y.pos, to) || Math.hypot(x.pos.x - to.x, x.pos.y - to.y) - Math.hypot(y.pos.x - to.x, y.pos.y - to.y))[0];
+      s.ward = tgtUnit.id;
+      delete s.prey;
+      emit({ t: "text", pos: s.pos, msg: `Guards ${tgtUnit.name.split(" ")[0]}`, color: "#7fe8d0" });
+      emit({ t: "sfx", name: "pack", pos: s.pos, id: s.id });
+      log(g, `${u.name} tells a spirit pack to guard ${tgtUnit === u ? "him" : tgtUnit.name}.`);
+      spiritAct(g, s);
       break;
     }
     case "shape": {
-      // Wild Shape, and back again. The unit stays who it is (same seat, same wounds); its kit changes.
+      // A change of shape. The unit stays who it is (same seat, same wounds, same uses); its kit changes. Muddle's four
+      // shapes each go into every other, as often as he likes, and leaving one does something: the bear throws back
+      // what is beside him, the monkey leaps, Bill sets him down (the tile clicked; his own tile to stay where he is).
       const to: string | undefined = def.param?.form || undefined;
-      if (u.form === to) return to ? "Already in that shape." : "You are in your own shape.";
-      const had = kitOf(u).actions, wasSpeed = u.speed;
+      const ride = !!def.param?.mounted;
+      if (u.form === to && !!u.mounted === ride) return to ? "Already in that shape." : "You are in your own shape.";
+      const was = shapeKey(u);
+      let land: Pos | undefined;
+      if (def.target === "tile" && a.target && !samePos(a.target, u.pos)) {
+        if (u.status.restrained || u.status.rooted) return "You are held fast: you can change shape, but only where you stand.";
+        if (dist(u.pos, a.target) > def.range) return "Out of range.";
+        if (!los(g, u.pos, a.target)) return "You cannot see that tile.";
+        if (unitAt(g, a.target, true) || bodyAt(g, a.target) || echoAt(g, a.target)) return "Someone is already there.";
+        land = { x: a.target.x, y: a.target.y };
+      }
+      // the tile has to hold the new shape (with no tile named at all, he is set down on the nearest that does: settle)
+      const newTags = tagsInShape(u, to, ride);
+      if (a.target && !canStandOn(newTags, tileAt(g, land ?? u.pos)?.t)) return land ? "The new shape cannot stand there." : "The new shape cannot stand where you are. Click somewhere it can.";
+      if (was === "bear") {
+        // leaving the bear: what he was hugging is let go, then everything beside him is thrown back
+        const beside = enemies(g).filter((e) => alive(e) && !e.isObject && !e.burrowed && !e.ambush && !e.hidden && dist(e.pos, u.pos) <= 1)
+          .sort((x, y) => Number(y.grabBy === u.id) - Number(x.grabBy === u.id));
+        for (const e of g.units) if (e.grabBy === u.id) release(g, e);
+        if (beside.length) {
+          emit({ t: "shake", amount: 5 });
+          log(g, `${u.name} bursts out of the bear's shape and throws back ${beside.length === 1 ? `the ${beside[0].name}` : `${beside.length} of them`}.`);
+        }
+        for (const e of beside) if (g.units.includes(e) && alive(e)) shoveAway(g, u, e, BEAR_THROW.tiles, true, undefined, BEAR_THROW.heavy);
+      }
+      const had = kitOf(u).actions, wasSpeed = u.speed, flew = isFlyer(u);
       u.form = to;
-      if (!to) u.mounted = false; // the mount only carries the small shape
+      u.mounted = ride;
       applyKit(u);
+      if (ride) delete u.status.sunk; // lifted clear of the sand
       const now = kitOf(u).actions;
       // an untouched turn becomes the new shape's; a turn already spent on an attack or a spell stays spent
       u.actions = u.actions >= had ? now + (u.actions - had) : now < had ? 0 : u.actions;
-      if (!u.status.restrained) u.moveLeft = Math.max(0, u.moveLeft + u.speed - wasSpeed);
+      u.moveLeft = u.status.restrained || u.status.rooted ? 0 : Math.max(0, u.moveLeft + u.speed - wasSpeed);
       emit({ t: "burst", pos: u.pos, color: "#6fd05a", radius: 1 });
       emit({ t: "text", pos: u.pos, msg: to ? kitOf(u).form?.name ?? "Changed" : "Himself again", color: "#bfe8a0" });
-      emit({ t: "sfx", name: "shape", special: def.id, pos: u.pos, id: u.id }); // a shape with its own recording (treeForm) uses it
-      if (!to) settle(g, u);
+      emit({ t: "sfx", name: ride ? "mount" : "shape", special: def.id, pos: u.pos, id: u.id }); // a shape with its own recording (treeForm) uses it
+      if (land) {
+        emit({ t: "move", id: u.id, path: [{ ...u.pos }, { ...land }], slide: true });
+        u.pos = land;
+        delete u.status.sunk; // (out of the quicksand, if that is where he was)
+      }
+      // on new ground, or on the ground at all now: whatever is there applies (and somewhere he cannot be, he is set down beside it)
+      if (land || (flew && !isFlyer(u)) || !canStandOn(u.tags, tileAt(g, u.pos)?.t)) settle(g, u);
+      loosen(g);
+      break;
+    }
+    case "hug": {
+      // Bear Hug: no roll to hit. On a failed save the bear has hold of it (loosen says when that ends, hugTurn what it costs).
+      if (!tgtUnit || tgtUnit.side === u.side || !alive(tgtUnit)) return "Pick an enemy.";
+      if (tgtUnit.isObject) return "There is nothing there to get your arms round.";
+      if (tgtUnit.burrowed) return "Target is underground.";
+      if (!byDm && tgtUnit.hidden) return "Can't target that.";
+      if (dist(u.pos, tgtUnit.pos) > def.range) return "Out of range.";
+      const p = def.param;
+      u.hidden = false;
+      for (const o of g.units) if (o.grabBy === u.id && o !== tgtUnit) release(g, o); // one at a time
+      emit({ t: "cast", id: u.id, ability: def.id, from: { ...u.pos }, to: { ...tgtUnit.pos }, books: 0, melee: true, type: p.type });
+      const saved = saveRoll(g, tgtUnit, p.dc);
+      const roll = rollDice(g, p.dmg);
+      damage(g, u, tgtUnit, saved ? Math.floor(roll / 2) : roll, p.type);
+      // (a thing of fire burns whoever takes hold of it)
+      if (hasTag(tgtUnit, "scalding") && alive(u)) damage(g, null, u, rollDice(g, SCALD), "fire", { label: `${tgtUnit.name}'s heat` });
+      if (!alive(tgtUnit) || !g.units.includes(tgtUnit)) break;
+      if (saved) {
+        hobble(g, tgtUnit);
+        if (!tgtUnit.status.grabbed) {
+          emit({ t: "text", pos: tgtUnit.pos, msg: "Wriggles out", color: "#ccc" });
+          log(g, `${u.name}'s ${def.name}: ${tgtUnit.name} wriggles out (saved against DC ${p.dc}), slowed for a turn.`);
+        }
+      } else if (alive(u) && u.form === "bear") {
+        tgtUnit.status.grabbed = HELD;
+        tgtUnit.status.restrained = HELD;
+        tgtUnit.grabBy = u.id;
+        tgtUnit.moveLeft = 0;
+        emit({ t: "text", pos: tgtUnit.pos, msg: "Hugged!", color: "#e0b070" });
+        log(g, `${u.name} has hold of ${tgtUnit.name}: restrained while he is up, a bear, and beside it. It strains to get out each time the hive's turn begins (DC ${p.dc}), or is crushed for ${p.hold}.`);
+      }
+      break;
+    }
+    case "enliven": {
+      // Living Weapon (Borc): a friend's hits do more for a couple of rounds (gifts).
+      if (!tgtUnit || !isHero(tgtUnit)) return "Pick a friend.";
+      if (!alive(tgtUnit)) return `${tgtUnit.name} is down.`;
+      if (dist(u.pos, tgtUnit.pos) > def.range) return "Out of range.";
+      if (def.needsLos && !los(g, u.pos, tgtUnit.pos)) return "No line of sight.";
+      tgtUnit.status.livingWeapon = def.param.turns;
+      emit({ t: "cast", id: u.id, ability: def.id, from: { ...u.pos }, to: { ...tgtUnit.pos }, books: 0, heal: true });
+      emit({ t: "text", pos: tgtUnit.pos, msg: `Living weapon: +${def.param.dmg}`, color: "#9be04a" });
+      log(g, `${u.name}'s ${def.name} is on ${tgtUnit === u ? "himself" : tgtUnit.name}: every attack of theirs that hits does ${def.param.dmg} more, this round and the next.`);
+      break;
+    }
+    case "bloom": {
+      // Lifebloom (Borc): it waits on a friend, and bursts into healing when damage leaves them badly hurt (bloom).
+      if (!tgtUnit || !isHero(tgtUnit)) return "Pick a friend.";
+      if (!alive(tgtUnit)) return `${tgtUnit.name} is down: ${def.name} cannot get anyone up. Use a heal that works at once.`;
+      if (dist(u.pos, tgtUnit.pos) > def.range) return "Out of range.";
+      if (def.needsLos && !los(g, u.pos, tgtUnit.pos)) return "No line of sight.";
+      const p = def.param, turns = p.turns + (u.mods?.rejuvTurns ?? 0);
+      tgtUnit.status.lifebloom = turns;
+      tgtUnit.bloomBy = u.id;
+      emit({ t: "cast", id: u.id, ability: def.id, from: { ...u.pos }, to: { ...tgtUnit.pos }, books: 0, heal: true });
+      emit({ t: "text", pos: tgtUnit.pos, msg: `Lifebloom: +${p.def} def`, color: "#ffb0d8" });
+      log(g, `${u.name}'s ${def.name} settles on ${tgtUnit === u ? "himself" : tgtUnit.name}: +${p.def} defense while it waits (${turns} rounds), and it bursts when damage leaves them under ${p.under}% of their health.`);
+      bloom(g, tgtUnit); // already that badly hurt: it bursts at once
       break;
     }
     case "mount": {
@@ -3120,7 +3438,7 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
         land = { ...spot };
       }
       u.hidden = false;
-      for (const f of g.room?.fx ?? []) if (f.kind === "elemental" && f.held === tgtUnit.id) letGo(g, f); // (out of an earth spirit's hands)
+      if (tgtUnit.status.grabbed) release(g, tgtUnit); // (out of the bear's arms)
       emit({ t: "cast", id: u.id, ability: def.id, from: { ...u.pos }, to: { ...from }, melee: true });
       const into = land ? tileAt(g, land)?.t : undefined;
       const sand = !at && !wall && into === "dune" && !sandSafe(tgtUnit);
@@ -3406,7 +3724,7 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
       if (dist(u.pos, ph.pos) <= 1) return "He is already beside it.";
       const spot = freeAdjacent(g, ph.pos, 3).sort((x, y) => dist(x, ph.pos) - dist(y, ph.pos))[0];
       if (!spot) return "There is no room beside the phylactery.";
-      for (const el of g.room!.fx) if (el.kind === "elemental" && el.held === u.id) letGo(g, el); // nothing holds a cloud of grubs
+      if (u.status.grabbed) release(g, u); // nothing holds a cloud of grubs
       delete u.status.restrained;
       delete u.status.rooted;
       const from = { ...u.pos };
@@ -3489,7 +3807,7 @@ function useAbility(g: Game, u: Unit, a: Extract<Action, { type: "ability" }>, b
   // moment they do anything but move: otherwise a cloaked healer could mend the party all room and never be a target.
   if (u.side === "hero" && u.hidden && !hasTag(u, "sneak") && !["hide", "dash", "dashAll"].includes(def.kind)) u.hidden = false;
   // (a Rewrite is the DM's draft, not news; a leap, a wave, a ray, the gaze and the prism have said their own piece)
-  if (!["attack", "progClear", "jump", "wave", "eyeRay", "gaze", "prism", "rage", "hurl", "heedless", "whirl", "haulOut", "bloodMark", "bellow"].includes(def.kind)) log(g, `${u.name} uses ${def.name}.`);
+  if (!["attack", "progClear", "jump", "wave", "eyeRay", "gaze", "prism", "rage", "hurl", "heedless", "whirl", "haulOut", "bloodMark", "bellow", "callSpirit", "guard", "hug", "enliven", "bloom"].includes(def.kind)) log(g, `${u.name} uses ${def.name}.`);
   return null;
 }
 
@@ -3552,6 +3870,7 @@ function nextWave(g: Game, round: number, turnOver = false) {
 function roomCleared(g: Game) {
   const r = g.room!;
   for (const d of g.units.filter((x) => x.hired !== undefined)) dismissDragon(g, d, "won");
+  dismissSpirits(g); // Muddle's spirits go when the room is over
   // Scavenge anything in explored territory.
   markExplored(g);
   const anyHero = liveHeroes(g)[0];
@@ -3902,6 +4221,7 @@ export function applyAction(g: Game, actor: string, a: Action): Result {
     if (!u) return fail("Unknown unit.");
     if (!actorOwnsUnit(g, actor, u)) return fail("Not your unit.");
     if (u.down || u.hp <= 0) return fail("That unit is down.");
+    if (isSpirit(u)) return fail("Nobody steers a spirit: it goes by itself.");
     if (a.type === "place" || a.type === "ready") { const err = setupStep(g, u, a); return err ? fail(err) : ok(); }
     // (a stance is not a turn: a hero who has ended theirs can still set one)
     if (a.type === "overwatch" || a.type === "flee") { const err = stanceStep(g, u, a); return err ? fail(err) : ok(); }
@@ -3990,7 +4310,7 @@ export function applyAction(g: Game, actor: string, a: Action): Result {
 
 // ================================================================ phases
 function ensureHeroes(g: Game) {
-  g.units = g.units.filter((u) => !isHero(u) && u.templ !== "echo" && u.hired === undefined);
+  g.units = g.units.filter((u) => !isHero(u) && u.templ !== "echo" && u.hired === undefined && !isSpirit(u));
 }
 
 /** An encounter on the overworld map: the room list is given outright, and the delve remembers its hex. */
@@ -4272,6 +4592,7 @@ export function beginCombat(g: Game): Result {
 
 function startPlayersPhase(g: Game) {
   for (const d of g.units.filter((x) => x.hired !== undefined && g.round >= x.hired!)) dismissDragon(g, d, "time"); // (his four rounds are up)
+  for (const s of g.units.filter((x) => isSpirit(x) && x.until !== undefined && g.round >= x.until)) dismissSpirit(g, s, "time"); // (an earth spirit's three)
   for (const u of g.units.filter((x) => x.side === "hero")) {
     if (u.down) continue;
     resetTurn(u);
@@ -4290,8 +4611,9 @@ export function endPlayersPhase(g: Game): Result {
   g.phase = "dm";
   const surge = surgeIn(g) === 0;
   if (surge) timeSurge(g); // before the hive's turn is dealt out, so the quickened and the newly hatched act in it
-  elementalTurn(g); // what an earth spirit holds strains to break out; one with empty hands goes for a Vir beside it
   rootsTurn(g); // whatever Entangling Roots hold is crushed a little more
+  hugTurn(g); // what Muddle the bear holds strains to get out, or is crushed
+  spiritsTurn(g); // his spirits that have not struck this round go now, before the first monster
   reformLiches(g); // a collapsed lich whose time has come pours back together beside his phylactery
   regrowHeads(g); // the hydra mends, unless cold reached it
   for (const w of g.units.filter((u) => u.side === "enemy" && hasTag(u, "program") && alive(u))) runProgram(g, w); // what the Warden announced last round
@@ -4346,9 +4668,6 @@ export function endDmPhase(g: Game): Result {
 
 function tickRound(g: Game) {
   const r = g.room!;
-  // The hive's turn is over: a spirit pack bites whatever is still within its reach, then forgets who it bit this round.
-  for (const pk of r.fx.filter((f) => f.kind === "pack")) { packBite(g, pk, enemies(g)); pk.bit = []; }
-  for (const el of r.fx.filter((f) => f.kind === "elemental")) el.bit = []; // a new round: it may try each Vir again
   // Damage over time and hazards.
   for (const u of [...g.units]) {
     if (u.hp <= 0 || u.down) continue;
@@ -4368,7 +4687,7 @@ function tickRound(g: Game) {
     if (t?.t === "acid" && !isFlyer(u)) damage(g, null, u, rollDice(g, "2d6"), "acid", { label: "acid" });
     if (t?.t === "magma" && !isFlyer(u) && !magmaProof(u)) damage(g, null, u, rollDice(g, MAGMA.dmg), "fire", { label: "magma" });
   }
-  hotsTick(g); // Rejuvenation and Regrowth mend a little, after the hive has done its worst
+  hotsTick(g); // Regrowth and a Tree of Life mend a little, after the hive has done its worst
   // Decay fx, items, statuses.
   for (const fx of r.fx) fx.turns--;
   r.fx = r.fx.filter((f) => f.turns > 0);
@@ -4388,15 +4707,15 @@ function tickRound(g: Game) {
       if (u.status[k] <= 0) {
         delete u.status[k];
         if (k === "challenged") u.taunt = undefined;
+        if (k === "marked") delete u.markBy;
+        if (k === "lifebloom") delete u.bloomBy; // (its wait ran out: nothing happens)
       }
     }
     if (u.hp > 0 && u.status.revealed === undefined && u.ambush === false) delete u.ambush;
   }
-  // (a Vir in an earth spirit's grip stays restrained for as long as it is held, not for a count of rounds)
-  for (const el of r.fx) {
-    const v = el.kind === "elemental" && el.held ? unitById(g, el.held) : undefined;
-    if (v && alive(v)) v.status.restrained = HELD;
-  }
+  // (what the bear holds stays restrained for as long as he holds it, not for a count of rounds)
+  loosen(g);
+  for (const v of g.units) if (v.status.grabbed && alive(v)) { v.status.grabbed = HELD; v.status.restrained = HELD; }
   // Budget income (hive time runs fast).
   g.budget += g.income;
   const wv = wavesOf(g);

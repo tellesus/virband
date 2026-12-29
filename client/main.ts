@@ -2,7 +2,7 @@ import type { Pos, AbilityDef, GemType } from "../shared/types";
 import type { View, ViewUnit, ViewHiveBoon } from "../shared/view";
 import {
   ABILITIES, TEMPLATES, DAMAGE_COLORS, SPAWNABLE, BOSSES, SUMMONED, SITES, siteRoster, headCount, regrowOf, TRAP_COSTS, TRAP_TIPS, TRAP_RULES, TERRAIN_COSTS, TREASURE_COSTS, GEM_INFO, MAIN_HEROES, MERCENARIES, ROSTER, PARTY_MAX, ZONES, isHeavy, kitOf, TREASURE, treasureDice, crText,
-  CHARGE,
+  CHARGE, canStandOn, isSpiritTempl, tagsInShape,
 } from "../shared/data";
 import { GEM_TYPES } from "../shared/types";
 import { DIRS, DIR_NAMES, GLITCH_ACT, PROGRAM_SLOTS, dirToward, laneTiles, programOrigin, programShape, type Grid } from "../shared/program";
@@ -307,7 +307,7 @@ function onView(v: View, events: any[]) {
   if (me.role === "dm" && v.phase === "players" && !handsOff) {
     const cur = sel ? v.units.find((u) => u.id === sel) : null;
     if (!cur || (cur.side === "hero" && (cur.done || cur.down)) || (prev && prev.phase !== "players")) {
-      const mine = v.units.find((u) => u.side === "hero" && u.templ !== "echo" && !u.done && !u.down && v.lobby?.taken[u.id] === "DM");
+      const mine = v.units.find((u) => isHeroV(u) && !u.done && !u.down && v.lobby?.taken[u.id] === "DM");
       if (mine) sel = mine.id;
     }
   }
@@ -352,13 +352,17 @@ setInterval(() => send({ type: "sync" }), 6000);
 // ============================================================== helpers
 const unitsById = () => new Map((view?.units ?? []).map((u) => [u.id, u]));
 const selUnit = () => (sel ? view?.units.find((u) => u.id === sel) ?? null : null);
+/** A hero somebody plays: not an echo, not the hired dragon, not one of Muddle's spirits (which go by themselves). */
+const isHeroV = (u: ViewUnit) => u.side === "hero" && u.templ !== "echo" && u.hiredLeft === undefined && !isSpiritTempl(u.templ);
+/** The kind of ground under a tile's code in the view, as the rules name it (for `canStandOn`). */
+const terrainOf = (code: string) => (({ w: "wall", c: "climb", p: "pit", d: "dune" }) as Record<string, string>)[code] ?? "floor";
 
 function controllable(u: ViewUnit | null | undefined): boolean {
   if (!u || !view) return false;
   if (u.down) return false;
   if (me.role === "dm") {
     if (u.side === "enemy") return view.phase === "dm" && !u.isObject;
-    return u.templ !== "echo" && view.phase === "players" && !u.done; // the DM may run any hero
+    return u.templ !== "echo" && !isSpiritTempl(u.templ) && view.phase === "players" && !u.done; // the DM may run any hero (nobody steers a spirit)
   }
   if (me.role === "player") return mine.includes(u.id) && view.phase === "players" && !u.done;
   return false;
@@ -480,8 +484,8 @@ function abilityUsable(u: ViewUnit, def: AbilityDef): string | null {
   if (def.cost === "action" && u.actions <= 0) return def.id === "dashAll" ? "No attacks left to trade" : def.param?.allActions ? "No attacks left" : "No action left";
   if ((def.id === "dashAll" || def.kind === "dive") && u.status.restrained) return "Restrained";
   if (def.kind === "mount" && u.mounted) return "Already riding";
-  if (def.kind === "dive" && !u.mounted) return "Call Bill first";
-  if (def.kind === "packMove" && !view!.room?.fx.some((f) => f.kind === "pack" && f.by === u.id)) return "Conjure the pack first";
+  if (def.kind === "dive" && !u.mounted) return "Only from Bill's back";
+  if (def.kind === "guard" && !view!.units.some((x) => x.templ === "spiritpack" && x.owner === u.id)) return "Call a pack first (Conjure Animals)";
   const echoMove = def.id === "echoPlace" && view!.units.some((x) => x.templ === "echo" && x.owner === u.id);
   if (def.cost === "bonus" && u.bonus <= 0 && !echoMove) return "No bonus action left";
   if (def.cost === "free" && u.free <= 0) return "No free action left";
@@ -634,12 +638,13 @@ function validTargetTiles(u: ViewUnit, def: AbilityDef): { range: Set<number>; t
       const at = view!.units.filter((o) => o.pos.x === x && o.pos.y === y && !o.burrowed && o.templ !== "echo");
       // rock is never a target, except a tall wall with somebody standing on it (Zaxon can be healed, or attacked, up there)
       // (and Zaxon's Translocate, which can set him down on top of one)
-      if (code === "?" || (code === "w") || (code === "c" && !at.length && def.kind !== "translocate")) continue;
+      if (code === "?" || (code === "w") || (code === "c" && !at.length && def.kind !== "translocate" && def.kind !== "shape")) continue;
       if (def.needsLos && !losC(origin, { x, y })) continue;
       const i = y * r.w + x;
       range.add(i);
       const here = at.find((o) => !o.down) ?? at[0];
-      const friend = at.find((o) => o.side === u.side); // a fallen ally may lie under a monster
+      // a fallen ally may lie under a monster. (Guard, Living Weapon and Lifebloom are for heroes: not for a spirit.)
+      const friend = at.find((o) => o.side === u.side && (!["guard", "enliven", "bloom"].includes(def.kind) || isHeroV(o)));
       const enemyOfMe = (o: ViewUnit) => o.side !== u.side;
       if (def.target === "enemy" && here && enemyOfMe(here) && !here.down) targets.add(i);
       else if ((def.target === "ally" || def.target === "allyOrSelf") && friend) targets.add(i);
@@ -654,6 +659,12 @@ function validTargetTiles(u: ViewUnit, def: AbilityDef): { range: Set<number>; t
         if (def.kind === "translocate" && (occupied({ x, y }) || at.length || code === "p" || code === "d" || (x === origin.x && y === origin.y) || !view!.room!.visible.includes(i))) continue;
         // Knife Handle's leap: an open spot he can stand on, no farther than the movement he has left
         if (def.kind === "jump" && (occupied({ x, y }) || at.length || code === "p" || code === "d" || code === "c" || (x === origin.x && y === origin.y) || dist(origin, { x, y }) > u.moveLeft)) continue;
+        // A change of shape that comes with a leap or a set-down: his own tile to stay, or a free tile the new shape can stand on
+        if (def.kind === "shape") {
+          const stay = x === origin.x && y === origin.y;
+          if (!stay && (u.status.restrained || u.status.rooted || occupied({ x, y }) || at.length)) continue;
+          if (!canStandOn(tagsInShape(u, def.param?.form || undefined, !!def.param?.mounted), terrainOf(code))) continue;
+        }
         targets.add(i);
       }
     }
@@ -799,7 +810,7 @@ function setupClick(p: Pos): boolean {
   send({ type: "action", action: { type: "place", unit: u.id, to: p } });
   return true;
 }
-const setupHeroes = () => (view?.units ?? []).filter((o) => o.side === "hero" && o.templ !== "echo" && o.hiredLeft === undefined);
+const setupHeroes = () => (view?.units ?? []).filter(isHeroV);
 const partyReadyC = () => setupHeroes().length > 0 && setupHeroes().every((o) => o.ready);
 
 /** Setup, the right panel: who has taken their place, and the Ready button for your own hero(es). */
@@ -1206,7 +1217,7 @@ function abilityTip(def: AbilityDef): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 /** A status as people read it: "restrained 2", or for a Vir in the earth spirit's grip (no count of rounds) "held". */
-const statusText = (k: string, n: number, sep = " ") => (k === "asleep" ? "asleep: loses their turn unless hurt or shaken awake" : k === "charmed" ? "the hive's whisper: cannot attack the Auditor" : k === "gazed" ? "under the Rotting Gaze: nothing with limited uses works" : k === "raging" ? `raging${sep}${sep === "(" ? n + ")" : n}: half damage from all but psychic, harder blows, a third attack, cannot be held, slowed or frightened` : k === "heedless" ? "heedless: 4 better to hit and crits on 18+, and 4 easier to hit, until her next turn" : k === "blooded" ? `blood in the water${sep}${sep === "(" ? n + ")" : n}: Sutha's sword does 2d8 more to it and reckons its defense 4 lower` : k === "frenzied" ? `frenzied${sep}${sep === "(" ? n + ")" : n}: 2 better to hit` : k === "withdrawal" ? "royal jelly withdrawal: poisoned, 4 worse to hit" : k === "bounty" ? `a price on their head (${n}): every pirate 3 better to hit` : k === "thief" ? "a thief of the dragon's gold: he and his faithful 3 better to hit" : k === "lastStand" ? "will not fall: dies when its next turn is done" : k === "restrained" && n > 50 ? "held by the earth spirit" : k === "frostbitten" ? "stumps frozen" : k === "blinded" ? `blinded${sep}${sep === "(" ? n + ")" : n}: 4 worse to hit` : `${k}${sep}${sep === "(" ? n + ")" : n}`);
+const statusText = (k: string, n: number, sep = " ") => (k === "asleep" ? "asleep: loses their turn unless hurt or shaken awake" : k === "charmed" ? "the hive's whisper: cannot attack the Auditor" : k === "gazed" ? "under the Rotting Gaze: nothing with limited uses works" : k === "raging" ? `raging${sep}${sep === "(" ? n + ")" : n}: half damage from all but psychic, harder blows, a third attack, cannot be held, slowed or frightened` : k === "heedless" ? "heedless: 4 better to hit and crits on 18+, and 4 easier to hit, until her next turn" : k === "blooded" ? `blood in the water${sep}${sep === "(" ? n + ")" : n}: Sutha's sword does 2d8 more to it and reckons its defense 4 lower` : k === "frenzied" ? `frenzied${sep}${sep === "(" ? n + ")" : n}: 2 better to hit` : k === "withdrawal" ? "royal jelly withdrawal: poisoned, 4 worse to hit" : k === "bounty" ? `a price on their head (${n}): every pirate 3 better to hit` : k === "thief" ? "a thief of the dragon's gold: he and his faithful 3 better to hit" : k === "lastStand" ? "will not fall: dies when its next turn is done" : k === "restrained" && n > 50 ? "held in the bear's hug" : k === "grabbed" ? "hugged by Muddle the bear: crushed each time the hive's turn begins, until it breaks out or he lets go" : k === "slowed" ? "slowed: 2 tiles less movement" : k === "livingWeapon" ? `living weapon${sep}${sep === "(" ? n + ")" : n}: ${ABILITIES.livingWeapon.param.dmg} more on every hit` : k === "lifebloom" ? `lifebloom${sep}${sep === "(" ? n + ")" : n}: +${ABILITIES.lifebloom.param.def} defense, and heals them if hurt under ${ABILITIES.lifebloom.param.under}%` : k === "moonlit" ? `moonlit: ${ABILITIES.silverBeam.param.moon.save} worse on its saves` : k === "marked" ? `silver mark${sep}${sep === "(" ? n + ")" : n}: the next friend of Borc's to hit it does ${ABILITIES.silverBeam.param.moon.mark} more` : k === "frostbitten" ? "stumps frozen" : k === "blinded" ? `blinded${sep}${sep === "(" ? n + ")" : n}: 4 worse to hit` : `${k}${sep}${sep === "(" ? n + ")" : n}`);
 /** The hover card of an ability button: what it costs, how far it reaches, what it does, and why it is greyed out. */
 function abilityCard(def: AbilityDef, u: ViewUnit | null, err: string | null, hotkey = ""): string {
   const ul = u ? usesLeft(u, def) : null;
@@ -1330,7 +1341,7 @@ function heroCard(u: ViewUnit) {
   const reviver = view!.units.find((x) => x.side === "hero" && x.id !== u.id && kitOf(x).abilities.some((id) => ABILITIES[id]?.kind === "revive"));
   const reviveBy = reviver ? `needs ${reviver.name}'s ${ABILITIES[kitOf(reviver).abilities.find((id) => ABILITIES[id]?.kind === "revive")!].name}` : "stays down until the room is won";
   const downChip = !u.down ? "" : u.fallen ? chip("fallen: " + reviveBy, "#e06050") : chip("down: any healing gets them up, this round or next", "#ffd25a");
-  const shape = u.form ? chip((kitOf(u).form?.name ?? u.form) + (u.mounted ? ", riding Bill (flying)" : ""), "#bfe8a0") : "";
+  const shape = u.form ? chip(kitOf(u).form?.name ?? u.form, "#bfe8a0") : "";
   const turn = (view!.phase === "players" ? (u.done ? chip("done", "#8fd14f") : u.down ? "" : chip("ready", "#ffd25a")) : "") + downChip;
   const gear = (u.gear ?? []).map((x) => `<span class="chip ${x.kind}"${tipAttr(`<b>${escHtml(x.name)}</b><div class="tmeta">${x.kind === "boon" ? "a boon" : "a relic"}</div><div>${escHtml(x.text)}</div>`)}>${x.kind === "relic" ? "◈" : "✦"} ${escHtml(x.name)}</span>`).join("");
   return `<div class="card hero ${sel === u.id ? "sel" : ""} ${u.down ? "down" : ""}" data-id="${u.id}">
@@ -1341,12 +1352,32 @@ function heroCard(u: ViewUnit) {
     <div class="chips">${turn}${open}${shape}${hots}${u.imbue ? chip("sword: " + GEM_INFO[u.imbue as GemType].name, GEM_INFO[u.imbue as GemType].color) : ""}${stat}${uses}${gear}</div></div>`;
 }
 
+/** One of Muddle's spirits in the party list: a small card. It is a creature (it can be hurt and healed), but nobody plays it. */
+function spiritCard(u: ViewUnit) {
+  const v = view!;
+  const pct = Math.max(0, Math.min(100, (u.hp / u.maxHp) * 100));
+  const first = (id?: string) => (id ? v.units.find((x) => x.id === id)?.name.split(" ")[0] : undefined);
+  const ward = first(u.ward), prey = u.prey ? v.units.find((x) => x.id === u.prey)?.name : undefined;
+  const doing = ward ? chip("guards " + escHtml(ward), "#7fe8d0") : prey ? chip("set on the " + escHtml(prey), "#7fe8d0") : chip("goes for the nearest enemy", "#7fe8d0");
+  const left = u.until !== undefined ? chip(u.until - v.round <= 1 ? "its last round" : `${u.until - v.round} rounds left`, "#e0b070") : "";
+  const turn = v.phase === "players" ? (u.done ? chip("has struck this round", "#8fd14f") : chip("strikes when the party's turn ends", "#ffd25a")) : "";
+  const stat = Object.entries(u.status).map(([k, n]) => chip(statusText(k, n))).join("");
+  return `<div class="card hero ${sel === u.id ? "sel" : ""}" data-id="${u.id}" style="padding:5px 8px">
+    <div class="hrow"><canvas width="56" height="56" data-token="${u.templ}" data-look="${lookOf(u)}" style="width:40px;height:40px"></canvas>
+      <div style="flex:1"><div class="nm" style="color:${u.templ === "earthspirit" ? "#e0b070" : "#7fe8d0"};font-size:13px">${escHtml(first(u.owner) ?? "A")}${first(u.owner) ? "'s" : ""} ${u.name.toLowerCase()}</div>
+      <div class="sub">${u.hp}/${u.maxHp} HP · DEF ${u.def}</div>
+      <div class="bar ally"><i style="width:${pct}%"></i></div></div></div>
+    <div class="chips">${turn}${doing}${left}${stat}</div></div>`;
+}
+
 function renderLeft() {
   const l = $("left");
   if (!view) { l.innerHTML = ""; return; }
-  const hs = view.units.filter((u) => u.side === "hero" && u.templ !== "echo");
+  const hs = view.units.filter((u) => u.side === "hero" && u.templ !== "echo" && !isSpiritTempl(u.templ));
+  const spirits = view.units.filter((u) => u.side === "hero" && isSpiritTempl(u.templ));
   let html = `<h3>Party</h3>`;
   html += hs.length ? hs.map(heroCard).join("") : `<div class="sub">No heroes yet.</div>`;
+  html += spirits.map(spiritCard).join("");
   const stats = view.ledger.heroStats;
   if (view.phase !== "lobby") {
     html += `<h3>This delve</h3><div class="card"><table><tr><th></th><th>dmg</th><th>kills</th><th>heal</th></tr>` +
@@ -1416,7 +1447,7 @@ function renderBottomInner() {
       html += `<button class="abtn ${hi.cls}" id="harvest" ${rem && u.bonus > 0 ? "" : "disabled"}${tipAttr(`<b>Harvest</b><div class="tmeta">bonus action · next to Vir remains</div><div>Cut a reagent out of the remains of a dead Vir beside you, before they sublimate (the number on them is the rounds left). A reagent is a tonic: 35 HP for you or a friend beside you.</div>` + (rem ? "" : `<div class="twhy">Not now: no remains beside you.</div>`))}><span class="tag">B</span>${hi.html}<span class="an">Harvest</span><span class="ad">remains nearby</span></button>`;
       html += `<button class="abtn ${ti.cls}" id="tonic" ${!why ? "" : "disabled"}${tipAttr(`<b>Tonic</b><div class="tmeta">bonus action · ${n} reagent${n === 1 ? "" : "s"} in the party's pack</div><div>Drink a reagent: heal 35. When an ally beside you is hurt or down, a button appears next to this one to give it to them instead; it gets a downed ally back on their feet if they fell this round or last.</div>` + (why ? `<div class="twhy">Not now: ${why}</div>` : ""))}><span class="tag">B</span>${ti.html}<span class="an">Tonic ×${n}</span><span class="ad">heal 35 (self)</span></button>`;
       // a friend beside you who is hurt or down can be given the tonic instead (a bonus action, the same reagent)
-      for (const o of view.units.filter((x) => x.side === "hero" && x.templ !== "echo" && x.id !== u.id && dist(x.pos, u.pos) <= 1 && (x.down || x.hp < x.maxHp))) {
+      for (const o of view.units.filter((x) => x.side === "hero" && x.templ !== "echo" && !isSpiritTempl(x.templ) && x.id !== u.id && dist(x.pos, u.pos) <= 1 && (x.down || x.hp < x.maxHp))) {
         const whyO = why || (o.fallen ? `${o.name} has been down too long: only a revive will do.` : "");
         html += `<button class="abtn ${ti.cls} give" data-give="${o.id}" ${!whyO ? "" : "disabled"}${tipAttr(`<b>Tonic for ${o.name}</b><div class="tmeta">bonus action · ally beside you</div><div>${o.down ? `Pour a tonic into ${o.name}: back on their feet at 35 HP. Works on an ally who fell this round or last round.` : `Hand ${o.name} a tonic: heal 35.`}</div>` + (whyO ? `<div class="twhy">Not now: ${whyO}</div>` : ""))}><span class="tag">B</span>${ti.html}<span class="an" style="color:${HERO_COLOR[o.templ]}">Tonic → ${o.name.split(" ")[0]}</span><span class="ad ${o.down ? "why" : ""}">${o.down ? `<span style="color:#ffd25a">${o.fallen ? "fallen" : "get them up"}</span>` : "heal 35"}</span></button>`;
       }
@@ -1438,9 +1469,9 @@ function renderBottomInner() {
     html += `<div style="align-self:center;margin-left:8px;font-size:12px;color:var(--dim)">${u.name}: ${view.phase === "players" ? (me.role === "player" && mine.includes(u.id) ? "turn over" : "") : ""}</div>`;
   }
   // Stances (2026-12-22): they are not part of a turn, so a hero who has ended theirs can still set them.
-  const stance = view.phase === "players" && u.side === "hero" && u.templ !== "echo" && !u.down && (me.role === "dm" || mine.includes(u.id));
+  const stance = view.phase === "players" && u.side === "hero" && u.templ !== "echo" && !isSpiritTempl(u.templ) && !u.down && (me.role === "dm" || mine.includes(u.id));
   if (stance) {
-    const up = view.units.filter((x) => x.side === "hero" && x.templ !== "echo" && !x.down && x.hp > 0 && x.hiredLeft === undefined);
+    const up = view.units.filter((x) => isHeroV(x) && !x.down && x.hp > 0);
     const yes = up.filter((x) => x.flee).length;
     html += `<button class="abtn ${u.overwatch ? "armed" : ""}" id="owatch"${tipAttr(`<b>Overwatch</b><div class="tmeta">a stance · stays on until you turn it off</div><div>Hold your fire. Any attacks you have not used when your turn ends are kept for the hive's turn: when an enemy moves, comes out of the ground or attacks where you can reach it, you strike it at once with your plain attack. One blow for each enemy, until the attacks you held are gone.</div><div class="twhy" style="color:#ffe9a0">${u.overwatch ? `On. ${u.actions} attack${u.actions === 1 ? "" : "s"} held right now.` : "Off."}</div>`)}><span class="tag">${u.overwatch ? "on" : "off"}</span><span class="ico">👁</span><span class="an">Overwatch</span><span class="ad">${u.overwatch ? "holding attacks" : "strike what comes"}</span></button>`;
     html += `<button class="abtn ${u.flee ? "armed" : ""}" id="fleebtn"${tipAttr(`<b>Flee the fight</b><div class="tmeta">the whole party must agree · ${yes} of ${up.length} so far</div><div>Break off and run. When every hero still standing has called for it, the fight ends at once: each of them loses a quarter of their health on the way out, and the party drops a quarter of the gold and reagents this delve has brought in, plus 2 reagents from the pack. What is left is kept, and wounds stay as they are.</div>`)}><span class="tag">${yes}/${up.length}</span><span class="ico">🏃</span><span class="an">${u.flee ? "Stand fast" : "Flee"}</span><span class="ad">${u.flee ? "take it back" : "costs blood and loot"}</span></button>`;
@@ -1910,7 +1941,12 @@ function updateTip() {
     const prog = view.programs?.find((p) => p.id === u.id);
     if (prog) h += `<span style="color:#ffd27a">Announced: ${prog.slots.length ? prog.slots.map((sl, i) => `${i + 1} ${slotText(sl, me.role === "dm")}`).join(", ") : "nothing yet"}.</span><br/>`;
     const shape = kitOf(u).form;
-    if (shape) h += `<span style="color:#bfe8a0">${shape.name}${u.mounted ? ", riding Bill the Bird: flying" : ""}</span><br/>`;
+    if (shape) h += `<span style="color:#bfe8a0">${shape.name}</span><br/>`;
+    if (isSpiritTempl(u.templ)) {
+      const owner = view.units.find((o) => o.id === u.owner)?.name.split(" ")[0] ?? "its caller", ward = u.ward ? view.units.find((o) => o.id === u.ward)?.name : undefined, prey = u.prey ? view.units.find((o) => o.id === u.prey)?.name : undefined;
+      const strike = ABILITIES[t.abilities[0]]?.param;
+      h += `<span style="color:#9ff0dc">${escHtml(owner)}'s spirit: nobody steers it. Once a round it goes for ${ward ? `whatever comes within ${ABILITIES.sendPack.param.near} tiles of ${escHtml(ward)}, whom it guards` : prey ? `the ${escHtml(prey)} it was set on` : "the nearest enemy the party has seen"} and strikes${strike ? ` for ${strike.dmg} ${strike.type}${strike.more ? `, and up to ${strike.more} more enemies beside it` : ""} (DC ${strike.dc}: half, and slowed${strike.hold ? "; a failed save is held until the round ends" : ""})` : ""}: at once if it has not struck this round, otherwise when the party's turn ends.${u.until !== undefined ? ` It walks ${u.until - view.round <= 1 ? "this round only" : `${u.until - view.round} more rounds`}.` : ""} The hive can hurt it and kill it; healing mends it; it goes when ${escHtml(owner)} goes down.</span><br/>`;
+    }
     h += `<span class="sub">${shape ? shape.desc : t.desc}</span>`;
     // what a Vir can do, once its numbers are known (the DM always sees this; players after Scholar's Insight)
     if (u.side === "enemy" && u.exact && t.abilities.length) {
@@ -1949,18 +1985,7 @@ function updateTip() {
   if (view.room.charged?.some((pt) => pt.some((q) => q.x === hoverTile!.x && q.y === hoverTile!.y))) {
     h += `<div style="margin-top:5px;color:#8fd8ff">The air crackles here. When his side's next turn begins, lightning strikes this patch: ${CHARGE.dmg} lightning to everyone standing in it, his own too (DC ${CHARGE.dc} for half). It mends a sentinel, and it fuses open sand into glass.</div>`;
   }
-  // within reach of a spirit pack: say what that means
-  const packParam = ABILITIES.conjurePack?.param;
-  if (packParam && view.room.fx.some((f) => f.kind === "pack" && dist(f.pos, hoverTile!) <= packParam.reach)) {
-    h += `<div style="margin-top:5px;color:#9ff0dc">Muddle's spirit pack hunts here. A Vir that comes within ${packParam.reach} tile of the pack, or ends the hive's turn there, takes ${packParam.dmg} ${packParam.type} (DC ${packParam.dc} for half), once a round from each pack. It never bites the party and ignores egg sacs and machines.</div>`;
-  }
-  // within reach of an earth spirit
-  const elParam = ABILITIES.conjureElemental?.param;
-  const spirit = elParam ? view.room.fx.find((f) => f.kind === "elemental" && dist(f.pos, hoverTile!) <= elParam.reach) : undefined;
-  if (spirit) {
-    const held = spirit.held ? view.units.find((o) => o.id === spirit.held) : undefined;
-    h += `<div style="margin-top:5px;color:#e8c890">Muddle's earth spirit stands here${held ? `, holding ${held.name}` : ", hands empty"}. It seizes one Vir within ${elParam.reach} tile: ${elParam.dmg} ${elParam.type} and restrained (DC ${elParam.dc}: half, and free). Each time the hive's turn begins the Vir it holds strains to break out (DC ${elParam.dc}) or is crushed for ${elParam.hold}. It never touches the party.</div>`;
-  }
+
   // a hero's plant spell on this tile: say what it does, whatever else is here
   for (const kind of new Set(view.room.fx.filter((f) => f.pos.x === hoverTile!.x && f.pos.y === hoverTile!.y && ZONES[f.kind]).map((f) => f.kind))) {
     const left = Math.max(...view.room.fx.filter((f) => f.kind === kind && f.pos.x === hoverTile!.x && f.pos.y === hoverTile!.y).map((f) => f.turns));
@@ -2119,7 +2144,7 @@ function hintText(): { html: string; tone: "act" | "wait" | "" } {
   const stillToAct = (skip: string[] = []) => {
     const taken = v.lobby?.taken ?? {};
     // (the same units the server waits for before the hive moves: every standing party unit but echoes)
-    const left = v.units.filter((x) => x.side === "hero" && x.templ !== "echo" && !x.done && !x.down && !skip.includes(x.id));
+    const left = v.units.filter((x) => x.side === "hero" && x.templ !== "echo" && !isSpiritTempl(x.templ) && !x.done && !x.down && !skip.includes(x.id));
     const who = (id: string) => taken[id] ?? (ROSTER.includes(id) ? "no player" : "anyone"); // (Entheranax, while hired, is anyone's to move)
     return left.map((x) => `${escHtml(x.name)} <span style="opacity:.75">(${escHtml(who(x.id))})</span>`).join(", ");
   };
@@ -2227,7 +2252,7 @@ function aoeOf(u: ViewUnit, def: AbilityDef, center: Pos): NonNullable<Ui["aoe"]
   const blast = def.kind === "aoe" || def.kind === "aoeSelf";
   const helps = ["heal", "massHeal", "bless"].includes(def.kind);
   const color = blast ? DAMAGE_COLORS[def.param?.type] ?? "#ff7a32"
-    : def.kind === "pack" || def.kind === "packMove" ? "#7fe8d0" : def.kind === "elemental" ? "#e0b070" : def.kind === "zone" ? "#62c44c"
+    : def.kind === "callSpirit" ? (def.param?.spirit === "earthspirit" ? "#e0b070" : "#7fe8d0") : def.kind === "zone" ? "#62c44c"
     : def.kind === "lore" ? "#8ee8ff" : helps ? "#9fe88a" : "#ffe9a0";
   // a hero's blast burns friend and foe alike; the Vir's own blasts pass over the Vir
   const hero = u.side === "hero";

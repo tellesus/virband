@@ -2,8 +2,8 @@
 // It knows nothing of the machine it runs on. server/index.ts runs it on this PC (the saves folder, the `ws` library);
 // worker/index.ts runs it on Cloudflare (a Durable Object's storage and its sockets). Each hands it a Host.
 import {
-  applyAction, approveAdaptations, beginCombat, concedeRoom, dmAction, endDmPhase, endPlayersPhase, leaveDelve, liveHeroes, newGame, partyUnits,
-  nextRoom, retreatDelve, returnToLobby, startDelve, startSurface, unitById, visibleSet,
+  applyAction, approveAdaptations, beginCombat, concedeRoom, dmAction, endDmPhase, endPlayersPhase, isSpirit, leaveDelve, liveHeroes, newGame, partyUnits,
+  nextRoom, retireOldSpirits, retreatDelve, returnToLobby, startDelve, startSurface, unitById, visibleSet,
 } from "../shared/engine";
 import type { DmAction } from "../shared/engine";
 import {
@@ -206,6 +206,8 @@ export function createTable(host: Host): Table {
         if (d?.uses && u.uses[k] === undefined) u.uses[k] = d.uses;
       }
     }
+    // Muddle's spirits were effects on the board before 2026-12-29 and are creatures now: old ones go, and he has the castings back.
+    retireOldSpirits(game);
     const what = why === "import" ? "A saved game was loaded." : "The server restarted.";
     game.log.push(game.phase === "map" ? what + " The map is as you left it." : game.phase === "chart" ? what + " The chart is as you left it." : game.delve?.site ? what + " The fight resumes where it stopped." : what + " The delve resumes where it stopped.");
     console.log(`Resumed the ${game.phase === "map" ? "map" : game.phase === "chart" ? "chart" : "delve"} in progress (${game.room?.name ?? "between rooms"}, phase ${game.phase}).`);
@@ -970,7 +972,8 @@ export function createTable(host: Host): Table {
 
   function autoAdvance(events: GameEvent[]) {
     // (Entheranax, while the party has him, is waited for like any hero)
-    if (game.phase === "players" && liveHeroes(game).length > 0 && partyUnits(game).every((h) => h.done)) {
+    // (Muddle's spirits are not waited for: they go by themselves when the party's turn ends)
+    if (game.phase === "players" && liveHeroes(game).length > 0 && partyUnits(game).filter((h) => !isSpirit(h)).every((h) => h.done)) {
       const r = endPlayersPhase(game);
       events.push(...r.events);
     }

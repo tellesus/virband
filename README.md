@@ -642,44 +642,75 @@ Every hero can **Dash**: give up every attack left this turn (at least one) to m
   **Translocate** (a misty step, added 2026-12-05): a bonus action, **twice a delve** (the uses do not come back between rooms), to any
   open tile he can see within 6, whatever lies between. He keeps his attacks and his walk. It shakes off a hold (restrained, or sinking in
   quicksand), and he can step up onto a tall wall.
-- **Muddle** (mercenary) - gnome druid with a staff. As a gnome: **Thorn Whip** (3d6+6 at 6 tiles, and a hit drags the target 2 tiles toward him;
-  brutes come 1, bosses none), **Conjure Animals** (twice a room: a pack of spirit animals appears on a tile within 10 and stays for the whole room;
-  a second casting is a second pack), **Conjure Elemental** (once a room: an earth spirit, see below),
+- **Muddle** (mercenary) - gnome druid with a staff. 120 HP, DEF 16, speed 5. Reworked on 2026-12-29 to match Virband3D: his spirits are
+  creatures, and he has four shapes that each go into every other.
+  As a gnome: **Thorn Whip** (3d6+6 at 6 tiles, and a hit drags the target 2 tiles toward him; brutes come 1, bosses none; a hit also sets every
+  pack of his on that target, see below), **Conjure Animals** (twice a room), **Conjure Elemental** (once a room),
   **Plant Growth** (once a room: within 3 tiles for 4 rounds the Vir pay 3 movement a tile; it parts for the party),
-  **Forest Remedy** (bonus action, 2d8+8, three a room, gets the freshly downed up).
-  **The spirit pack** bites any Vir within 1 tile of it for 4d10 slashing (DC 16 for half): when it arrives, when a Vir comes within reach
-  (walking in, or dragged in by Thorn Whip or Titan Shove), and when the hive's turn ends. Each Vir is bitten once a round at most by each pack,
-  so a Vir between two packs is bitten twice.
-  **Send the Pack** (bonus action, in either shape) moves a pack to any tile within 10 that Muddle can see; with two out, the one nearer that tile goes.
-  A pack never bites the party, ignores egg sacs and the Heart's conduits, blocks nobody, and fades if Muddle goes down.
-  (It is the 2024 rules' Conjure Animals with the damage turned up a die.)
-  **The earth spirit** (Conjure Elemental, range 8) stays on the tile where it rises. It seizes the nearest Vir within 1 tile: 8d8 bludgeoning
-  and restrained in its grip (DC 16: half damage, and it slips away). Each time the hive's turn begins the Vir it holds strains to break out
-  (DC 16); if it fails it is crushed for 4d8 and stays held, for as long as that goes on. With its hands empty the spirit goes for the next Vir
-  that comes within 1 tile, or one beside it when the hive's turn begins: one Vir at a time, one try at each Vir a round. A Vir dragged or thrown
-  out of its reach is let go. It never touches the party, ignores egg sacs and conduits, and crumbles if Muddle goes down.
-  (The 2024 rules' Conjure Elemental with the book's dice; the half damage on a save is ours. Bosses save on a 4 or better, so it rarely holds one.)
-  **Wild Shape** (bonus action, twice a room) turns him into a **spider monkey**: speed 7, DEF 17, two **Monkey Lance** attacks a turn
-  (1d10+6 plus 1d8 piercing, 2 tiles of reach), and he climbs tall walls like Zaxon. No new spells as a monkey; the heal and Send the Pack still work.
-  As a monkey he can **Call Bill** (free): Bill the Bird carries him, so he flies over pits, rubble, quicksand, acid and traps, 3 tiles faster,
-  and can **Falcon Dive** twice a room: land beside an enemy up to 8 tiles away for 3d10+6 and knock it prone. **Gnome Again** (bonus action) changes him back;
-  he also changes back if he goes down. He has no character sheet behind him yet, so all of these numbers are a first pass.
+  **Forest Remedy** (bonus action, 2d8+8, three a room, in every shape; it gets the freshly downed up, and mends a spirit).
+  **A spirit pack** (Conjure Animals, a tile within 10) is a creature on the party's side: 45 HP, DEF 14, speed 8. The hive can attack it and
+  kill it (at 0 it is gone: it is never down), it blocks the hive's way like a hero, and healing mends it. Nobody steers it. Once a round it runs
+  at the nearest enemy the party has seen (one asleep counts 2 tiles farther off) and bites it and up to 2 more enemies beside the pack: 4d10
+  slashing each, with no roll to hit (DC 18: half, and slowed). It goes at once when it is called if it can reach something; after that, when
+  the party's turn ends, before the hive moves. Two packs at most: a third makes the one out longest leave. A pack does not show the party
+  anything, never goes for what the party has not seen, ignores egg sacs and machines, and the party's own blasts pass through it.
+  **Guard** (free, as often as he likes, in every shape, any distance): the nearer pack runs to a hero and keeps by them. A guarding pack goes
+  only for enemies within 3 tiles of that hero, and once a round, when an enemy beside the pack strikes the hero it guards (hit or miss), it
+  bites that one enemy. That answer is apart from its own turn, and Sutha's Sentinel does not answer the same blow.
+  A **Thorn Whip** that hits calls every pack off guard and sets it on the target until that is dead: a pack that has not bitten this round
+  goes at once, one that has goes next round.
+  **The earth spirit** (Conjure Elemental, a tile within 8) is a creature too: 90 HP, DEF 15, speed 4, heavy, and the hive does not single it
+  out. It walks for 3 rounds, the one it is called in included, and is gone as the fourth begins. Once a round it goes for the nearest enemy
+  the party has seen and strikes one beside it: 5d8 bludgeoning (DC 18: half, and slowed); on a failed save the enemy is also restrained until
+  the round ends. Thorn Whip and Guard are nothing to it.
+  Every spirit goes when Muddle goes down, and when the room is won.
+  **"Half, and slowed"**: every save against a druid's spell (the pack's bite, the earth spirit's fist, Bear Hug, Entangling Roots, Sunbeam)
+  that succeeds takes half damage and costs the enemy 2 tiles of movement on its next turn (or off the rest of this one, if it was struck
+  in the middle of it). One slow does not stack on another. Egg sacs and machines are not slowed.
+  **His shapes.** Each bar has a button for each of the other three: a bonus action, with no limit, and his health, statuses and uses stay as
+  they are. Held fast he can still change, but only where he stands. The tile has to hold the new shape (no bear on a tall wall, no gnome over a pit).
+  **The bear** (still wearing the hat): DEF 16, speed 6, heavy, two attacks a turn; blades, points and blows do a third less to him, and the
+  hive goes for him before anyone else. **Claws** (2d8+8 slashing) and **Bear Hug** (one attack, no roll: 3d8 bludgeoning, DC 18 for half and
+  slowed; if it fails he has hold of it, restrained for as long as he is up, a bear, and beside it; each time the hive's turn begins it
+  strains to get out, DC 18, and is free with its whole turn or crushed for 2d8 more; one at a time; bosses can be hugged, egg sacs and
+  machines cannot). *Leaving the bear* throws every enemy beside him back 2 tiles (heavy ones and bosses 1), the hugged one first.
+  **The spider monkey**: speed 7, DEF 17, two **Monkey Lance** attacks a turn (1d10+6 plus 1d8 piercing, 2 tiles of reach), and he climbs
+  tall walls like Zaxon. *Leaving the monkey* is a free leap over anything: a free tile he can see within 4, or his own to stay.
+  **On Bill the Bird**: speed 10, DEF 17, flying over pits, rubble, quicksand, acid, traps and open sand, with the lance and **Falcon Dive**
+  (twice a room: land beside an enemy up to 8 tiles away for 3d10+6 and knock it prone). *Leaving Bill*, he is set down on a free tile
+  within 5, or where he is. If he goes down in any shape he is a gnome on solid ground.
+  He has no character sheet behind him, so these numbers are Virband3D's (its handoff note of 2026-12-29).
 - **Borc** (mercenary) - firbolg druid in robes with a great cloud of green hair, and the best healer in the game. 130 HP, DEF 15, speed 6.
-  **Silver Beam** (at will, 12 tiles): 2d8 force + 2d8 radiant on one foe.
-  **Rejuvenation** (bonus action, four a room): an ally within 10 heals 12 at the end of each round for 3 rounds.
+  Reworked on 2026-12-29 with Muddle: he makes his friends hit harder, and Lifebloom took the place of Rejuvenation.
+  **Silver Beam** (at will, 12 tiles): 2d8 force + 2d8 radiant on one foe. A hit leaves it **moonlit** (3 worse on its saves until the round
+  ends, so it goes before Roots, a Bear Hug or a Fireball) and **marked**: the next friend to hit it does 2d8 more, which spends the mark
+  (a miss does not; Borc's own hits do not; it waits until the end of the next round).
+  **Living Weapon** (bonus action, four a room, a friend within 10 or himself): for this round and the next every attack of theirs that hits does 1d8 more.
+  **Lifebloom** (bonus action, three a room, a friend within 10 or himself): a flower waits on them for 4 rounds, and they have +2 defense
+  while it does. When damage leaves them standing below 40% of their health (39% bursts it, exactly 40% does not) it bursts at once: 3d8+10
+  healing, half as much again if Borc is a tree at that moment. It does not stop the blow that drops them, cannot be put on somebody who is
+  down, and does nothing if the wait runs out. One flower to a hero: casting it again starts the wait afresh.
   **Regrowth** (action, three a room): 4d8+12 now and 6 a round for 3 rounds; it gets a freshly downed ally up.
-  The two trickles stack with each other; recasting one refreshes it. A trickle only mends the standing: it ends when its hero goes down and
-  cannot raise anyone. A hero with one wears a breathing green ring and a "+N" by their health bar, and their card says what is running.
-  **Entangling Roots** (action, three a room, 10 tiles, DC 17): 3d8 piercing and restrained for 2 rounds, and 3d8 more each time the hive's turn
-  begins while the roots hold; on a save, half damage and no hold. Not on egg sacs or machines.
+  A trickle only mends the standing: it ends when its hero goes down and cannot raise anyone. A hero with one wears a breathing green ring
+  and a "+N" by their health bar, and their card says what is running.
+  **Entangling Roots** (action, three a room, 10 tiles, DC 19): 3d8 piercing and restrained for 2 rounds, and 3d8 more each time the hive's turn
+  begins while the roots hold; on a save, half damage, no hold, and slowed. Every hit by a friend on what his roots hold does 1d6 more.
+  Not on egg sacs or machines.
   **Tree of Life** (bonus action, twice a room) roots him as a tree: every heal he casts is half as much again (a trickle keeps the bonus it was
-  cast with), DEF 17, speed 3, and no Silver Beam or Sunbeam. Roots, both heals and Recycle still work, and the tree alone has
+  cast with), DEF 17, speed 3, and no Silver Beam or Sunbeam. Friends within 2 tiles of the tree do 1d6 more with every hit, and heal 5
+  at the end of each round if they are up and hurt. Roots, Living Weapon, Lifebloom, Regrowth and Recycle still work, and the tree alone has
   **Tranquility** (once a room): he and every ally within 4 tiles heal 3d8, half as much again. **Walk Again** (bonus action) changes him back.
+  **What the druids add to a hit** (Living Weapon, the tree, the roots, the mark) is rolled as extra dice on a hero's attack that hits, all
+  four together if they all apply, and doubled on a critical hit (doubled, never tripled). Spells that ask for a save, and the spirits'
+  strikes, take none of it. The dice behind the log line say which was which.
   **Sunbeam** (action, once a delve): a beam of sunlight three tiles wide from him to the far wall, in one of four directions: 5d8 radiant and
-  5d8 fire to every Vir in it (DC 18 for half). It passes over the party without harm, burns egg sacs to ash (nothing hatches), and each of its
+  5d8 fire to every Vir in it (DC 20: half, and slowed). It passes over the party without harm, burns egg sacs to ash (nothing hatches), and each of its
   three lanes stops at its own rock. Aim it by moving the mouse over a lane: the outline shows what burns as far as the party has explored, and the beam carries on through any dark beyond, to the wall.
   **Recycle** (bonus action, once a delve): roll 1d6; that many of the reagents the party holds (never more than it holds) each stretch into two.
   The extra ones are reagents like any other, on the delve's report too. He needs at least one in the pack.
+  (A fight saved before 2026-12-29 still loads: Muddle's old spirits are taken off the board with the castings given back, a Rejuvenation
+  still running runs out as it would have, and the old buttons, Wild Shape, Call Bill, Gnome Again and Rejuvenation, are still known to the
+  game though they are on no bar.)
   *Once a delve* means what it says: spent in room one, still spent in room four. On the hive map every hex's fight is a delve of its own, so there
   both come back each time the party goes in somewhere. He cannot raise the long fallen; that is still Zidrani's Last Page. He has no character
   sheet behind him, so every number is a first pass.
@@ -764,10 +795,15 @@ and an ability that needs two targets (Hurl) sends the unit in `targetUnit` and 
 Her second set (2026-12-27) adds: statuses she puts on herself or a target that the attack code reads (`heedless` in `hitBonus`, `blooded` beside `rend`);
 `shrugOff` (which also asks for the sound `unstoppable`; Stuck In asks for `stuckIn` in `kill`), run whenever an action has been settled, which is how Unstoppable takes off whatever was just put on her without every source of
 fear or restraint having to know about her; and Stuck In, which is answered in `kill`.
-Plant Growth is the `ZONES` block in `shared/data.ts` (movement cost), with its size and duration on the ability. The spirit pack's damage,
-save and reach are on the Conjure Animals ability in the same file (its `uses` is how many packs he may have), and the earth spirit's
-are on the Conjure Elemental ability. A spell that leaves something on the board which acts for its caster is an `Fx` with `by` set:
-see `packBite`, `elementalSeize` and `elementalTurn` in `shared/engine.ts`.
+Plant Growth is the `ZONES` block in `shared/data.ts` (movement cost), with its size and duration on the ability.
+Muddle's kit (2026-12-29) shows how a hero has creatures of his own and several shapes. A spirit is a template with the tag `spirit`
+(`spiritpack`, `earthspirit`) whose one ability is its strike; Conjure Animals and Conjure Elemental (kind `callSpirit`) say which template,
+how many at once and for how many rounds. A spirit is on the party's side but is no hero (`isSpirit`, and `isHero` leaves it out): nobody
+is sent its turn, it gives no sight, and `spiritsTurn` plays it when the party's turn ends (`spiritAct`, `spiritTarget`, `spiritStrike` in
+`shared/engine.ts`). His shapes are `forms` on his template; a form can carry `resist`, `threat` and `ridden` (the kit he has while
+something carries him), and the twelve buttons are made from the `MUDDLE_SHAPE` table. What a save that succeeds does to an enemy is
+`hobble`; a hold that lasts until something lets go (Bear Hug) is `grabBy` with `release` and `loosen`; and the dice a hero's hit gains
+from Borc are all in `gifts`.
 
 ## Dev
 - New to the code? Start with `AGENTS.md`: how the code fits together, the copies of the game and how to test without
@@ -779,7 +815,8 @@ see `packBite`, `elementalSeize` and `elementalTurn` in `shared/engine.ts`.
 - Auto-acting minions wade through quicksand or acid when it is the only way to the party, and still take a dry way round when one is close.
 - `npx tsx scripts/balancetest.ts` checks the balance rules one by one (attacks, heal window and revive, sneak attack, traps, budget, treasure, brood ceiling).
 - `npx tsx scripts/soundaudit.ts` lists what still has no recording in `sounds/`: abilities, monsters' deaths and roars, and every sound the code asks for by name.
-- `npx tsx scripts/borctest.ts` checks Borc rule by rule (trickles, the tree, Roots, Sunbeam, Recycle, once-a-delve) and has bots play delves with him.
+- `npx tsx scripts/borctest.ts` checks Borc rule by rule (Regrowth's trickle, the tree and what it mends, Lifebloom, Living Weapon, the dice he adds to a friend's hit told exactly from the seeded dice, the silver mark, Roots, Sunbeam, Recycle, once-a-delve) and has bots play delves with him.
+- `npx tsx scripts/muddletest.ts` checks Muddle rule by rule (his four bars, a spirit pack as a creature, how a spirit takes its turn and what it will not go for, Guard and Thorn Whip, the earth spirit's three rounds, the bear and his hug, every change of shape and what leaving each one does, and a save from before 2026-12-29 loading with the old spirits on the board).
 - `npx tsx scripts/suthatest.ts` checks Sutha rule by rule (the sword against thin armour, Rage, the leap, Hurl at enemies, floors, walls, pits and sand, Sentinel, Relentless, Heedless Attack, Whirling Teeth, Stuck In, Unstoppable, Blood in the Water, Absolutely Not, Get Out Here) and has bots play delves with her.
 - `npx tsx scripts/growthtest.ts` checks boons and relics: every boon and relic one by one in a bare room, the whole flow on a map, and that
   a map charted without them is unchanged. `maptest.ts` also plays its bot expeditions a second time with them switched on.

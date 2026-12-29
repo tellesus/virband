@@ -1,5 +1,5 @@
 import type { Campaign, Chart, ChartLane, Game, Item, Pos, Trap, Fx, Phase, Unit, HeroStats, HexKind, LoreCard, MapHex, MapPath, Overworld, Instr, SeaKind } from "./types";
-import { ABILITIES, ADAPTATIONS, ENTHERANAX, OUTCROP_BOSSES, SPAWNABLE, TEMPLATES, headsOf, siteRoster } from "./data";
+import { ABILITIES, ADAPTATIONS, ENTHERANAX, OUTCROP_BOSSES, SPAWNABLE, TEMPLATES, headsOf, kitOf, siteRoster } from "./data";
 import { adaptationBonus, alive, isHero, outcropFight, visibleSet, conduits, surgeIn, DEVICE, lichOf, wavesOf, waveIn, expeditionMap, SEA_RULES, DICE_MARK } from "./engine";
 import { HIVE_BOONS, hiveBoonBlocked, hiveCharges, hiveHas, hiveMods, hiveOwed } from "./hive";
 import { CHART_PLAN, DUNGEONS, PLACE_INFO, TRAVEL_INFO, canLand, chartMoves, daysToGeneration, dragonOffer, hasLanes, placeLook, tripBetween } from "./chart";
@@ -57,6 +57,10 @@ export interface ViewUnit {
   isObject?: boolean;
   form?: string; // a shape other than its own (see `forms` on the template)
   mounted?: boolean;
+  /** One of Muddle's spirits: the hero it guards, what a Thorn Whip set it on, and the round at whose start it goes (an earth spirit). */
+  ward?: string;
+  prey?: string;
+  until?: number;
   tags: string[];
   /** Heals over time on this unit (Borc's Rejuvenation and Regrowth): what, how much at the end of each round, for how many more rounds. */
   hots?: { id: string; name: string; amt: number; turns: number }[];
@@ -450,7 +454,12 @@ export function makeView(g: Game, role: "dm" | "player" | "spectator", heroId?: 
     if (isDm && u.raysUsed?.length) vu.raysUsed = [...u.raysUsed];
     if (exact) {
       vu.def = u.def; vu.atk = u.atk; vu.save = u.save; vu.resist = { ...u.resist };
+      // (what its present shape shrugs off as well: Muddle the bear)
+      for (const [k, m] of Object.entries(kitOf(u).form?.resist ?? {})) vu.resist[k] = (vu.resist[k] ?? 1) * m;
     }
+    if (hero && u.ward) vu.ward = u.ward;
+    if (hero && u.prey) vu.prey = u.prey;
+    if (hero && u.until !== undefined) vu.until = u.until;
     if (hero || isDm) vu.uses = { ...u.uses };
     if (u.hots?.length) vu.hots = u.hots.map((h) => ({ id: h.id, name: ABILITIES[h.id]?.name ?? h.id, amt: h.amt, turns: h.turns }));
     if (hero && u.granted?.length) vu.granted = [...u.granted];

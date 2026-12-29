@@ -127,6 +127,7 @@ const ALSO_SOUNDS: Record<string, string[]> = {
   lightningBreath: ["eldritchblast"], wyrmlingBreath: ["lightningBreath", "eldritchblast"], fanaticBreath: ["lightningBreath", "eldritchblast"], relicGlass: ["lightningBreath", "eldritchblast"],
   sandflight: ["sandDive", "burrow"], koboldSnare: ["snare"], callEntheranax: ["spawn-hydra"],
   auditorBite: ["hydraBite", "bite"], // the Auditor's Maw closes like the hydra's jaws
+  packBite: ["maul", "bite"], stoneFist: ["elemental", "thud"], bearClaw: ["claw"], bearHug: ["maul"], // Muddle's spirits and his bear (2026-12-29)
 };
 export function kinOf(templ: string | undefined): Kin {
   const tg = TEMPLATES[templ ?? ""]?.tags ?? [];
@@ -449,10 +450,7 @@ export function playEvents(events: any[], units: ViewUnit[]) {
       case "sfx": // a sound the engine asks for by name (an ability flourish, a trap); silent without a recording
         sfxAt(e.name, at, e.special); // `special`: a more exact recording tried first (Recycle over the tonic, Tree of Life over the shape change)
         break;
-      case "pack": // the spirit pack arrives somewhere: a ring where it lands, and a swish when it was sent from elsewhere
-        R.fx.push({ kind: "ring", x: e.to.x, y: e.to.y, start: at, dur: 650, color: "#7fe8d0", r: 1.6 });
-        if (e.from) sfxAt("whiff", at);
-        break;
+
       case "ping": // "look here" from a player or the DM: rings, a bright tile and their name, for a few seconds
         R.fx.push({ kind: "ping", x: e.pos.x, y: e.pos.y, start: at, dur: 3400, color: HERO_COLOR[e.hero] ?? "#ffe9a0", label: String(e.by ?? "") });
         sfxAt("ping", at);
@@ -852,7 +850,9 @@ export const CONDUIT_LOOK: Record<string, { color: string; glyph: string }> = {
 const DRAWN_LOOKS = new Set(["muddle_monkey", "muddle_mounted", "borc_tree"]);
 /** Which picture in the art folder stands for a unit. */
 // (pictures are stored by lower-case file name: gunCrew.jpg is "guncrew")
-const artKey = (templ: string) => (templ === "echo" ? "knife" : CONDUIT_LOOK[templ] ? "conduit" : templ.toLowerCase());
+// (Muddle's spirits keep the pictures they had when they were marks on the floor: pack.jpg and elemental.jpg)
+const SPIRIT_ART: Record<string, string> = { spiritpack: "pack", earthspirit: "elemental" };
+const artKey = (templ: string) => (templ === "echo" ? "knife" : CONDUIT_LOOK[templ] ? "conduit" : SPIRIT_ART[templ] ?? templ.toLowerCase());
 /**
  * A unit in another shape has its own picture: `<hero>_<form>` (muddle_monkey), or `<hero>_mounted` while something
  * carries it (muddle_mounted). Without that file the hero's ordinary picture is used.
@@ -2028,6 +2028,7 @@ const STATUS_COL: Record<string, string> = {
   withdrawal: "#c8a040", burning: "#ff7a3a", slowed: "#7fd0ff", restrained: "#d9a8ff", frightened: "#ff8ad8", corroded: "#9be04a", guided: "#fff3a8",
   asleep: "#9bb8ff", charmed: "#e79bff", gazed: "#9be04a", frenzied: "#ff5a3a", raging: "#ff5a3a", heedless: "#ff8a5a", blooded: "#e04848",
   blessed: "#ffe066", haste: "#fff07a", frostbitten: "#9bdcff", blinded: "#c9b38a", prone: "#aaa", challenged: "#ffd25a", sunk: "#c9a060", revealed: "#8ee", rooted: "#8fe060",
+  livingWeapon: "#9be04a", lifebloom: "#ffb0d8", moonlit: "#cfe0ff", marked: "#f4f8ff", grabbed: "#c9a060",
 };
 
 export function draw(cv: HTMLCanvasElement, view: View | null, ui: Ui, t: number, dpr: number) {
@@ -2123,26 +2124,6 @@ export function draw(cv: HTMLCanvasElement, view: View | null, ui: Ui, t: number
         ctx.strokeStyle = "#1d5a22"; ctx.lineWidth = 1;
         ctx.beginPath(); ctx.moveTo(lx - Math.cos(rot) * ts * 0.15, ly - Math.sin(rot) * ts * 0.15); ctx.lineTo(lx + Math.cos(rot) * ts * 0.15, ly + Math.sin(rot) * ts * 0.15); ctx.stroke();
       }
-      ctx.restore();
-    } else if (f.kind === "pack") {
-      // a spirit pack's hunting ground: the tiles within its reach glow, so it is plain who it can bite
-      const k = 0.5 + 0.5 * Math.sin(t / 520);
-      ctx.fillStyle = `rgba(110,235,205,${0.07 + 0.05 * k})`;
-      ctx.fillRect(px - ts, py - ts, ts * 3, ts * 3);
-      ctx.save();
-      ctx.strokeStyle = `rgba(140,245,220,${0.45 + 0.25 * k})`; ctx.lineWidth = Math.max(1.5, ts * 0.045);
-      ctx.setLineDash([ts * 0.22, ts * 0.16]); ctx.lineDashOffset = -t / 60;
-      ctx.strokeRect(px - ts + 1, py - ts + 1, ts * 3 - 2, ts * 3 - 2);
-      ctx.restore();
-    } else if (f.kind === "elemental") {
-      // an earth spirit's reach: cracked, glowing ground round where it stands
-      const k = 0.5 + 0.5 * Math.sin(t / 640);
-      ctx.fillStyle = `rgba(225,165,85,${0.07 + 0.04 * k})`;
-      ctx.fillRect(px - ts, py - ts, ts * 3, ts * 3);
-      ctx.save();
-      ctx.strokeStyle = `rgba(240,190,110,${0.5 + 0.25 * k})`; ctx.lineWidth = Math.max(1.5, ts * 0.045);
-      ctx.setLineDash([ts * 0.3, ts * 0.12]);
-      ctx.strokeRect(px - ts + 1, py - ts + 1, ts * 3 - 2, ts * 3 - 2);
       ctx.restore();
     }
   }
@@ -2564,88 +2545,22 @@ export function draw(cv: HTMLCanvasElement, view: View | null, ui: Ui, t: number
       ctx.fillText(marks, cx - ts * 0.3, cy - ts * 0.3);
     }
     if (view.role === "dm" && u.side === "enemy" && u.ambush) { ctx.fillStyle = "#c8a0ff"; ctx.font = `${Math.floor(ts * 0.22)}px Cinzel, Georgia`; ctx.textAlign = "center"; ctx.fillText("ambush", cx, cy + ts * 0.5); }
-    if (ui.sel !== u.id && !u.done && u.side === "hero" && view.phase === "players" && !down && u.templ !== "echo") {
+    if (ui.sel !== u.id && !u.done && u.side === "hero" && view.phase === "players" && !down && u.templ !== "echo" && !u.tags.includes("spirit")) {
       ctx.fillStyle = "#ffd25a"; ctx.beginPath(); ctx.arc(cx + ts * 0.35, cy - ts * 0.35, ts * 0.06, 0, TAU); ctx.fill();
     }
   }
-  // Spirit packs (Muddle's Conjure Animals) are drawn over the units: ghostly, so whatever stands under one still shows.
-  for (const f of room.fx) {
-    if (f.kind !== "pack") continue;
-    const cx = f.pos.x * ts + ts / 2, cy = f.pos.y * ts + ts / 2 + Math.sin(t / 600) * ts * 0.03;
-    const im = ART.get("pack");
+  // Muddle's spirits are units like any other since 2026-12-29. A pack that guards is tied to its hero by a faint
+  // thread, so it is plain whom it keeps.
+  for (const s of view.units) {
+    if (!s.ward || s.down) continue;
+    const w = view.units.find((o) => o.id === s.ward && !o.down);
+    if (!w) continue;
+    const a = displayPos(s, t), b = displayPos(w, t);
     ctx.save();
-    const glow = ctx.createRadialGradient(cx, cy, ts * 0.1, cx, cy, ts * 0.85);
-    glow.addColorStop(0, "rgba(130,245,215,0.34)"); glow.addColorStop(1, "rgba(130,245,215,0)");
-    ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(cx, cy, ts * 0.85, 0, TAU); ctx.fill();
-    if (im) {
-      const rr = ts * 0.56, sq = Math.min(im.naturalWidth, im.naturalHeight);
-      ctx.globalAlpha = 0.42 + 0.08 * Math.sin(t / 380); // faint enough that whatever stands under the pack still shows
-      ctx.beginPath(); ctx.arc(cx, cy, rr, 0, TAU); ctx.clip();
-      ctx.drawImage(im, (im.naturalWidth - sq) / 2, (im.naturalHeight - sq) / 2, sq, sq, cx - rr, cy - rr, rr * 2, rr * 2);
-    } else {
-      // no picture: three pale shapes loping round the middle
-      ctx.globalAlpha = 0.8;
-      for (let i = 0; i < 3; i++) {
-        const a = t / 700 + (i * TAU) / 3, wx = cx + Math.cos(a) * ts * 0.24, wy = cy + Math.sin(a) * ts * 0.18;
-        ctx.fillStyle = "#c8fff0";
-        ctx.beginPath(); ctx.ellipse(wx, wy, ts * 0.16, ts * 0.09, a + Math.PI / 2, 0, TAU); ctx.fill();
-        ctx.beginPath(); ctx.arc(wx + Math.cos(a + Math.PI / 2) * ts * 0.15, wy + Math.sin(a + Math.PI / 2) * ts * 0.15, ts * 0.065, 0, TAU); ctx.fill();
-      }
-    }
+    ctx.strokeStyle = `rgba(140,245,220,${0.35 + 0.15 * Math.sin(t / 420)})`; ctx.lineWidth = Math.max(1.5, ts * 0.035);
+    ctx.setLineDash([ts * 0.14, ts * 0.12]); ctx.lineDashOffset = -t / 70;
+    ctx.beginPath(); ctx.moveTo(a.x * ts + ts / 2, a.y * ts + ts / 2); ctx.lineTo(b.x * ts + ts / 2, b.y * ts + ts / 2); ctx.stroke();
     ctx.restore();
-    ctx.strokeStyle = "rgba(150,250,225,0.8)"; ctx.lineWidth = Math.max(1.5, ts * 0.04);
-    ctx.beginPath(); ctx.arc(cx, cy, ts * 0.56, 0, TAU); ctx.stroke();
-    // wisps circling at the edge of its reach
-    for (let i = 0; i < 5; i++) {
-      const a = t / 900 + (i * TAU) / 5, wx = cx + Math.cos(a) * ts * 1.28, wy = cy + Math.sin(a) * ts * 1.28;
-      const wg = ctx.createRadialGradient(wx, wy, 0, wx, wy, ts * 0.16);
-      wg.addColorStop(0, "rgba(190,255,235,0.85)"); wg.addColorStop(1, "rgba(130,245,215,0)");
-      ctx.fillStyle = wg; ctx.beginPath(); ctx.arc(wx, wy, ts * 0.16, 0, TAU); ctx.fill();
-    }
-  }
-  // Earth spirits (Muddle's Conjure Elemental): a figure of rock standing in its tile, and its grip on whatever it holds.
-  for (const f of room.fx) {
-    if (f.kind !== "elemental") continue;
-    const cx = f.pos.x * ts + ts / 2, cy = f.pos.y * ts + ts / 2;
-    const held = f.held ? view.units.find((o) => o.id === f.held && o.hp > 0) : undefined;
-    const breathe = Math.sin(t / 700) * ts * 0.015;
-    if (held) {
-      // an arm of stone and root from the spirit to its catch, and a clamp round the catch
-      const hx = held.pos.x * ts + ts / 2, hy = held.pos.y * ts + ts / 2;
-      ctx.save();
-      ctx.lineCap = "round";
-      ctx.strokeStyle = "rgba(20,12,6,0.85)"; ctx.lineWidth = Math.max(5, ts * 0.2);
-      ctx.beginPath(); ctx.moveTo(cx, cy - ts * 0.1); ctx.quadraticCurveTo((cx + hx) / 2, (cy + hy) / 2 - ts * 0.35, hx, hy); ctx.stroke();
-      ctx.strokeStyle = "#8a6a44"; ctx.lineWidth = Math.max(3, ts * 0.13);
-      ctx.beginPath(); ctx.moveTo(cx, cy - ts * 0.1); ctx.quadraticCurveTo((cx + hx) / 2, (cy + hy) / 2 - ts * 0.35, hx, hy); ctx.stroke();
-      ctx.strokeStyle = `rgba(240,190,110,${0.7 + 0.3 * Math.sin(t / 230)})`; ctx.lineWidth = Math.max(2.5, ts * 0.07);
-      ctx.beginPath(); ctx.arc(hx, hy, ts * 0.47, 0, TAU); ctx.stroke();
-      ctx.restore();
-    }
-    const im = ART.get("elemental");
-    ctx.save();
-    const glow = ctx.createRadialGradient(cx, cy, ts * 0.1, cx, cy, ts * 0.8);
-    glow.addColorStop(0, "rgba(240,180,90,0.3)"); glow.addColorStop(1, "rgba(240,180,90,0)");
-    ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(cx, cy, ts * 0.8, 0, TAU); ctx.fill();
-    if (im) {
-      const rr = ts * 0.56, sq = Math.min(im.naturalWidth, im.naturalHeight);
-      ctx.globalAlpha = 0.62; // whatever stands in the spirit's own tile still shows through
-      ctx.beginPath(); ctx.arc(cx, cy, rr, 0, TAU); ctx.clip();
-      ctx.drawImage(im, (im.naturalWidth - sq) / 2, (im.naturalHeight - sq) / 2, sq, sq, cx - rr, cy - rr, rr * 2, rr * 2);
-    } else {
-      // no picture: a hunched figure of boulders with ember eyes
-      ctx.globalAlpha = 0.82;
-      const rock = (x: number, y: number, rx: number, ry: number, col: string) => { ctx.fillStyle = col; ctx.strokeStyle = "#1a1008"; ctx.lineWidth = Math.max(1, ts * 0.03); ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, TAU); ctx.fill(); ctx.stroke(); };
-      rock(cx, cy + ts * 0.12 + breathe, ts * 0.3, ts * 0.26, "#6a5238");
-      rock(cx - ts * 0.3, cy + ts * 0.02 - breathe, ts * 0.13, ts * 0.2, "#7a6044");
-      rock(cx + ts * 0.3, cy + ts * 0.02 - breathe, ts * 0.13, ts * 0.2, "#7a6044");
-      rock(cx, cy - ts * 0.2 + breathe, ts * 0.17, ts * 0.15, "#8a6e4c");
-      ctx.fillStyle = "#ffcf7a";
-      ctx.beginPath(); ctx.arc(cx - ts * 0.06, cy - ts * 0.21 + breathe, ts * 0.03, 0, TAU); ctx.arc(cx + ts * 0.06, cy - ts * 0.21 + breathe, ts * 0.03, 0, TAU); ctx.fill();
-    }
-    ctx.restore();
-    ctx.strokeStyle = "rgba(240,190,110,0.85)"; ctx.lineWidth = Math.max(1.5, ts * 0.04);
-    ctx.beginPath(); ctx.arc(cx, cy, ts * 0.56, 0, TAU); ctx.stroke();
   }
   // ghosts (dying units)
   for (let i = R.ghosts.length - 1; i >= 0; i--) {

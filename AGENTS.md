@@ -6,7 +6,7 @@ and across the Dune Sea, and the DM spends a budget on what they meet. It is a p
 
 This file says how the code fits together, how to test without harming a game somebody is playing, the working
 rules, and why some things are the way they are. What every rule does is in `README.md`. Last checked against the
-code on 2026-12-27.
+code on 2026-12-28.
 
 ## Where things are
 
@@ -90,7 +90,7 @@ through it, with Borc's and Sutha's kits as worked examples.
 ## Checking your work
 
     npx tsc --noEmit -p .          types
-    npm test                       every scripts/*test.ts and servertest.mjs (20 scripts)
+    npm test                       every scripts/*test.ts and servertest.mjs (21 scripts)
     npm run build                  the page, into dist/
     npx tsx scripts/artaudit.ts    pictures the game asks for and does not have
     npx tsx scripts/soundaudit.ts  sounds the game asks for and does not have
@@ -102,9 +102,15 @@ out for the wrong reason or that a sound did not play. The list of what each tes
 
 ## Working rules
 
-- **Commit only when the DM asks. Never push without the DM's yes for that push.**
-- **Putting the game online (`npm run cloud:deploy`, `cloud:push`) needs the DM's yes each time.** Players who are
-  connected drop for a moment, and a push replaces the online saves.
+- **Commit only when the DM asks. A commit the DM asks for is also pushed to GitHub and put online** with
+  `npm run cloud:deploy`. The DM said so on 2026-12-28: "When we commit you can also push and deploy." A push or a
+  deploy with no commit asked for still needs the DM's yes.
+- **Around a deploy:** first `npm run cloud:pull` (a copy of the online saves, in `saves/cloud-backups/`) and
+  `npm run check`. Afterwards pull again and compare the two copies: the campaign and the lore should be the same,
+  and the fight should differ only by a log line saying the server restarted. Players who are connected drop for a
+  moment.
+- **`npm run cloud:push` needs the DM's yes each time.** It puts this PC's saves in place of the online ones. What
+  the DM said on 2026-12-28 was about deploying; it was not said of this.
 - Stop only programs you started. If a running game needs a restart to pick up a change, ask.
 - Creatures are the game's own. No other game's signature monsters, by name or by look (the beholder became the Vir
   Auditor for this reason). Rules and ability text are written in our own words.

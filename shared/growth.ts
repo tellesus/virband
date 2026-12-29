@@ -52,9 +52,9 @@ export const MOD_NOTES: Record<string, string> = {
   hasteTurns: "Hasten lasts this many rounds longer",
   aura: "the protective aura reaches this many tiles farther",
   carefulFire: "Tome-Fireball leaves the party unharmed",
-  packDice: "a spirit pack bites for this many more dice",
-  elementals: "this many more earth spirits can stand at once",
-  rejuvTurns: "Rejuvenation lasts this many rounds longer",
+  packDice: "a spirit pack bites for this many more dice, and has 15 more health for each",
+  elementals: "this many more earth spirits can walk at once",
+  rejuvTurns: "Lifebloom waits this many rounds longer, and heals 1d8 more",
   treeSpeed: "this much faster as a Tree of Life",
   rageTurns: "Sutha's Rage lasts this many rounds longer",
   rend: "the shark-tooth sword does this much more for each point of thin armour",
@@ -91,11 +91,12 @@ export const BOONS: BoonDef[] = [
   { id: "zi_mass", hero: "zidrani", name: "Second Chapter", text: "Mass Healing Chapter twice a room (once before).", uses: { massHeal: 1 }, abilities: ["massHeal"] },
   { id: "zi_bolt", hero: "zidrani", name: "Bright Pages", text: "5 Guiding Bolts a room (3 before).", uses: { guidingBolt: 2 }, abilities: ["guidingBolt"] },
   // ---- Muddle
-  { id: "m_pack", hero: "muddle", name: "Bigger Pack", text: "Spirit packs bite for 5d10 (4d10 before).", mods: { packDice: 1 }, abilities: ["conjurePack", "sendPack"] },
-  { id: "m_elemental", hero: "muddle", name: "Second Spirit", text: "Conjure Elemental twice a room (once before), and two earth spirits can stand at once.", uses: { conjureElemental: 1 }, mods: { elementals: 1 }, abilities: ["conjureElemental"] },
+  { id: "m_pack", hero: "muddle", name: "Bigger Pack", text: "Spirit packs bite for 5d10 (4d10 before) and have 60 health (45 before).", mods: { packDice: 1 }, abilities: ["conjurePack", "sendPack"] },
+  { id: "m_elemental", hero: "muddle", name: "Second Spirit", text: "Conjure Elemental twice a room (once before), and two earth spirits can walk at once.", uses: { conjureElemental: 1 }, mods: { elementals: 1 }, abilities: ["conjureElemental"] },
   { id: "m_dive", hero: "muddle", name: "Bill's Stoop", text: "Falcon Dive 3 times a room (2 before).", uses: { falconDive: 1 }, abilities: ["falconDive"] },
   // ---- Borc
-  { id: "b_rejuv", hero: "borc", name: "Long Bloom", text: "Rejuvenation mends for 4 rounds (3 before).", mods: { rejuvTurns: 1 }, abilities: ["rejuvenation"] },
+  // (the id and the mod's name are from when this lengthened Rejuvenation: ids are what a save holds)
+  { id: "b_rejuv", hero: "borc", name: "Long Bloom", text: "Lifebloom waits 6 rounds (4 before) and heals 1d8 more.", mods: { rejuvTurns: 2 }, abilities: ["lifebloom"] },
   { id: "b_tree", hero: "borc", name: "Walking Tree", text: "As a Tree of Life he moves at speed 5 (3 before).", mods: { treeSpeed: 2 }, abilities: ["treeForm"] },
   { id: "b_sun", hero: "borc", name: "Second Sunrise", text: "Sunbeam twice a fight (once before).", uses: { sunbeam: 1 }, abilities: ["sunbeam"] },
   // ---- Sutha

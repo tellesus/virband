@@ -397,3 +397,17 @@ Same conversation, one more sheet, for Heedless Attack, Whirling Teeth, Get Out 
 
 - The sheet came back 1536 by 1024, six clean squares, in under a minute. The sixth (a sprint through falling Vir, meant for
   Stuck In) has no button to go on and was not kept.
+
+## Muddle's bear and the druids' new buttons (2026-12-29)
+
+Nothing was generated for these. They were copied from the sister project, Virband3D (`art-src/ui/out/`), whose handoff note of
+2026-12-29 says they are free to copy; the prompts that made them are in that project. Nothing was resized or repainted.
+
+| File here | File there |
+|---|---|
+| `muddle_bear.png` | `T_face_bear.png` (192 square) |
+| `icon_bearclaw.png`, `icon_bearhug.png`, `icon_packbite.png`, `icon_stonefist.png`, `icon_livingweapon.png`, `icon_lifebloom.png` | `T_icon_<id>.png` (128 square) |
+| twelve `icon_<from><to>.png` (gnome, bear, monkey, bill) | `T_icon_<from><To>.png` (128 square) |
+
+- Not copied: `T_icon_sendPack`, `T_icon_conjurePack`, `T_icon_callBill`, `T_icon_monkeyLance` (this game has its own pictures for those), and
+  `art-src/sheets/ref_muddle_bear.png`, a full-body sheet that a standing figure (`fig_muddle_bear`) could be cut from.
